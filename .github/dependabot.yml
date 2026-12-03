@@ -19,3 +19,11 @@ updates:
       # Node 23 以降の型定義を除外してランタイム外の API 利用を検知できるようにする。
       - dependency-name: "@types/node"
         versions: [">=23.0.0"]
+      # @typescript-eslint/eslint-plugin / parser 8.x が typescript <6.1.0 を peer 依存として要求しており、
+      # 6.1 以上（7.x 含む）では npm ci が ERESOLVE で失敗するため除外する。
+      # @typescript-eslint が TypeScript 7.x に対応したら、この ignore を削除すること。
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
+      # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため ^1.85.0 に固定している。
+      - dependency-name: "@types/vscode"
+        versions: [">=1.86.0"]
