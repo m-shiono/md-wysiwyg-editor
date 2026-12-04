@@ -75,6 +75,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   private readonly _savingUris = new Set<string>();
   private readonly _selfSaveSuppressUntil = new Map<string, number>();
   private readonly _messageQueues = new Map<string, Promise<void>>();
+  private readonly _vscodeEditDelta = new Map<string, number>();
+  private readonly _silentSyncUris = new Set<string>();
+  private readonly _pendingCleanSync = new Set<string>();
   private readonly _statusBarItem: vscode.StatusBarItem;
   private _activeUriKey: string | undefined;
   private readonly _cursorStatuses = new Map<
@@ -221,60 +224,81 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       void this.enqueueMessage(document, webviewPanel, message);
     });
 
-    document.onDidChange((event) => {
-      this._onDidChangeCustomDocument.fire({
-        document,
-        label: event.label,
-        undo: event.undo,
-        redo: event.redo,
-      });
-    });
-
-    document.onDidContentChange(() => {
-      const undoRedoCtx = document.activeUndoRedoContext;
-      const mode = this.modeStateFor(document).mode;
-      if (undoRedoCtx) {
-        const nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
-        this._minUpdateEpoch.set(key, nextEpoch);
-        if (mode === 'preview') {
+    const docSubscriptions: vscode.Disposable[] = [
+      document.onDidChange((event) => {
+        this._vscodeEditDelta.set(key, (this._vscodeEditDelta.get(key) ?? 0) + 1);
+        this._pendingCleanSync.delete(key);
+        this._onDidChangeCustomDocument.fire({
+          document,
+          label: event.label,
+          undo: async () => {
+            this._vscodeEditDelta.set(key, (this._vscodeEditDelta.get(key) ?? 0) - 1);
+            if (this._silentSyncUris.has(key)) {
+              return;
+            }
+            await event.undo();
+          },
+          redo: async () => {
+            this._vscodeEditDelta.set(key, (this._vscodeEditDelta.get(key) ?? 0) + 1);
+            if (this._silentSyncUris.has(key)) {
+              return;
+            }
+            await event.redo();
+          },
+        });
+      }),
+      document.onDidReturnToClean(() => {
+        void this.syncCleanStateWithVsCode(document, webviewPanel);
+      }),
+      document.onDidContentChange(() => {
+        const undoRedoCtx = document.activeUndoRedoContext;
+        const mode = this.modeStateFor(document).mode;
+        if (undoRedoCtx) {
+          const nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
+          this._minUpdateEpoch.set(key, nextEpoch);
+          if (mode === 'preview') {
+            this.postPreviewProjection(document, webviewPanel.webview);
+          } else {
+            this.postDisplayMessage(document, webviewPanel.webview, {
+              type: 'docUpdated',
+              docJson: document.docJson,
+              markdownText: document.markdownText,
+              updateEpoch: nextEpoch,
+              selection: undoRedoCtx.selection,
+              isUndoRedo: true,
+            });
+          }
+        } else if (mode === 'preview') {
           this.postPreviewProjection(document, webviewPanel.webview);
         } else {
           this.postDisplayMessage(document, webviewPanel.webview, {
             type: 'docUpdated',
             docJson: document.docJson,
             markdownText: document.markdownText,
-            updateEpoch: nextEpoch,
-            selection: undoRedoCtx.selection,
-            isUndoRedo: true,
           });
         }
-      } else if (mode === 'preview') {
-        this.postPreviewProjection(document, webviewPanel.webview);
-      } else {
-        this.postDisplayMessage(document, webviewPanel.webview, {
-          type: 'docUpdated',
-          docJson: document.docJson,
-          markdownText: document.markdownText,
-        });
-      }
-      // Content mutations clear Raw-fail state — keep webview banner in sync.
-      if (!document.isRawParseFailed) {
-        this.postMessage(webviewPanel.webview, {
-          type: 'rawParseFailed',
-          failed: false,
-        });
-      }
-      void this.marpManager.updatePreview(document.uri, document.markdownText);
-      if (this._activeUriKey === key) {
-        this.updateStatusBar();
-      }
-    });
+        // Content mutations clear Raw-fail state — keep webview banner in sync.
+        if (!document.isRawParseFailed) {
+          this.postMessage(webviewPanel.webview, {
+            type: 'rawParseFailed',
+            failed: false,
+          });
+        }
+        void this.marpManager.updatePreview(document.uri, document.markdownText);
+        if (this._activeUriKey === key) {
+          this.updateStatusBar();
+        }
+      }),
+    ];
 
     webviewPanel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
         this._activeUriKey = key;
         this.syncDocumentModeWithConfig(document, webviewPanel);
         this.updateStatusBar();
+        if (this._pendingCleanSync.has(key)) {
+          void this.syncCleanStateWithVsCode(document, webviewPanel);
+        }
       } else if (this._activeUriKey === key) {
         this._activeUriKey = undefined;
         this.updateStatusBar();
@@ -282,6 +306,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     });
 
     webviewPanel.onDidDispose(() => {
+      for (const sub of docSubscriptions) {
+        sub.dispose();
+      }
       this.disposeFileWatcher(key);
       this._openPanels.delete(key);
       this._openDocuments.delete(key);
@@ -291,6 +318,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       this._webviewHtml.delete(key);
       this._messageQueues.delete(key);
       this._cursorStatuses.delete(key);
+      this._vscodeEditDelta.delete(key);
+      this._silentSyncUris.delete(key);
+      this._pendingCleanSync.delete(key);
       if (this._activeUriKey === key) {
         this._activeUriKey = undefined;
         this.updateStatusBar();
@@ -334,7 +364,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         if (this.isSelfSaveSuppressed(key) || document.isDirty) {
           return;
         }
-        void document.reloadFromDisk();
+        void document.reloadFromDisk().then((reloaded) => {
+          if (reloaded) {
+            this._vscodeEditDelta.set(key, 0);
+            this._pendingCleanSync.delete(key);
+          }
+        });
       }, MarkdownEditorProvider.EXTERNAL_CHANGE_DEBOUNCE_MS);
       this._reloadDebounceTimers.set(key, timer);
     });
@@ -380,6 +415,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this._savingUris.add(key);
     try {
       await document.save(cancellation);
+      this._vscodeEditDelta.set(key, 0);
+      this._pendingCleanSync.delete(key);
     } finally {
       this._savingUris.delete(key);
       this._selfSaveSuppressUntil.set(key, Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS);
@@ -397,6 +434,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this._savingUris.add(destKey);
     try {
       await document.saveAs(destination, cancellation);
+      this._vscodeEditDelta.set(docKey, 0);
+      this._vscodeEditDelta.set(destKey, 0);
+      this._pendingCleanSync.delete(docKey);
+      this._pendingCleanSync.delete(destKey);
     } finally {
       this._savingUris.delete(docKey);
       this._savingUris.delete(destKey);
@@ -408,13 +449,60 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
 
   async revertCustomDocument(document: MarkdownDocument): Promise<void> {
     await document.revert();
-    const panel = this._openPanels.get(document.uri.toString());
+    const key = document.uri.toString();
+    this._vscodeEditDelta.set(key, 0);
+    this._pendingCleanSync.delete(key);
+    const panel = this._openPanels.get(key);
     if (panel) {
       this.postDisplayMessage(document, panel.webview, {
         type: 'docUpdated',
         docJson: document.docJson,
         markdownText: document.markdownText,
       });
+    }
+  }
+
+  private async syncCleanStateWithVsCode(
+    document: MarkdownDocument,
+    panel: vscode.WebviewPanel,
+  ): Promise<void> {
+    const key = document.uri.toString();
+    if (document.isDirty) {
+      this._pendingCleanSync.delete(key);
+      return;
+    }
+    const delta = this._vscodeEditDelta.get(key) ?? 0;
+    if (delta === 0) {
+      this._pendingCleanSync.delete(key);
+      return;
+    }
+    if (!panel.active) {
+      this._pendingCleanSync.add(key);
+      return;
+    }
+    this._pendingCleanSync.delete(key);
+    this._silentSyncUris.add(key);
+    try {
+      const maxSteps = Math.abs(delta);
+      for (let i = 0; i < maxSteps; i++) {
+        if (document.isDirty) {
+          break;
+        }
+        const currentDelta = this._vscodeEditDelta.get(key) ?? 0;
+        if (currentDelta === 0) {
+          break;
+        }
+        const cmd = currentDelta > 0 ? 'undo' : 'redo';
+        await vscode.commands.executeCommand(cmd);
+        const afterDelta = this._vscodeEditDelta.get(key) ?? 0;
+        if (afterDelta === currentDelta) {
+          break;
+        }
+      }
+    } catch {
+      // Ignore if undo/redo command is unavailable
+    } finally {
+      this._silentSyncUris.delete(key);
     }
   }
 

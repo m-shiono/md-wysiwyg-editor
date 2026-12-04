@@ -347,11 +347,17 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
     return '';
   }
   if (/vscode-resource|vscode-cdn|vscode-webview/.test(src)) {
-    const imgMatch = /(?:^|\/)(img\/[^?#]+)/.exec(src);
+    let decoded = src;
+    try {
+      decoded = decodeURIComponent(src);
+    } catch {
+      // Keep raw src if malformed percent-encoding
+    }
+    const imgMatch = /(?:^|\/)(img\/[^?#]+)/.exec(decoded);
     if (imgMatch) {
       return imgMatch[1];
     }
-    const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview:\/\/[^/]+)\/(.+)$/.exec(src);
+    const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview:\/\/[^/]+)\/(.+)$/.exec(decoded);
     if (urlMatch) {
       return urlMatch[1].replace(/^(?:[^/]+\/)*?(img\/)/, '$1');
     }

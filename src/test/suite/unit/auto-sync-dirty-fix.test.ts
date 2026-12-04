@@ -7,8 +7,13 @@ import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provi
 import { MarpPreviewManager } from '../../../commands/marp-preview';
 import {
   parseMarkdown,
+  serializeMarkdown,
   setParseFailureMock,
 } from '../../../serializers/markdown-serializer';
+import { MAX_UNDO_HISTORY } from '../../../utils/undo-grouping';
+import { rewriteImageUrisInDocJson } from '../../../utils/image-uri-rewrite';
+import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
+import type { WebviewInboundMessage } from '../../../webviews/messages';
 import type * as vscodeMockTypes from '../../mocks/vscode';
 
 type VscodeTestShim = typeof vscode & typeof vscodeMockTypes;
@@ -717,5 +722,285 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
       vscode.workspace.fs.readFile = origReadFile;
       panel.dispose();
     }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Diff-based dirty state & clean-return sync (TC-ASDF-022..029)
+  // ---------------------------------------------------------------------------
+
+  test('TC-ASDF-022: Visual edit reverted manually (separate or coalesced group) clears dirty and fires onDidReturnToClean', async () => {
+    const initial = '# Title\n\nHello\n';
+    const uri = vscode.Uri.file('/w/manual-revert-visual.md');
+    mockVscode.setMockFile(uri, initial);
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+
+    let dirtyEvents = 0;
+    let cleanReturns = 0;
+    doc.onDidChange(() => {
+      dirtyEvents += 1;
+    });
+    doc.onDidReturnToClean(() => {
+      cleanReturns += 1;
+    });
+
+    // 1. Separate undoGroupId
+    doc.updateDoc(parseMarkdown('# Title\n\nHello world\n'), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g1',
+    });
+    assert.strictEqual(doc.isDirty, true);
+    assert.strictEqual(dirtyEvents, 1);
+
+    doc.updateDoc(parseMarkdown(initial), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g2',
+    });
+    assert.strictEqual(doc.isDirty, false, 'manual revert must clear dirty');
+    assert.strictEqual(dirtyEvents, 1, 'returning to clean must not emit a new dirty onDidChange');
+    assert.strictEqual(cleanReturns, 1, 'must fire onDidReturnToClean');
+
+    // 2. Coalesced same undoGroupId
+    doc.updateDoc(parseMarkdown('# Title\n\nHello again\n'), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g3',
+    });
+    assert.strictEqual(doc.isDirty, true);
+    assert.strictEqual(dirtyEvents, 2);
+
+    doc.updateDoc(parseMarkdown(initial), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g3',
+    });
+    assert.strictEqual(doc.isDirty, false, 'coalesced revert to saved content must clear dirty');
+    assert.strictEqual(dirtyEvents, 2);
+    assert.strictEqual(cleanReturns, 2);
+    doc.dispose();
+  });
+
+  test('TC-ASDF-023: Visual edit on format-variant CRLF document reverted manually restores original markdownText and clears dirty', async () => {
+    const initial = '* item1\r\n* item2\r\n\r\n_italic_\r\n';
+    const uri = vscode.Uri.file('/w/variant-crlf-revert.md');
+    mockVscode.setMockFile(uri, initial);
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+
+    doc.updateDoc(parseMarkdown('* item1\n* item2\n\n_italic_ edited\n'), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g1',
+    });
+    assert.strictEqual(doc.isDirty, true);
+
+    // Manually revert content (serialized will normalize * -> -, _ -> *, CRLF -> LF)
+    doc.updateDoc(parseMarkdown('- item1\n- item2\n\n*italic*\n'), 'Edit', {
+      syncWebview: false,
+      undoGroupId: 'g2',
+    });
+
+    assert.strictEqual(doc.isDirty, false, 'semantically identical revert must clear dirty');
+    assert.strictEqual(doc.markdownText, initial, 'must restore original format variants and CRLF');
+    doc.dispose();
+  });
+
+  test('TC-ASDF-024: Raw edit reverted manually clears dirty and fires onDidReturnToClean', async () => {
+    const initial = '# Title\n\nBody\n';
+    const uri = vscode.Uri.file('/w/manual-revert-raw.md');
+    mockVscode.setMockFile(uri, initial);
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+
+    let cleanReturns = 0;
+    doc.onDidReturnToClean(() => {
+      cleanReturns += 1;
+    });
+
+    assert.strictEqual(doc.applyRawSource('# Title\n\nBody!\n', 'Raw edit', { syncWebview: false }), true);
+    assert.strictEqual(doc.isDirty, true);
+
+    assert.strictEqual(doc.applyRawSource(initial, 'Raw edit', { syncWebview: false }), true);
+    assert.strictEqual(doc.isDirty, false);
+    assert.strictEqual(cleanReturns, 1);
+    doc.dispose();
+  });
+
+  test('TC-ASDF-025: Raw editor with CRLF content does not dirty on open or after edit+revert', async () => {
+    const initial = '# Title\r\n\r\nLine 1\r\nLine 2\r\n';
+    const uri = vscode.Uri.file('/w/raw-crlf.md');
+    mockVscode.setMockConfiguration('md-wysiwyg-editor', { defaultMode: 'source' });
+    const { provider, doc, panel } = await openProviderEditor(uri, initial);
+
+    const html = provider.getWebviewHtmlForTest(uri);
+    const harness = bootEditorWebviewInJsdom({ html });
+    try {
+      let cursorFromHost = 0;
+      let cursorFromWebview = 0;
+      const flushBridge = async (): Promise<void> => {
+        for (let pass = 0; pass < 4; pass++) {
+          while (cursorFromHost < panel.webview.postedMessages.length) {
+            const msg = panel.webview.postedMessages[cursorFromHost++];
+            harness.sendHostMessage(msg as Record<string, unknown>);
+          }
+          while (cursorFromWebview < harness.postedMessages.length) {
+            const msg = harness.postedMessages[cursorFromWebview++];
+            await provider.deliverWebviewMessageForTest(uri, msg as WebviewInboundMessage);
+          }
+          await sleep(15);
+        }
+      };
+
+      await flushBridge();
+      const raw = harness.document.getElementById('raw-editor')!;
+      assert.strictEqual(doc.isDirty, false, 'opening CRLF file in Raw mode must remain clean');
+
+      // Simulate typing a character and then deleting it back
+      raw.value = '# Title\n\nLine 1x\nLine 2\n';
+      raw.dispatchEvent(new harness.window.Event('input', { bubbles: true }));
+      await sleep(320);
+      await flushBridge();
+      assert.strictEqual(doc.isDirty, true);
+      assert.ok(doc.markdownText.includes('\r\n'), 'encoded raw update must preserve CRLF');
+
+      raw.value = '# Title\n\nLine 1\nLine 2\n';
+      raw.dispatchEvent(new harness.window.Event('input', { bubbles: true }));
+      await sleep(320);
+      await flushBridge();
+      assert.strictEqual(doc.isDirty, false, 'reverting text in Raw mode must return CRLF doc to clean');
+      assert.strictEqual(doc.markdownText, initial);
+    } finally {
+      harness.dispose();
+      panel.dispose();
+    }
+  });
+
+  test('TC-ASDF-026: percent-encoded webview image URI round-trips cleanly without marking dirty', async () => {
+    const initial = '![alt](img/image-0001.png)\n';
+    const uri = vscode.Uri.file('/w/images-rel.md');
+    mockVscode.setMockFile(uri, initial);
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+
+    const projected = rewriteImageUrisInDocJson(doc.docJson, uri, {
+      asWebviewUri: (u) => ({
+        toString: () => `https://vscode-webview.net${(u.path ?? u.fsPath).replace('img/', 'img%2F')}`,
+      }),
+    });
+    const parsedProjected = JSON.parse(projected);
+    const firstImg = parsedProjected.content[0].content[0];
+    assert.ok(String(firstImg.attrs.src).includes('vscode-webview.net'));
+    assert.ok(String(firstImg.attrs.src).includes('img%2Fimage-0001.png'));
+
+    // Round-trip back through MarkdownDocument.updateDoc using projected JSON
+    doc.updateDoc(parsedProjected, 'Edit', { syncWebview: false });
+    assert.strictEqual(doc.isDirty, false, 'rewritten percent-encoded image round-trip must remain clean');
+    assert.strictEqual(serializeMarkdown(doc.doc), serializeMarkdown(parseMarkdown(initial)));
+    doc.dispose();
+  });
+
+  test('TC-ASDF-027: returning to saved content clears dirty even after MAX_UNDO_HISTORY or branched edits', async () => {
+    const initial = 'saved\n';
+    const uri = vscode.Uri.file('/w/history-cap-clean.md');
+    mockVscode.setMockFile(uri, initial);
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+
+    for (let i = 1; i <= MAX_UNDO_HISTORY + 5; i++) {
+      doc.applyRawSource(`step-${i}\n`, 'Raw edit', {
+        syncWebview: false,
+        undoGroupId: `g-${i}`,
+      });
+    }
+    assert.strictEqual(doc.isDirty, true);
+
+    doc.applyRawSource(initial, 'Raw edit', {
+      syncWebview: false,
+      undoGroupId: 'g-back',
+    });
+    assert.strictEqual(doc.isDirty, false, 'matching savedMarkdownText must clear dirty regardless of _savedEditIndex');
+    doc.dispose();
+  });
+
+  test('TC-ASDF-028: MarkdownEditorProvider syncs VS Code clean state on active return, defers when inactive, and disposes listeners', async () => {
+    const initial = '# Doc\n\nBody\n';
+    const uri = vscode.Uri.file('/w/provider-clean-sync.md');
+    const { panel } = await openProviderEditor(uri, initial);
+
+    const executed: string[] = [];
+    const origExecute = vscode.commands.executeCommand;
+    let pendingCustomEdits: Array<{ undo: () => PromiseLike<void> | void }> = [];
+    const providerDocEvents: Array<{ undo: () => PromiseLike<void> | void }> = [];
+    panel.dispose();
+    mockVscode.resetVscodeMock();
+
+    const editor2 = await openProviderEditor(uri, initial);
+    const prov = editor2.provider;
+    const doc2 = editor2.doc;
+    const panel2 = editor2.panel;
+    prov.onDidChangeCustomDocument((e) => {
+      providerDocEvents.push(e);
+    });
+
+    vscode.commands.executeCommand = (async (cmd: string) => {
+      executed.push(cmd);
+      if (cmd === 'undo') {
+        const last = pendingCustomEdits.pop();
+        if (last) {
+          await last.undo();
+        }
+      }
+    }) as typeof vscode.commands.executeCommand;
+
+    try {
+      // Simulate active panel
+      panel2.active = true;
+      doc2.applyRawSource('# Doc\n\nEdited\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e1' });
+      assert.strictEqual(providerDocEvents.length, 1);
+      pendingCustomEdits.push(providerDocEvents[0]);
+
+      // Manual revert while active -> triggers silent undo
+      doc2.applyRawSource(initial, 'Raw edit', { syncWebview: false, undoGroupId: 'e2' });
+      await sleep(20);
+      assert.strictEqual(doc2.isDirty, false);
+      assert.deepStrictEqual(executed, ['undo'], 'must silently undo VS Code edit stack when active');
+
+      // Now edit while active, then deactivate panel, then revert -> deferred until active
+      executed.length = 0;
+      pendingCustomEdits = [];
+      doc2.applyRawSource('# Doc\n\nEdited 2\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e3' });
+      assert.strictEqual(providerDocEvents.length, 2);
+      pendingCustomEdits.push(providerDocEvents[1]);
+
+      panel2.setActive(false);
+      doc2.applyRawSource(initial, 'Raw edit', { syncWebview: false, undoGroupId: 'e4' });
+      await sleep(20);
+      assert.deepStrictEqual(executed, [], 'must defer VS Code undo sync while panel is inactive');
+
+      panel2.setActive(true);
+      await sleep(20);
+      assert.deepStrictEqual(executed, ['undo'], 'must flush deferred clean sync when panel becomes active');
+
+      // Dispose panel and ensure document listeners are disposed
+      const countBeforeDispose = providerDocEvents.length;
+      panel2.dispose();
+      doc2.applyRawSource('# Doc\n\nAfter dispose\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e5' });
+      assert.strictEqual(providerDocEvents.length, countBeforeDispose, 'disposed panel must not forward doc events');
+    } finally {
+      vscode.commands.executeCommand = origExecute;
+    }
+  });
+
+  test('TC-ASDF-029: media/editor.ts runs fixTables under suppressUpdate and guards HtmlBlockNode mutations', () => {
+    const src = readMediaEditorSource();
+    assert.match(
+      src,
+      /import\s*\{\s*fixTables\s*\}\s*from\s*["']@tiptap\/pm\/tables["']/,
+      'media/editor.ts must import fixTables from @tiptap/pm/tables',
+    );
+    const fixTableMatches = src.match(/fixTables\(editor\.state\)/g) ?? [];
+    assert.ok(
+      fixTableMatches.length >= 2,
+      'fixTables(editor.state) must be invoked in both initEditor and applyExternalDoc',
+    );
+    const htmlBlockMatch = src.match(/const\s+HtmlBlockNode\s*=[\s\S]*?\}\);/);
+    assert.ok(htmlBlockMatch, 'HtmlBlockNode must exist');
+    assert.match(
+      htmlBlockMatch![0],
+      /ignoreMutation\s*:\s*\(\)\s*=>\s*true/,
+      'HtmlBlockNode must ignore DOM mutations',
+    );
   });
 });

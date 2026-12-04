@@ -82,6 +82,7 @@ import {
   updateOrInsertTableOfContents,
 } from "../src/utils/editor-assist";
 import { TextSelection } from "@tiptap/pm/state";
+import { fixTables } from "@tiptap/pm/tables";
 import {
   setColumnAlignment,
   moveTableRow,
@@ -512,6 +513,15 @@ let pendingRawGroupId: string | undefined;
 let pendingRawSelectionBefore: EditorSelectionSnapshot | undefined;
 let lastCommittedRawSelection: EditorSelectionSnapshot | undefined;
 let lastSyncedRawText = "";
+let rawLineEnding: "\r\n" | "\n" = "\n";
+
+function normalizeRawForTextarea(text: string): string {
+  return text.replace(/\r\n/g, "\n");
+}
+
+function encodeRawForHost(text: string): string {
+  return rawLineEnding === "\r\n" ? text.replace(/\n/g, "\r\n") : text;
+}
 let applyRawTextChangeFn:
   | ((updatedText: string, newCursorStart: number, newCursorEnd: number) => void)
   | undefined;
@@ -651,6 +661,9 @@ const FrontmatterNode = Node.create({
       let fmInputTimer: ReturnType<typeof setTimeout> | undefined;
 
       const syncAttrs = () => {
+        if (readonly || editorMode !== "markdown") {
+          return;
+        }
         if (fmInputTimer) {
           clearTimeout(fmInputTimer);
           fmInputTimer = undefined;
@@ -717,8 +730,8 @@ const FrontmatterNode = Node.create({
           refreshEditable();
           return true;
         },
-        ignoreMutation(mutation) {
-          return mutation.target === code || code.contains(mutation.target);
+        ignoreMutation() {
+          return true;
         },
         destroy() {
           if (fmInputTimer) {
@@ -755,7 +768,11 @@ const HtmlBlockNode = Node.create({
       const dom = document.createElement("div");
       dom.setAttribute("data-html-block", "true");
       dom.innerHTML = DOMPurify.sanitize((node.attrs.html as string) ?? "");
-      return { dom };
+      return {
+        dom,
+        ignoreMutation: () => true,
+        stopEvent: () => false,
+      };
     };
   },
 });
@@ -2764,6 +2781,8 @@ function syncRawTextFromHost(
   rawSelection?: { start: number; end: number },
 ): void {
   latestMarkdownText = text;
+  rawLineEnding = text.includes("\r\n") ? "\r\n" : "\n";
+  const normalized = normalizeRawForTextarea(text);
   // Host 正本の full sync（変換・undo 等）は Raw フォーカス中でも反映する。
   if (isRawFocused() && !immediate) {
     return;
@@ -2774,18 +2793,18 @@ function syncRawTextFromHost(
       return;
     }
     const targetStart = rawSelection
-      ? Math.max(0, Math.min(rawSelection.start, text.length))
-      : Math.min(raw.selectionStart, text.length);
+      ? Math.max(0, Math.min(rawSelection.start, normalized.length))
+      : Math.min(raw.selectionStart, normalized.length);
     const targetEnd = rawSelection
-      ? Math.max(0, Math.min(rawSelection.end, text.length))
-      : Math.min(raw.selectionEnd, text.length);
-    if (raw.value !== text || rawSelection) {
+      ? Math.max(0, Math.min(rawSelection.end, normalized.length))
+      : Math.min(raw.selectionEnd, normalized.length);
+    if (raw.value !== normalized || rawSelection) {
       suppressRawUpdate = true;
-      raw.value = text;
+      raw.value = normalized;
       raw.setSelectionRange(targetStart, targetEnd);
       suppressRawUpdate = false;
     }
-    lastSyncedRawText = text;
+    lastSyncedRawText = normalized;
     lastCommittedRawSelection = {
       raw: { start: targetStart, end: targetEnd },
     };
@@ -3213,7 +3232,7 @@ function flushPendingRawUpdate(): void {
   // Host accepts late updateRaw when !readonly (even if UI already left Raw).
   vscode.postMessage({
     type: "updateRaw",
-    markdown: raw.value,
+    markdown: encodeRawForHost(raw.value),
     undoGroupId,
     selectionBefore,
     selectionAfter,
@@ -3822,10 +3841,12 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
   if (mode === "raw") {
     const raw = getRawEditor();
     if (raw) {
+      rawLineEnding = latestMarkdownText.includes("\r\n") ? "\r\n" : "\n";
+      const normalized = normalizeRawForTextarea(latestMarkdownText);
       suppressRawUpdate = true;
-      raw.value = latestMarkdownText;
+      raw.value = normalized;
       suppressRawUpdate = false;
-      lastSyncedRawText = latestMarkdownText;
+      lastSyncedRawText = normalized;
       lastCommittedRawSelection = {
         raw: { start: raw.selectionStart, end: raw.selectionEnd },
       };
@@ -3904,6 +3925,11 @@ function initEditor(initialDoc: TipTapDoc): void {
         }, VISUAL_UPDATE_DEBOUNCE_MS);
       },
     });
+
+    const fixTr = fixTables(editor.state);
+    if (fixTr) {
+      editor.view.dispatch(fixTr);
+    }
 
     lastSyncedDocJsonStr = serializeDocForHost(editor.getJSON());
     lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
@@ -4031,6 +4057,11 @@ function applyExternalDoc(
           // Ignore fallback selection error
         }
       }
+    }
+
+    const fixTr = fixTables(editor.state);
+    if (fixTr) {
+      editor.view.dispatch(fixTr);
     }
 
     lastSyncedDocJsonStr = serializeDocForHost(editor.getJSON());
@@ -4187,7 +4218,7 @@ function attachRawEditorHandlers(): void {
     pendingRawSelectionBefore = undefined;
     vscode.postMessage({
       type: "updateRaw",
-      markdown: value,
+      markdown: encodeRawForHost(value),
       undoGroupId,
       selectionBefore,
       selectionAfter,
@@ -4238,7 +4269,7 @@ function attachRawEditorHandlers(): void {
     pendingRawSelectionBefore = undefined;
     vscode.postMessage({
       type: "updateRaw",
-      markdown: updatedText,
+      markdown: encodeRawForHost(updatedText),
       undoGroupId,
       selectionBefore,
       selectionAfter,
@@ -4775,7 +4806,7 @@ function applyModifiedTableNode(
                 raw.value = updated;
                 vscode.postMessage({
                   type: "updateRaw",
-                  markdown: updated,
+                  markdown: encodeRawForHost(updated),
                   undoGroupId: rawUndoTracker.nextGroupId({ kind: "command" }),
                 });
               }
@@ -5092,7 +5123,7 @@ function handleTableOperation(op: string): void {
             raw.value = updated;
             vscode.postMessage({
               type: "updateRaw",
-              markdown: updated,
+              markdown: encodeRawForHost(updated),
               undoGroupId: rawUndoTracker.nextGroupId({ kind: "command" }),
             });
           }
