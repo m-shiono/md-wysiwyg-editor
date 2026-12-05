@@ -27,3 +27,7 @@ updates:
       # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため ^1.85.0 に固定している。
       - dependency-name: "@types/vscode"
         versions: [">=1.86.0"]
+      # Mocha 12 以降は ESM 専用化（Node ^20.19.0 || >=22.12.0 必須）されており、
+      # 統合テスト（src/test/runTest.ts: VS Code 1.97.2 Electron 拡張ホスト）で ERR_REQUIRE_ESM となるため除外する。
+      - dependency-name: "mocha"
+        versions: [">=12.0.0"]
