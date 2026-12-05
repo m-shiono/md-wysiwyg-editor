@@ -4,7 +4,7 @@ import { globSync } from 'glob';
 
 /**
  * VS Code Extension Host runner — integration tests only.
- * Mocha 10 (CJS): Mocha 12+ is ESM-only and breaks under Electron's extension host.
+ * Mocha 11 (CJS): Mocha 12+ is ESM-only and breaks under Electron's extension host.
  */
 export function run(): Promise<void> {
   const mocha = new Mocha({ ui: 'tdd', timeout: 120000, color: true });
