@@ -305,7 +305,7 @@
     "@tiptap/extension-task-list": "3.35.1",
     "@tiptap/pm": "3.35.1",
     "@tiptap/starter-kit": "3.35.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "highlight.js": "^11.12.0",
     "katex": "^0.18.2",
     "lowlight": "^3.1.0",
