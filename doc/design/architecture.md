@@ -36,6 +36,7 @@
 | AD-024 | 見出しアウトラインパネル（`document-outline`）: `src/utils/editor-assist.ts` の `extractOutlineHeadings` / `findLineStartOffset` により TOC 生成と見出し抽出・スラッグ規則を共用する。Webview DOM は `#editor-workspace` 内に `#outline-panel`（左）と `#editor-main`（右）を配置し、`data-level` 属性＋外部 CSS で階層インデントを描画する（CSP 準拠・表示層完結 — §18） |
 | AD-025 | リンク遷移とミニポップオーバー（`link-navigation-and-popover`）: `src/utils/link-navigation.ts` でリンク種別分類（`anchor` / `external` / `relative` / `unsafe`）と `vscode.Uri.joinPath` によるスキーム保全解決を行う。Webview は `openLink` メッセージのみ送信し、Host 側で `https`/`http`/`mailto` の `openExternal` および存在確認後の `vscode.open` を実行、危険スキームをブロックする。Visual 通常クリック時は `#link-popover` で Open / Edit / Unlink を提供する（§9, §19） |
 | AD-026 | スラッシュコマンドメニュー（`slash-command-menu`）: `src/utils/slash-commands.ts`（ブラウザ非依存純粋関数）でトリガー検出と候補フィルタを行い、Webview `#slash-menu` で Visual モード（非 RO / 非コード内 / 非 IME）時の `/` ブロック挿入を提供する（§20） |
+| AD-027 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: `src/utils/` の純粋関数で `markdown.preview.fontFamily`（構文破壊・外部読込トークン拒否、512 文字上限、システムサンセリフ既定）/ `fontSize`（`[8, 64]` px クランプ、既定 `14`）/ `lineHeight`（`[1.0, 4.0]` クランプ、既定 `1.6`）を正規化し、CSP 同一 `nonce` 付き `<style id="md-preview-typography">` と `onDidChangeConfiguration` → 型付き `previewTypographyUpdated` postMessage で `:root` CSS カスタムプロパティを更新する（`'unsafe-inline'`・インライン `style` 属性・`markdown.styles` 不使用）。`media/editor.css` は `#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文・H1〜H6・`li > p` 余白・`width: auto` ハイブリッド表（`th > p, td > p` マージン 0、縦横グリッド線＋強調 `th` 下線・薄背景）を統一し、`.vscode-light` / `.vscode-dark` / `.vscode-high-contrast` 別の `rgba(...)` + `var(--vscode-*)` ボーダートークンで `#hex` リテラルゼロ（TC-013）を維持しつつ、UI クローム・Raw・Marp・Mermaid/PlantUML/KaTeX・`MarkdownDocument` 正本への非干渉を保証する（§1, §2, §3, §9） |
 
 ---
 
@@ -50,8 +51,8 @@
 
 | レイヤ | 責務 | 備考 |
 |--------|------|------|
-| Extension Host | `MarkdownDocument` 正本、コマンド、画像 URI rewrite、Marp Host HTML、CSP / nonce、永続化、外部変更監視（`FileSystemWatcher`） | AD-002, AD-009, AD-010, AD-015, AD-020, AD-021 |
-| Webview（Custom Editor） | TipTap / Preview / Raw UI、Mermaid / Math / PlantUML NodeView、表示層のみ | AD-003, AD-007, AD-016, AD-019, AD-020, AD-021 |
+| Extension Host | `MarkdownDocument` 正本、コマンド、画像 URI rewrite、Marp Host HTML、CSP / nonce、永続化、外部変更監視（`FileSystemWatcher`）、`markdown.preview.*` 設定検証・同期 | AD-002, AD-009, AD-010, AD-015, AD-020, AD-021, AD-027 |
+| Webview（Custom Editor） | TipTap / Preview / Raw UI、Mermaid / Math / PlantUML NodeView、表示層のみ（`#editor .ProseMirror` タイポグラフィ・ハイブリッド表・`#md-preview-typography` 更新） | AD-003, AD-007, AD-016, AD-019, AD-020, AD-021, AD-027 |
 | Serialize pipeline | remark/unified 往復、決定的整形 | AD-004, AD-005, AD-013, AD-017, AD-019, AD-020 |
 | Bundles | Host と Webview を別バンドルし `media/` 配置 | AD-011 |
 | Tests | round-trip ユニット + Custom Editor 統合 | AD-012 |
@@ -81,3 +82,4 @@
 | 2026-11-28 | AD-024 | 見出しアウトラインパネル（`document-outline`）: `extractOutlineHeadings` / `findLineStartOffset` 共用、`#editor-workspace` + `#outline-panel` + `#editor-main` レイアウトを追加 |
 | 2026-11-28 | AD-025 | リンク遷移とミニポップオーバー（`link-navigation-and-popover`）: `src/utils/link-navigation.ts`、`openLink` Host 検証、`#link-popover` UI を追加 |
 | 2026-11-28 | AD-026 | スラッシュコマンドメニュー（`slash-command-menu`）: `src/utils/slash-commands.ts`、`#slash-menu` ブロック挿入 UI を追加 |
+| 2026-12-05 | AD-027, HOW 境界 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: Host 側 `markdown.preview.*` サニタイズ/クランプ＋nonce `<style id="md-preview-typography">`＋`previewTypographyUpdated` 同期、`#editor .ProseMirror` 統一タイポグラフィ/見出し/余白、`width: auto` ハイブリッド表、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークン（`#hex` ゼロ・TC-013 準拠）を追加 |

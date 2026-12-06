@@ -52,12 +52,17 @@ AD-* の HOW 境界・レイヤ方針の正本は [architecture.md](../design/ar
 | `editorMode` | `"preview" \| "markdown" \| "raw"` | はい | — | — | 初期値は設定 `md-wysiwyg-editor.defaultMode` に従う（未設定時デフォルト `"visual"` -> `markdown` / AD-016）。第 4 の mode id は持たない |
 | `modeSwitchCommand` | コマンド / UI 切替 | 任意 | — | — | 三点モード変更のみ。ディスク I/O なし。Default Preview は対象外 |
 | `openNativePreview` | Webview → Host postMessage | 任意 | — | — | Default Preview ボタン押下。payload 型は `messages.ts`（旧名 `openNativePreviewToSide` は廃止）。Host のみ dirty/save/コマンド実行 |
+| `markdown.preview.fontFamily` | `string` | 任意 | 0 文字 | 512 文字 | `vscode.workspace.getConfiguration('markdown.preview', document.uri)`。構文破壊・外部読込トークン（`{`, `}`, `;`, `<`, `>`, `\`, `@`, `/*`, `*/`, 改行, `url(`, `expression(` 等）または 512 文字超は拒否し、未設定・空文字・拒否時は Default Preview 準拠サンセリフ（`-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif`）へフォールバック（§9 / AD-027） |
+| `markdown.preview.fontSize` | `number` | 任意 | `8` (`px`) | `64` (`px`) | 同上。`Number.isFinite` を満たす数値を `[8, 64]` へクランプ。未設定・非有限値は既定 `14`（`14px`） |
+| `markdown.preview.lineHeight` | `number` | 任意 | `1.0` | `4.0` | 同上。`Number.isFinite` を満たす数値を `[1.0, 4.0]`（単位なし倍率）へクランプ。未設定・非有限値は既定 `1.6` |
 
 ### Outputs & Failure Returns
 
 | 条件 | 戻り値 / ステータス | 備考 |
 |------|-------------------|------|
-| 成功（オープン） | Custom Editor タブ表示、Webview ロード完了、設定に基づく初期モード（デフォルト **Visual**、表示ラベル Visual） | AD-016。`backupId` 指定時は Hot Exit バッファ復元 |
+| 成功（オープン） | Custom Editor タブ表示、Webview ロード完了、設定に基づく初期モード（デフォルト **Visual**、表示ラベル Visual）、CSP 同一 `nonce` 付き `<style id="md-preview-typography">` による初期タイポグラフィ反映 | AD-016, AD-027。`backupId` 指定時は Hot Exit バッファ復元 |
+| 成功（`markdown.preview.*` 設定変更ライブ同期） | `onDidChangeConfiguration` 検知時に Host 正規化済み `previewTypographyUpdated` を送信し、Webview `#md-preview-typography` の `:root` カスタムプロパティのみを更新 | Visual / 非 Marp Preview が即座に追随。`MarkdownDocument` / `isDirty` / Undo 履歴は不変（AD-027） |
+| 不正な `markdown.preview.*` 設定値 | 例外・モーダル通知なしで安全な既定値（システムサンセリフ / `14px` / `1.6`）またはクランプ範囲（`[8, 64]` / `[1.0, 4.0]`）へ静かにフォールバック | §9 / RK-036。`markdown.styles` 外部 CSS は読込対象外 |
 | 成功（モード切替） | 対象面を表示、Document 内容は維持、**ディスク未書込** | dirty 状態も変更しない（内容未変更時）。三点往復可（下記受け入れ） |
 | 成功（Default Preview・clean） | 現在面不変のまま `markdown.showPreview` で標準 Preview を開き、**アクティブ WYSIWYG と同一 editor group** に配置する | Host コマンド §10。Beside（新規グループ）を作らない。`editorMode` は変更しない |
 | 成功（Default Preview・dirty→Save） | Save 成功後のみ標準 Preview を同一グループに開く | Cancel / 閉じる / save 失敗時は開かない |
@@ -134,7 +139,7 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 - Markdown 編集 → Document 更新 → Raw テキスト投影 + Preview 描画追随（Markdown フォーカス中は TipTap を破壊しない — TC-067）
 - Raw 編集（パース成功）→ Document 更新 → Markdown / Preview へ `docJson` 投影（画像 `src` は Host が rewrite 後に送信）
 - **Preview 表示中**も Document 更新時は描画を追随する（一方通行）
-- **Preview 表示層**（Marp HTML 注入・画像 URI rewrite・Mermaid 描画/CSS・Preview 可読性 CSS）は `docJson` / `markdownText` / serialize を変更しない（三者同期維持 — `preview-mode-quality` AD-002）
+- **表示層およびタイポグラフィ同期**（Marp HTML 注入・画像 URI rewrite・Mermaid 描画/CSS・`#editor .ProseMirror` タイポグラフィ/表 CSS・`previewTypographyUpdated`）は `docJson` / `markdownText` / serialize / `isDirty` / Undo 履歴を変更しない（三者同期維持 — `preview-mode-quality` AD-002 / `default-preview-style-alignment` AD-008）
 
 #### Preview 表示分岐（`preview-rich-embed`）
 
@@ -149,25 +154,29 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 - `#preview-marp-root` は `role="document"` `aria-readonly="true"`。スライド UX は §6 パネルと同じ **縦スクロール一覧**（ページ送り UI は作らない）
 - Preview 切入で §6 Marp Preview パネルを自動オープンしない
 
-#### Preview 可読性（`preview-mode-quality`）
+#### Visual・Preview 本文タイポグラフィ統一と `markdown.preview.*` 設定同期（`default-preview-style-alignment` / `preview-mode-quality` 更新）
 
-非 Marp Preview（TipTap RO 表示層）の Typography・コントラストは **`body[data-mode='preview']` スコープの CSS のみ**で改善する。Markdown / Raw モードのスタイルは変更しない。色は **`--vscode-*` CSS 変数**を正とし、ハードコード色は用いない。Mermaid 図は VS Code 面＋標準テーマに乗せ、`.mermaid-preview` / `.mermaid-block` への**明るい島サーフェス強制は行わない**（§5 / `fix-mermaid-edge-styles`）。`#editor` 全体や広い Preview 面の背景は変えない。
+旧「Preview（`body[data-mode='preview']`）限定タイポグラフィ／Markdown モードのスタイルは変更しない」制約を更新し、**Visual（`markdown`）と非 Marp Preview（`preview`）の本文タイポグラフィ・見出し・余白・表スタイルを `#editor .ProseMirror` スコープで VS Code 標準 `Default Preview` 基準に統一**する（Preview ↔ Visual 切替時の視覚ジャンプ解消 — UD-001 / AD-027）。一方、**Raw（`raw` / Source）モード**の等幅エディタ表示および **UI クローム**のスタイルは変更しない。
 
-| 要素 | 要件 |
+| 要素 / 契約 | 要件 |
 |------|------|
-| 本文 | `line-height: 1.6`（目安）。見出し・段落の余白は Preview スコープで微調整可 |
-| `.ProseMirror[contenteditable='false']` | Preview 時の `opacity` は **1**（Edit 面との完全一致は Non-Goal — コントラスト確保を優先） |
-| リンク・引用・表・コードブロック | 既存の `--vscode-*` トークンを継続使用 |
+| 本文タイポグラフィ（`#editor .ProseMirror`） | `font-family: var(--md-wysiwyg-font-family)`（既定: `-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif`）、`font-size: var(--md-wysiwyg-font-size)`（既定 `14px`、クランプ `[8, 64]` px）、`line-height: var(--md-wysiwyg-line-height)`（既定 `1.6`、クランプ `[1.0, 4.0]`） |
+| CSP 安全注入・ライブ設定追随 | 初期 HTML に Host 発行 `nonce` 付き `<style id="md-preview-typography" nonce="${nonce}">` を埋め込み `:root` カスタムプロパティを定義。`vscode.workspace.onDidChangeConfiguration`（`e.affectsConfiguration('markdown.preview', document.uri)`、`webviewPanel.onDidDispose` で確実に dispose）検知時に Host 正規化済み `previewTypographyUpdated` を送信し、Webview は `#md-preview-typography` の `textContent` のみを書き換える（`'unsafe-inline'`・DOM インライン `style` 属性は不使用 — §9） |
+| テーマ対応ボーダートークン（TC-013 準拠） | `media/editor.css` では 16 進カラーリテラル（`#hex`）を一切用いず、`body.vscode-light` / `body.vscode-dark` / `body.vscode-high-contrast`（および `.vscode-high-contrast-light`）ごとに `rgba(...)` と `var(--vscode-*)`（High Contrast は `var(--vscode-contrastBorder)` 優先）のみを用いた `--md-wysiwyg-border-subtle`, `--md-wysiwyg-border-strong`, `--md-wysiwyg-table-header-bg` を定義する |
+| 非干渉スコープ保護 | `#raw-editor` / `#raw-line-numbers`（Source 等幅フォント維持）、UI クローム（`#mode-toolbar`, `#toolbar`, `#outline-panel`, `#find-widget`, `#table-context-menu`, `#link-input-bar`, `#link-popover`, `#image-popover`, `#slash-menu`）、Marp（`#preview-marp-root`）、図表・数式（`.mermaid-preview` の §5 `16px`・Mermaid 既定フォント・`line-height: 1 !important` 計測契約、`.plantuml-preview`、`.math-preview`）、およびコード要素（`code`, `pre` の等幅維持）には本文フォント・行間を波及させない |
+| Preview 固有の RO 表示制御 | `.ProseMirror[contenteditable='false']` の `opacity: 1`、`.mermaid-source` / `.plantuml-source` / `.math-source` の非表示、および `#toolbar` 非表示は引き続き `body[data-mode='preview']` スコープで維持する |
 
+- Mermaid 図は VS Code 面＋redux テーマに乗せ、`.mermaid-preview` / `.mermaid-block` への明るい島サーフェス強制は行わない（§5 / `fix-mermaid-edge-styles`）。`#editor` 全体や広いエディタ面の背景は変えない
 - Marp 分岐（`#preview-marp-root` / `previewMarpHtml`）の契約は変更しない（`preview-mode-quality` AD-008）
-- Preview 表示層の CSS は Document 正本・三者同期に影響しない（`preview-mode-quality` AD-002）
+- 表示層 CSS および `previewTypographyUpdated` 設定同期は Document 正本・シリアライザ・`isDirty`・Undo 履歴に影響しない（`default-preview-style-alignment` AD-008）
 
-#### postMessage — Host → Webview（Preview 追加）
+#### postMessage — Host → Webview（Preview・タイポグラフィ・Undo 追加）
 
 | メッセージ | 方向 | payload | 備考 |
 |-----------|------|---------|------|
 | `previewMarpHtml` | Host → Webview | `{ html: string }` | サニタイズ済み body 断片 + inline style。Webview は DOM 注入のみ（`innerHTML` は Host 済み HTML のみ） |
 | `themeUpdated` | Host → Webview | `{ kind: 'light' \| 'dark' \| 'highContrast' }` | VS Code カラーテーマ変更時（Host: `onDidChangeActiveColorTheme`）および Webview `init` / `ready` 時に送信。payload は列挙型 `kind` のみ — 任意 HTML / 設定オブジェクトは送らない（§9 / `preview-mode-quality` AD-010）。Webview は Mermaid グローバルテーマ更新・再描画に用いる（§5） |
+| `previewTypographyUpdated` | Host → Webview | `{ fontFamily: string; fontSize: number; lineHeight: number }` | `vscode.workspace.onDidChangeConfiguration`（`markdown.preview` 変更時）に送信。Host でサニタイズ・クランプ済みの最小構造体のみを格納し、生の Workspace 設定オブジェクトや任意 CSS/HTML は送らない（§9 / AD-027）。Webview は nonce 付き `<style id="md-preview-typography">` の `textContent` のみを更新する |
 | `docUpdated`（Undo/Redo 拡張） | Host → Webview | `{ docJson?: string; markdownText: string; updateEpoch?: number; selection?: EditorSelectionSnapshot; isUndoRedo?: boolean }` | Undo/Redo 時は `_minUpdateEpoch` を進め、`isUndoRedo: true` と復元対象 `selection`（Visual `anchor`/`head` または Raw `start`/`end`）を付与して最小差分適用とカーソル復元を行う |
 | `update` / `updateRaw`（Undo 拡張） | Webview → Host | `undoGroupId?: string; selectionBefore?: EditorSelectionSnapshot; selectionAfter?: EditorSelectionSnapshot` | 連続入力の記録ポイント結合キーと編集前後カーソル位置を Host へ伝達 |
 | `requestUndo` / `requestRedo` | Webview → Host | `{ type: 'requestUndo' \| 'requestRedo' }` | Webview エディタ面からの Undo/Redo 要求。Host はドキュメント単位の直列キューで先行 flush 完了後に VS Code `undo` / `redo`（または `MarkdownDocument.undo()` / `redo()`）を実行 |
@@ -231,7 +240,8 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 - Preview 内 Marp のページ送り UI（縦スクロール一覧のみ）
 - Preview 切入時の §6 Marp Preview パネル自動オープン
 - Rich Editor（Markdown モード）での Marp WYSIWYG 描画（§6 Non-Goals と同旨）
-- VS Code ビルトイン Markdown Preview とのピクセル完全一致（`preview-mode-quality` — 三点モード一体感・テーマ連動可読性を優先）
+- VS Code ビルトイン Markdown Preview とのピクセル完全一致（`preview-mode-quality` / `default-preview-style-alignment` — TipTap ProseMirror DOM 上で Default Preview 親和性・三点モード一体感・テーマ連動可読性を両立）
+- `markdown.styles` による任意外部 CSS ファイル・リモートスタイルシートの読込（CSP・セキュリティ保護のため対象外 — §9 / `default-preview-style-alignment` AD-001, RK-005）
 - VS Code ビルトイン Preview の嵌め込み・別 Webview 化・markdown-it HTML パイプラインへの全面置換（非 Marp Preview は TipTap RO 表示層を維持 — `preview-mode-quality` AD-001）
 - Default Preview 失敗時の **`markdown.showPreviewToSide` フォールバック**（同一グループ優先に反する）
 - 隣接タブ index（`activeIndex + 1`）の **厳密保証**（best-effort。必須は同一 group のみ — §10 / RK-018）
@@ -240,14 +250,15 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 
 ### Related Tests
 
-- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-001–009（基盤）および三点モード追加 TC。Preview Marp 分岐・`previewMarpHtml`・`isMarpDocument` 共用: TC-124–142（`preview-rich-embed`）。Preview 可読性・`themeUpdated`: TC-146–148（`preview-mode-quality`）
+- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-001–009（基盤）および三点モード追加 TC。Preview Marp 分岐・`previewMarpHtml`・`isMarpDocument` 共用: TC-124–142（`preview-rich-embed`）。Preview RO 可読性・`themeUpdated`: TC-146–148（`preview-mode-quality`）
 - 既定エディタモード設定・Default Preview・dirty Save/Cancel・Pattern A 非干渉・三点往復・表示ラベル・同一グループ配置: [doc/test/testspec-default-editor-mode-config.md](../test/testspec-default-editor-mode-config.md)、[doc/test/testspec-native-preview-side-and-default-raw.md](../test/testspec-native-preview-side-and-default-raw.md)（`native-preview-side-and-default-raw` / `default-preview-same-tab-group`）
 - 誤 dirty 防止（`updateDoc` 実質差分判定・NodeView ガード・`Link` 重複排除・no-op `update` 抑止）および外部ファイル変更自動同期（`FileSystemWatcher` / `reloadFromDisk()`）: [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md)
 - 単一正本 Undo / Redo・記録ポイント（英語単語/文節・IME 確定）・`Ctrl+Z`/`Cmd+Z` 両対応・カーソル復元・`isDirty` 連動: [doc/test/testspec-undo-redo.md](../test/testspec-undo-redo.md)
+- Visual / Preview 共通 Default Preview 準拠タイポグラフィ・`markdown.preview.*` Host サニタイズ/クランプ・nonce `<style id="md-preview-typography">`・`previewTypographyUpdated` 動的同期・UI クローム/Raw/図表非干渉: [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md)（`TC-DPSA-001`–`015`, `022`–`023`）
 
 ### Spec Gaps
 
-- なし（モード初期値 `Visual` / `markdown`・`defaultMode` 設定・`openCustomDocument` 安全読込・Raw パース失敗時 save ブロック・モード切替でディスク非書込・Preview Marp 分岐・画像 Host rewrite・Preview 可読性 CSS・`themeUpdated`・Default Preview 同一グループ配置・`engines.vscode: ^1.85.0` API 下限は本節および §5 / §6 / §7 / §8 / §9 / §10 で確定）
+- なし（モード初期値 `Visual` / `markdown`・`defaultMode` 設定・`openCustomDocument` 安全読込・Raw パース失敗時 save ブロック・モード切替でディスク非書込・Preview Marp 分岐・画像 Host rewrite・Visual/Preview タイポグラフィ統一・`markdown.preview.*` 同期・`themeUpdated`・Default Preview 同一グループ配置・`engines.vscode: ^1.85.0` API 下限は本節および §2 / §3 / §5 / §6 / §7 / §8 / §9 / §10 で確定）
 
 ---
 
@@ -321,12 +332,29 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 
 ### Behavior
 
+#### Default Preview 準拠の本文・見出し・余白・要素タイポグラフィ（`#editor .ProseMirror` — `default-preview-style-alignment`）
+
+Visual（`markdown`）および非 Marp Preview（`preview`）の `#editor .ProseMirror` 表示層は、以下の Default Preview 準拠タイポグラフィ契約に従う（§1 / AD-027）:
+
+1. **本文ベース**: `font-family: var(--md-wysiwyg-font-family)`、`font-size: var(--md-wysiwyg-font-size)`（既定 `14px`）、`line-height: var(--md-wysiwyg-line-height)`（既定 `1.6`）を `#editor .ProseMirror` に適用する。
+2. **見出しスケール（H1〜H6）とテーマ対応下線（Brief AD-004, AD-006）**:
+   - サイズ比率は `h1: 2em`、`h2: 1.5em`、`h3: 1.25em`、`h4: 1em`、`h5: 0.875em`、`h6: 0.85em`（`h6` は `color: var(--vscode-descriptionForeground)`）とする。
+   - 全見出し共通で `font-weight: 600`、`line-height: 1.25`、上下余白 `margin-top: 1.5em; margin-bottom: 0.75em`〜`1em`（`#editor .ProseMirror` 直下の先頭要素 `:first-child` は `margin-top: 0`）とする。
+   - `h1` および `h2` には `padding-bottom: 0.3em` と `border-bottom: 1px solid var(--md-wysiwyg-border-subtle)` を付与し、`--vscode-panel-border` が薄いテーマでも下線の視認性を確保する（`#hex` 不使用）。
+3. **段落・リスト `li > p` 余白リセット（Brief AD-005）**:
+   - 段落 `p` は `margin: 0 0 1em 0` とする。
+   - リスト（`ul`, `ol`）は `margin: 0 0 1em 0; padding-left: 2em` とし、入れ子リスト（`li ul`, `li ol`）は下マージン `0` とする。
+   - TipTap が生成する `<li><p>`（および `taskList` 内の `li[data-type="taskItem"] p`）による縦間延びを防ぐため、`li > p` の上下マージンを `0` にリセットする（同一リスト項目内の複数段落時のみ `p + p { margin-top: 0.5em }`、リスト項目間は `li + li { margin-top: 0.25em }`）。
+4. **コード・引用・リンク・水平線（Brief AD-005, AD-006）**:
+   - インライン `code`（`font-size: 0.875em`、`padding: 0.2em 0.4em`、背景 `var(--vscode-textCodeBlock-background)`）およびフェンス `pre`（`padding: 16px`、`line-height: 1.45`）は本文サンセリフを継承せず `var(--vscode-editor-font-family)`（等幅）を維持する（`.mermaid-preview` / `.plantuml-preview` / `.math-preview` への非干渉は §1 / §5 のとおり）。
+   - `blockquote`（左ボーダー・薄背景・上下余白 `0 0 1em 0`）、リンク `a`（`var(--vscode-textLink-foreground)` / `:hover` `var(--vscode-textLink-activeForeground)`）、水平線 `hr`（`var(--md-wysiwyg-border-subtle)` または `var(--md-wysiwyg-border-strong)` によるテーマ対応罫線、`#hex` 不使用）も Default Preview 準拠で統一する。
+
 #### 正常系
 
 1. ツールバー（および既存ショートカット）で書式を適用できる。新項目の第一操作はツールバー
 2. 編集内容はリアルタイムで内部モデルおよび `MarkdownDocument` に反映される（§1 同期）
 3. 保存時に remark パイプラインで Markdown（+ 許可 HTML）へシリアライズされる（アーキテクチャ AD-004）。今回追加ノードの往復契約は §8
-4. VS Code テーマ CSS 変数（`var(--vscode-*)`）で見た目を統合する（blockquote / hr / strike / task list を含む）
+4. VS Code テーマ CSS 変数（`var(--vscode-*)`）およびテーマクラス別 `rgba(...)` トークン（`--md-wysiwyg-border-*`、`#hex` リテラル不使用 — TC-013）で見た目を統合する（見出し H1–H6・`li > p`・blockquote・hr・strike・task list・code・link を含む）
 5. Markdown モードでの変更は Raw 面へ Document 経由でリアルタイム反映される（§1）
 6. **取り消し線:** パースは GFM strikethrough 拡張で `~~` → TipTap `strike`。HTML 混在の `<del>` / `<s>` は strike に正規化し保存は `~~`。空選択トグルは TipTap stored mark（次入力に適用）でよい
 7. **タスクリスト:** TipTap `taskList` / `taskItem`。ネストは `TaskItem.nested: true` を維持。エディタ内チェックボックス操作は編集であり Document を更新する。パース/シリアライズに GFM task-list 拡張を用いる（direct dependency）
@@ -354,7 +382,8 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 
 ### Related Tests
 
-- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-010–015 および GFM 書式ツールバー追記 TC（`gfm-format-toolbar` / 後続 `spec-test-design`）
+- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-010–015（TC-013 `media/editor.css` `#hex` 不使用検査含む）および GFM 書式ツールバー追記 TC（`gfm-format-toolbar`）
+- [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) — `TC-DPSA-013`, `016`–`018`, `022`–`023`（`#editor .ProseMirror` 見出し H1〜H6 スケール・H1/H2 下線・`p` / `li > p` マージンリセット・`code`/`pre`/`blockquote`/`a`/`hr` タイポグラフィ契約、`default-preview-style-alignment`）
 
 ### Spec Gaps
 
@@ -369,6 +398,7 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 Excel 的な表編集。各表は per-table `tableFormat`（`gfm` \| `html`）で永続化する。新規挿入のデフォルトは **GFM パイプ表**（GitHub 親和性）。HTML 形式ではセル内改行・箇条書き・チェックボックス等のリッチ表現を WYSIWYG で保持する（AD-005, UD-006）。形式変更は Table メニューの明示操作のみとし、編集操作による自動変換は行わない。
 また、GFM パイプ表の区切り文字 `|` の配置スタイルとして、各列の最大幅に合わせて固定長の空白で揃える **Aligned モード** と、余分な空白を省く最小パディングの **Compact モード** を切り替え可能とし、ソースモード（Source Editor）では Tab キーによる表ブロック自動整列およびセル間ナビゲーションを提供する（AD-017, AD-018）。
 さらに、**列アライメント（左寄せ / 中央寄せ / 右寄せ / 未指定）** の WYSIWYG 操作・リアルタイム描画・GFM/HTML 双方向往復、**行・列の入れ替え（上下左右移動）および行複製**、ならびに Excel / スプレッドシート等からの **TSV（タブ区切りテキスト）および HTML `<table>` スマートペースト** を Visual / Source 両モードで提供する（`table-rich-editing` AD-001〜AD-005 / アーキテクチャ AD-019）。
+Visual / Preview 両モードの表描画は、内容に応じた自然な横幅（`width: auto; max-width: 100%`）、セル内 `<p>` マージンリセット、引き締まったセル余白・行間、およびテーマ非依存で視認性の高い縦横グリッド線＋強調ヘッダ下線・薄背景のハイブリッド表スタイルで統一する（`default-preview-style-alignment` AD-006, AD-007 / アーキテクチャ AD-027）。
 
 ### Inputs & Types
 
@@ -517,6 +547,19 @@ Source モード（`<textarea id="raw-editor">`）において、カーソルが
 3. **非テーブル行での挙動:**
    - 表以外の行で Tab / Shift+Tab を押下した場合は、通常のインデント（2スペース挿入または選択範囲のインデント/アウトデント）を実行する。
 
+#### 表の表示スタイル・レイアウト契約（Visual / Preview 共通 — `default-preview-style-alignment` AD-006, AD-007）
+
+1. **自然な横幅と ProseMirror 互換レイアウト:**
+   - `#editor .ProseMirror table` の `width: 100%` 強制を廃止し、`display: table; width: auto; max-width: 100%; border-collapse: collapse; border-spacing: 0;` とする（UD-002）。
+   - ProseMirror のセル選択ハイライト（`.selectedCell`）や右クリックコンテキストメニュー（`#table-context-menu`）のセル矩形計算・位置特定を壊さないよう `table { display: block }` は使用せず、大表の横スクロール（`overflow-x: auto`）は外側の `.tableWrapper` で処理する（RK-038）。
+2. **セル内 `<p>` マージンリセットとコンパクトな余白・行間:**
+   - TipTap が生成する `<th><p>` / `<td><p>` による上下間延びを解消するため、`th > p, td > p { margin: 0; }` にリセットする（HTML 表の複数段落セルのみ `th > p + p, td > p + p { margin-top: 0.4em; }`）。
+   - セル（`th`, `td`）の余白・行間は `padding: 6px 13px`・`line-height: 1.45` に引き締める。
+3. **ハイブリッド高視認グリッド線と強調ヘッダ（TC-013 `#hex` 禁止準拠）:**
+   - 全セル（`th`, `td`）に縦横グリッド線 `border: 1px solid var(--md-wysiwyg-border-subtle)` を付与し、列・行境界を明確にする（UD-002）。
+   - ヘッダ `th` には `font-weight: 600`、`background-color: var(--md-wysiwyg-table-header-bg)`、および一段濃い下線 `border-bottom: 2px solid var(--md-wysiwyg-border-strong)` を付与する。
+   - トークン定義は Light / Dark / High Contrast 各テーマクラスで `rgba(...)` と `var(--vscode-*)`（High Contrast 時は `var(--vscode-contrastBorder)` 優先）のみを用い、`media/editor.css` に 16 進カラーリテラル（`#hex`）を含めない（§1, §9 / TC-013）。既存の列アライメント属性セレクタ（`data-align` / `align`）はそのまま維持する。
+
 #### 正常系
 
 1. 表の挿入、行/列の追加・削除・上下左右移動・行複製、列アライメント変更（左/中央/右/解除）、セル編集ができる（ツールバー Table メニュー、表セルの右クリックコンテキストメニュー、および表内キーボードショートカットから実行可能）
@@ -556,6 +599,7 @@ Source モード（`<textarea id="raw-editor">`）において、カーソルが
 
 - [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-016–024, TC-065（既存）。**要追記:** 挿入デフォルト GFM、HTML 挿入、HTML→GFM 確認付き変換・flatten、GFM→HTML 変換、メニュー行/列操作、ボタン色 / セッションデフォルト切替、Readonly 無効、GFM/HTML round-trip（`table-gfm-html-mode`）。**要追記（回帰）:** GFM セル内改行 ↔ Raw `<br />` 単一改行往復、連続 `<br />` の単一改行正規化（`gfm-table-linebreak-fix`）。**右クリックコンテキストメニュー:** TC-160–165（`table-context-menu`）。**要追記（新機能）:** 表フォーマット切替（Aligned vs Compact）、全角文字幅整列、Source モードでの Tab / Shift+Tab 表自動整列およびセル移動・新行挿入（`table-format-and-editor-assist`）
 - [doc/test/testspec-table-rich-editing.md](../test/testspec-table-rich-editing.md) — 列アライメント（`left` \| `center` \| `right` \| `null`）の GFM/HTML 往復と CSP 安全描画、行/列移動と行複製（`moveRowUp` / `moveRowDown` / `duplicateRow` / `moveColumnLeft` / `moveColumnRight`）、Table メニュー・コンテキストメニュー・ショートカット統合、TSV / HTML `<table>` スマートペーストと誤変換防止ガード（`table-rich-editing`）
+- [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) — `TC-DPSA-019`–`023`（表の自然な幅 `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージンリセット・コンパクト余白 `6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景・`#hex` ゼロ TC-013 整合契約、`default-preview-style-alignment`）
 
 ---
 
@@ -999,6 +1043,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 | `untrustedHtml` | `string` | 任意 | — | — | 外部ファイル取込 |
 | `webviewCsp` | CSP 文字列 | はい | — | — | `default-src 'none'` 基調 |
 | `imageSrc` | `string` | 任意 | — | — | 相対パス。`isSafeImagePath` 検証後に Host が `asWebviewUri` |
+| `markdownPreviewConfig` | `markdown.preview.*` 設定値 | 任意 | `fontSize`: `8`, `lineHeight`: `1.0` | `fontFamily`: 512 文字, `fontSize`: `64`, `lineHeight`: `4.0` | `.vscode/settings.json` 等の信頼できないワークスペース設定を含みうる入力。Host 側で厳格サニタイズ・数値クランプ後に nonce `<style id="md-preview-typography">` へ反映（`markdown.styles` は対象外 — AD-027, RK-036） |
 
 ### Outputs & Failure Returns
 
@@ -1006,7 +1051,9 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 |------|-------------------|------|
 | 成功 | サニタイズ済み HTML / SVG 表示 | 許可タグリスト適用 |
 | 成功（画像 URI） | webview URI へ rewrite 済み `src` | `img/` 配下のみ |
+| 成功（`markdown.preview.*` 反映） | サニタイズ済みフォント名・クランプ済み数値のみを CSP 同一 `nonce` 付き `<style id="md-preview-typography">`（および検証済み `previewTypographyUpdated`）へ反映 | `'unsafe-inline'`・DOM インライン `style` 属性不使用 |
 | 拒否 | 危険要素除去 | `<script>`, `on*` 属性等 |
+| `markdown.preview.*` 不正値拒否 / クランプ | 構文破壊・外部読込トークンまたは 512 文字超の `fontFamily` はシステムサンセリフ既定へフォールバック；範囲外・非有限数値は `[8, 64]` / `[1.0, 4.0]`（既定 `14` / `1.6`）へクランプ | 例外・モーダルなしで安全に無害化（RK-036） |
 | 画像 URI 拒否 | rewrite しない（broken image） | `img/` 外・`..` 含む・ワークスペース外 |
 
 ### Preconditions
@@ -1019,7 +1066,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 #### 正常系
 
-1. Webview に厳格 CSP を設定する（nonce 付き script/style）。Custom Editor の `style-src` は `${webview.cspSource} 'nonce-${nonce}'` を維持し、**`'unsafe-inline'` を追加しない**。Mermaid presentation は Host 同一 nonce 付きの render 結果 `<style>` 再注入を優先し、静的 Host CSS は欠落時の最小安全網に限定する（§5 正常系 11 / `mermaid-redux-elk-fidelity`）。表の列アライメント描画および画像のサイズ・配置描画もインライン `style` 属性に依存せず、HTML `width` / `align` / `data-align` 属性と `media/editor.css` のセレクタで描画する（§3 / §7 / `table-rich-editing` AD-001 / `image-rich-editing` AD-001, RK-025）。`img-src ${webview.cspSource} data: https: file:` は `getHtml` のまま維持。CSP / `localResourceRoots` / `on*` 除去の緩和は行わない
+1. Webview に厳格 CSP を設定する（nonce 付き script/style）。Custom Editor の `style-src` は `${webview.cspSource} 'nonce-${nonce}'` を維持し、**`'unsafe-inline'` を追加しない**。Mermaid presentation は Host 同一 nonce 付きの render 結果 `<style>` 再注入を優先し、静的 Host CSS は欠落時の最小安全網に限定する（§5 正常系 11 / `mermaid-redux-elk-fidelity`）。`markdown.preview.*` タイポグラフィ同期も Host 同一 nonce 付きの `<style id="md-preview-typography" nonce="${nonce}">` による `:root` CSS カスタムプロパティ定義に限定し、DOM 要素へのインライン `style` 属性付与は一切行わない（§1 / AD-027）。表の列アライメント描画および画像のサイズ・配置描画もインライン `style` 属性に依存せず、HTML `width` / `align` / `data-align` 属性と `media/editor.css` のセレクタで描画する（§3 / §7 / `table-rich-editing` AD-001 / `image-rich-editing` AD-001, RK-025）。`img-src ${webview.cspSource} data: https: file:` は `getHtml` のまま維持。CSP / `localResourceRoots` / `on*` 除去の緩和は行わない
 2. 表示前に HTML をサニタイズする（表・画像・基本書式・Mermaid SVG を許可）。**許可タグに `del` / `s` を含める**（§2 取り消し線の HTML 混在入力を落とさない）。**表セル（`th` / `td`）の許可属性に `align` および `data-align` を含める**（§3 列アライメントの保持・描画 — `table-rich-editing` AD-001, AD-002）。**画像（`img`）の許可属性に `src`, `alt`, `title`, `width`, `height`, `align`, `data-align` を含める**（§7 リッチ画像の保持・描画 — `image-rich-editing` AD-002。`onerror` / `onload` 等のイベントハンドラや `javascript:` URI は除去）。クリップボードから HTML `<table>` をスマートペーストする際も、`<script>` や `on*` 等の危険属性を除去し、安全なテキスト・`<br />`・アライメント属性のみを抽出する（§3 / `table-rich-editing` AD-005）。下線・highlight（`mark`）は許可追加しない。`input` checkbox は既存許可のまま
 3. **Mermaid SVG sanitize**（Webview NodeView）: Mermaid が出力した SVG を DOMPurify でサニタイズする際、**`HTML_INTEGRATION_POINTS: { foreignobject: true }`（または同等）により `foreignObject` シェルだけでなくラベル用 HTML 子を保持する**（§5 正常系 10 / `mermaid-contrast-readable` P0）。presentation `<style>` 再注入経路ではユーザー／ソース由来の任意 CSS を素通しせず、危険構文を落としたうえで Host 同一 nonce を付与する（§5 正常系 11）。`<script>` / イベントハンドラ属性等は除去し続ける。`securityLevel: 'strict'` は不変。allowlist / style 再注入の変更は XSS 面を広げない最小とし、実装後 security レビュー対象（AD-002 / `mermaid-redux-elk-fidelity` AD-008）
 4. 画像保存先はワークスペース内 `img/` に限定する（クリップボード貼付・ドラッグ＆ドロップ共通。MIME タイプ `image/png`, `image/jpeg`, `image/gif`, `image/svg+xml`, `image/webp` を検証 — `image-rich-editing` AD-004）
@@ -1029,6 +1076,12 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 8. **`img/` 内 SVG** は CSP + サニタイズ経路を通す（Mermaid SVG とは別経路 — RK-015）
 9. **OS ファイルドロップ時の遷移抑止:** Webview ルートでのファイル `dragover` / `drop` イベントに対して `preventDefault()` を適用し、ドロップされたローカルファイルへの Webview ナビゲーションを防止する（`image-rich-editing` AD-004, RK-027）
 10. **外部プロセス起動のコマンドインジェクション防止（`issue-31-test-review` AD-007）:** PlantUML（§12）・Pandoc / Marp CLI（§13）の外部プロセス起動はすべて `shell: false`（引数配列渡し）を厳守し、ドキュメント本文やパス経由のシェルインジェクションを防止する。OutputChannel ログにも秘密情報やファイル全文を出力しない
+11. **`markdown.preview.*` 設定の Host サニタイズ・クランプと `media/editor.css` `#hex` ゼロ契約（`default-preview-style-alignment` AD-001, AD-002, AD-006 / TC-013）:**
+    - 信頼できないワークスペース設定（`.vscode/settings.json`）に由来しうる `markdown.preview.fontFamily` / `fontSize` / `lineHeight` は Extension Host の純粋ユーティリティ（`src/utils/`）で検証・正規化する。
+    - `fontFamily` は `{`, `}`, `;`, `<`, `>`, `\`, `@`, `/*`, `*/`, 改行文字（`\r`, `\n`）, `url(`, `expression(`（大文字小文字非依存）等の CSS 構文破壊・外部読込トークンを含む文字列および上限 512 文字を超える文字列を拒否し、未設定・空文字・拒否時は安全な Default Preview 準拠サンセリフスタックへフォールバックする。
+    - `fontSize` は `Number.isFinite` を満たす数値を `[8, 64]`（px、既定 `14`）へ、`lineHeight` は `Number.isFinite` を満たす数値を `[1.0, 4.0]`（倍率、既定 `1.6`）へクランプする。任意外部 CSS を読み込む `markdown.styles` は対象外とする。
+    - Webview への伝達は初期 HTML の `<style id="md-preview-typography" nonce="${nonce}">` および検証済み最小構造体のみの `previewTypographyUpdated` postMessage（生の Workspace 設定オブジェクト送信禁止）に限定し、Webview は `#md-preview-typography` の `textContent` のみを書き換える。
+    - `media/editor.css` には 16 進カラーリテラル（`#xxxxxx` / `#xxx`）を一切記述せず（TC-013 準拠）、`var(--vscode-*)` とテーマクラス別の `rgba(...)` トークンのみで配色・罫線を構成する。
 
 #### 例外系
 
@@ -1039,14 +1092,16 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - ネットワーク経由のリモートコンテンツ取得
 - 秘密情報の収集・外部送信
 - CSP や `localResourceRoots` の緩和
+- `markdown.styles` による任意外部 CSS ファイル・リモートスタイルシートの読込（CSP 保護）
 - 下線・highlight 用タグの許可追加
 - **`img/` 外**相対パス・ワークスペース外ローカルファイルの URI 解決
 - Webview 側での file URI 組み立て
 
 ### Related Tests
 
-- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-057–061、TC-126–127（`isSafeImagePath` / `localResourceRoots` regression）、TC-152（Mermaid SVG `foreignObject` 保持 — 回帰）。HIP / ラベル HTML 残存・可読性: 後続 TC（`mermaid-contrast-readable`）
+- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-013（`media/editor.css` `#hex` リテラルゼロ）、TC-057–061、TC-126–127（`isSafeImagePath` / `localResourceRoots` regression）、TC-152（Mermaid SVG `foreignObject` 保持 — 回帰）。HIP / ラベル HTML 残存・可読性: 後続 TC（`mermaid-contrast-readable`）
 - [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md) — HTML `<img />` サニタイズ（`width`/`align`/`data-align` 許可・`onerror` 等除去）、CSP 準拠描画（インライン `style` 不使用）、HTML `<img src="img/...">` に対する `isSafeImagePath` 検証と Webview URI 非漏洩（`image-rich-editing`）
+- [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) — `TC-DPSA-003`–`011`, `023`（`markdown.preview.*` の CSS インジェクション拒否・数値クランプ、CSP 同一 `nonce` `<style id="md-preview-typography">`・`'unsafe-inline'` 不使用、`media/editor.css` の `#hex` リテラルゼロ TC-013 準拠、`default-preview-style-alignment`）
 
 ---
 
@@ -1620,6 +1675,10 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | RK-033 | 外部ツール書き込み途中の不完全ファイル読込（truncate → write 途中） | `reloadFromDisk()` での `readFile` / `parseMarkdown` 失敗時は既存 `MarkdownDocument` 正本を破壊せず `logError` に留め、モーダルエラーを連発せず次の変更イベントで自然回復させる（§1 / `auto-sync-dirty-fix` RK-001） |
 | RK-034 | 外部変更とユーザー入力のミリ秒単位競合 | `!isDirty` 確認から `readFile` 完了までの非同期区間の編集開始に備え、`readFile` 後の反映直前にも `if (this._isDirty) return;` を再チェックしてデータ損失を防ぐ（§1 / `auto-sync-dirty-fix` AD-006, RK-002） |
 | RK-035 | `vscode-remote` 環境での `FileSystemWatcher` イベント遅延・重複発火 | URI 単位 `250ms` デバウンス（AD-004）および内容一致 no-op スキップ（AD-005）で吸収する（§1 / `auto-sync-dirty-fix` RK-003） |
+| RK-036 | 信頼できないワークスペース設定（`.vscode/settings.json`）経由の `markdown.preview.fontFamily` CSS インジェクション | Host 側での構文破壊・外部読込トークン拒否、上限 512 文字、`fontSize` `[8, 64]` / `lineHeight` `[1.0, 4.0]` クランプ、および CSP `nonce` `<style id="md-preview-typography">`（`'unsafe-inline'` 不使用）により無害化する（§1, §9 / `default-preview-style-alignment` RK-001） |
+| RK-037 | `#editor .ProseMirror` タイポグラフィ変更による Mermaid / PlantUML / KaTeX / コードブロックへの継承干渉 | UI クローム・`#raw-editor`・`#preview-marp-root` 非干渉、`code`/`pre` の `var(--vscode-editor-font-family)` 維持、および `.mermaid-preview`（`16px`・Mermaid default フォント・`line-height: 1 !important`）明示保護により分離する（§1, §2, §5 / `default-preview-style-alignment` RK-002） |
+| RK-038 | ProseMirror 表 DOM の `width: auto` 化と横スクロール・セル選択 `.selectedCell`・右クリックメニューの相互作用 | `table` 要素は `display: table; width: auto; max-width: 100%;` を維持（`display: block` 禁止）し、大表の横スクロールは外側の `.tableWrapper` の `overflow-x: auto` で吸収する（§3 / `default-preview-style-alignment` AD-007, RK-003） |
+| RK-039 | サードパーティ製 VS Code テーマでの境界線コントラスト不足と `#hex` 禁止（TC-013）の両立 | `body.vscode-light` / `.vscode-dark` / `.vscode-high-contrast` クラス別の `rgba(...)` + `var(--vscode-contrastBorder)` トークン（`--md-wysiwyg-border-subtle`, `--md-wysiwyg-border-strong`, `--md-wysiwyg-table-header-bg`）で `#hex` ゼロのまま最低コントラストを担保する（§1, §2, §3, §9 / `default-preview-style-alignment` AD-006, RK-004） |
 
 ---
 
@@ -1645,6 +1704,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | [doc/test/testspec-document-outline.md](../test/testspec-document-outline.md) | **作成済** — `TC-OUT-001`–`009`（見出しアウトライン抽出・開閉トグル・全モードジャンプ・Readonly 許可、§18） |
 | [doc/test/testspec-link-navigation.md](../test/testspec-link-navigation.md) | **作成済** — `TC-LINK-001`–`010`（リンク分類・スキーム検証・相対パス解決・`#link-popover`・修飾クリック遷移、§19） |
 | [doc/test/testspec-slash-commands.md](../test/testspec-slash-commands.md) | **作成済** — `TC-SLASH-001`–`009`（`/` トリガー検出・絞り込み・ブロック挿入・RO/IME/コード内ガード、§20） |
+| [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) | **作成済** — `TC-DPSA-001`–`023`（Visual / Preview 共通 Default Preview 準拠タイポグラフィ・H1〜H6・`li > p` 余白・`markdown.preview.*` Host サニタイズ/クランプ＆nonce `<style id="md-preview-typography">`＆`previewTypographyUpdated` 同期・`width: auto` ハイブリッド表・`#hex` ゼロ TC-013 準拠・UI クローム/Raw/図表非干渉、§1, §2, §3, §9） |
 | MVP 外項目 | [doc/requirements/backlog.md](backlog.md) |
 
 ---
@@ -1670,7 +1730,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | 画像 URI Host 解決 | `img/` 配下のみ `isSafeImagePath` + `asWebviewUri`（`file` / `vscode-remote` 共に対応、`untitled:` 拒否）。`imageInserted` は表示用 URI と相対パスを分離し `epoch` 付き `update` で反映。serialize は相対パス維持 | TC-124–129、`testspec-image-rich-editing.md` |
 | Preview Mermaid ソース非表示 | Markdown（Visual）モードでは図（`.mermaid-preview`）の下に `.mermaid-source` を併記し、Preview モードでは `body[data-mode='preview'] .mermaid-source { display: none; }` によりソース領域を非表示（厳密 RO） | TC-130–132、[testspec-mermaid.md](../test/mermaid/testspec-mermaid.md) |
 | Preview 内 Marp 描画 | `isMarpDocument` 共用、`#preview-marp-root`、`previewMarpHtml`、§6 パネル共存 | TC-133–142 |
-| Preview 可読性 CSS | `body[data-mode='preview']` スコープ、`line-height`、opacity/コントラスト、`--vscode-*` トークン | TC-146–148 |
+| Preview 可読性 CSS（更新済） | Preview RO 制御（`opacity: 1`、図ソース非表示、書式ツールバー非表示）は `body[data-mode='preview']` スコープで維持。本文タイポグラフィ・見出し・余白・表は `default-preview-style-alignment` で `#editor .ProseMirror`（Visual / Preview 共通）へ拡張 | TC-146–148、[doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) |
 | Mermaid frontmatter / VS Code テーマ | フェンス全文 render、kind マップ `light`→`redux` / `dark`\|`highContrast`→`redux-dark`、try-catch 隔離、`themeVariables` への `var(--vscode-...)` 禁止、グローバル `fontSize: '16px'`（`mermaid-default-preview-parity`）、`themeUpdated` 再描画。classic `default`/`dark` および全 kind 強制 `default` は撤回（`mermaid-redux-elk-fidelity`） | `mermaid-theme-crash-fix` / `fix-mermaid-edge-styles` / `mermaid-redux-elk-fidelity` / `mermaid-readable-viewport` / `mermaid-default-preview-parity` |
 | Mermaid コントラスト可読 | redux 系テーママップ＋ Host 同一 nonce による presentation `<style>` 再注入、HIP 付き sanitize（ラベル HTML 保持）、`dark`/`highContrast` でノード・ラベル・エッジ識別。島ライト撤回。静的 Host CSS は安全網に縮小。広い面背景不変。strict + DOMPurify 維持 | [testspec-mermaid.md](../test/mermaid/testspec-mermaid.md) |
 | Mermaid presentation CSP（nonce 再注入） | render 結果 `<style>` に Host 同一 nonce を付与して再注入。任意ユーザー CSS 素通しなし。`style-src` に `'unsafe-inline'` なし。静的 Host CSS エッジフォールバックは縮小／撤廃。flowchart エッジ黒ブロブ／欠線解消 | [testspec-mermaid.md](../test/mermaid/testspec-mermaid.md) |
@@ -1682,6 +1742,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | CSV/TSV・Backlog 変換 5 コマンドの提供範囲 | **Text Editor フォーカス専用**とし、Custom Editor アクティブ時にコマンドパレット等から実行された場合は無言終了せず案内通知を表示（`copyAsBacklog` のみ `MarkdownDocument` 全体出力フォールバック許容、`UD-001` Option A）。Visual 表貼り付けはスマートペースト（§3 / §15）で対応 | [doc/test/testspec-table-csv-and-backlog-conversion.md](../test/testspec-table-csv-and-backlog-conversion.md) |
 | 誤 dirty 防止と外部ファイル変更自動同期（`auto-sync-dirty-fix`） | Host `MarkdownDocument.updateDoc` は変更前モデル `previous` の同一 `SerializeOptions` シリアライズ結果と比較して実質差分を判定（一致時は `_isDirty` / `_markdownText` / `_editStack` 不変）。Webview は `math`/`plantuml` NodeView に `ignoreMutation`/`stopEvent` 付与、`StarterKit` `link: false` で `Link` 重複排除、前回同期 `docJson` 一致時の `update` 送信抑止。外部変更はドキュメント単位 `FileSystemWatcher`（`file`/`vscode-remote`、`RelativePattern`、250ms デバウンス、自己保存後 500ms 抑止＋内容一致スキップ）で検知し、`!isDirty` 時のみ `reloadFromDisk()` で Undo スタックをリセットしつつ `_onDidContentChange` 経由で全表示面を同期し `isDirty === false` を維持 | [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md)（後続作成） |
 | 単一正本 Undo / Redo（`undo-redo`） | `MarkdownDocument` を唯一の履歴正本（最大 100 段・保存地点復帰で `isDirty === false`）とし、TipTap `undoRedo: false`・Source 独自スタック廃止。`UndoGroupTracker` により英語単語/文節境界・800ms アイドル・削除種別・カーソル移動・IME `compositionend` 確定単位・構造コマンド単位で `undoGroupId` を発行し、`MarkdownDocument` で同一グループをインプレース結合。`Ctrl+Z`/`Cmd+Z` 両対応、最小差分適用＋カーソル復元 | [doc/test/testspec-undo-redo.md](../test/testspec-undo-redo.md) |
+| Default Preview 準拠タイポグラフィ・設定連動・ハイブリッド表スタイル（`default-preview-style-alignment`） | `#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` 余白・`code`/`pre`/`blockquote`/`a`/`hr` を Default Preview 基準に統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉）。`markdown.preview.fontFamily`（構文破壊トークン拒否・512文字上限）/ `fontSize`（`[8, 64]` px）/ `lineHeight`（`[1.0, 4.0]`）を Host で検証し nonce `<style id="md-preview-typography">` と `previewTypographyUpdated` で同期（`'unsafe-inline'`・`markdown.styles` 不使用）。表は `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージン 0・`6px 13px` 余白・縦横グリッド線＋強調 `th` 下線/薄背景とし、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークンで `#hex` ゼロ（TC-013）を厳守 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md)（`TC-DPSA-001`–`023`） |
 
 ---
 
@@ -1748,4 +1809,5 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | 2026-11-28 | §18, Related Tests, 改訂履歴 | 見出しアウトラインパネル（`document-outline`）: `#mode-toolbar` の `Outline` トグル、H1〜H6 階層ツリー表示、Visual/Preview/Source 全モードでのクリックジャンプ・現在位置ハイライトを追加 |
 | 2026-11-28 | §19, Related Tests, 改訂履歴 | リンクのクリック遷移およびミニポップオーバー（`link-navigation-and-popover`）: Preview/RO 通常クリック遷移、Visual `Cmd/Ctrl+Click` 遷移＆通常クリック `#link-popover`（Open/Edit/Unlink）、`https`/`http`/`mailto`/アンカー/相対ファイル許可・危険スキームブロックを追加 |
 | 2026-11-28 | §20, Related Tests, 改訂履歴 | スラッシュコマンドメニュー（`slash-command-menu`）: Visual モード専用 `/` トリガー、14 ブロック挿入（Mermaid/PlantUML/KaTeX/Table/TOC 等）、キーワード絞り込み、RO/IME/コード内ガードを追加 |
+| 2026-12-05 | §1, §2, §3, §9, RK-036–039, Related Tests, Spec Gaps, 改訂履歴 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: 旧「Markdown モードのスタイル不変」制約を更新し、`#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文タイポグラフィ・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` マージンリセット・`code`/`pre`/`blockquote`/`a`/`hr` を統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉、Preview RO 表示制御維持）。`markdown.preview.fontFamily` / `fontSize` / `lineHeight` の Host 側サニタイズ/クランプ（512文字上限、`[8, 64]` px、`[1.0, 4.0]`）＋CSP 同一 `nonce` `<style id="md-preview-typography">`＋`previewTypographyUpdated` postMessage ライブ同期を契約化（`'unsafe-inline'`・`markdown.styles` 不使用）。表の `width: 100%` 強制を廃止し `display: table; width: auto; max-width: 100%`・`th > p, td > p` マージン 0・`6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景へ改善。テーマ別 `rgba(...)` + `var(--vscode-*)` トークンで `media/editor.css` `#hex` ゼロ（TC-013）を継続。Requirements Brief `default-preview-style-alignment` AD-001–AD-008 / UD-001–UD-003 を反映 |
 

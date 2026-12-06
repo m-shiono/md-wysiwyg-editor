@@ -83,7 +83,7 @@
 | Preview Mermaid 表示 | `.mermaid-preview` 表示、`.mermaid-source` は非表示（`display: none`）。Preview は厳密 RO | NodeView DOM + CSS（Preview 非表示ルール） | §5 |
 | Mermaid frontmatter 全文 render | YAML frontmatter 含むソースで SVG 表示。`mermaid.render` に全文渡し | Document / serialize はフェンス全文維持 | §5 正常系 6, AD-003 |
 | `themeUpdated` 受信 | `mermaid.initialize` 更新 + 表示中 NodeView 再 render（debounce） | payload は `kind` 列挙のみ | §1 postMessage, §5 正常系 8, AD-005 |
-| Preview 可読性 CSS | `body[data-mode='preview']` スコープで `line-height: 1.6`、`.ProseMirror[contenteditable='false']` の `opacity: 1` | Markdown / Raw スタイル不変、`--vscode-*` トークン使用 | §1 Preview 可読性, AD-006 |
+| Visual/Preview 可読性・RO CSS | `#editor .ProseMirror` スコープ（Visual / 非 Marp Preview 共通）で `line-height: var(--md-wysiwyg-line-height, 1.6)` 等の本文タイポグラフィ統一；Preview 固有の `.ProseMirror` `opacity: 1`・図ソース非表示・`#toolbar` 非表示は `body[data-mode='preview']` スコープ維持 | Raw（`#raw-editor`）および UI クロームのスタイル不変、`--vscode-*` / `rgba(...)` トークン使用（`#hex` 不使用） | §1 タイポグラフィ統一, AD-027, [testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md) |
 
 ### Preconditions & Assumptions
 
@@ -255,9 +255,9 @@
 | TC-143 | Happy | mermaid-frontmatter-full-render | P0 | [Fixture: Valid Mermaid frontmatter](#fixture-valid-mermaid-frontmatter-tc-143) を含む doc を Markdown / Preview で表示 | `.mermaid-preview` に SVG 表示。`mermaid.render(id, source)` に YAML frontmatter **含む全文**が渡される（Webview strip なし）。save / serialize でフェンス全文（frontmatter 含む）が維持 | Mermaid v11 frontmatter 委譲（AD-003） | §5 正常系 6, AD-003 |
 | TC-144 | Happy | theme-updated-postmessage | P0 | Webview init/ready および Host `onDidChangeActiveColorTheme`（light / dark / highContrast） | Host → Webview `themeUpdated` `{ kind: 'light' \| 'dark' \| 'highContrast' }` のみ送信。任意 HTML / 設定オブジェクトは含まない | themeUpdated 契約（AD-010） | §1 postMessage, AD-010 |
 | TC-145 | Happy | mermaid-rerender-on-theme-change | P0 | TC-143 相当 doc を Preview 表示中に `themeUpdated` を別 `kind` で受信 | Webview が redux kind マップに従い `mermaid.initialize({ theme: 'redux' \| 'redux-dark', securityLevel: 'strict' })` を更新し（`themeVariables` に `var(--vscode-...)` なし）、表示中の全 Mermaid NodeView を debounce 後に再 render。Document / serialize 不変 | テーマ切替再描画（AD-005 / `mermaid-redux-elk-fidelity`） | §5 正常系 7–9, AD-004–005 |
-| TC-146 | Happy | preview-line-height-readability | P1 | 非 Marp doc を Preview モード（`body[data-mode='preview']`）で表示 | Preview スコープ CSS で本文 `line-height: 1.6`（目安）。Markdown モードの line-height は変更しない | Preview 可読性 — 行間 | §1 Preview 可読性, AD-006 |
-| TC-147 | Happy | preview-prosemirror-opacity-contrast | P1 | Preview モードで TipTap RO（`.ProseMirror[contenteditable='false']`）を表示 | `body[data-mode='preview']` スコープで `opacity: 1`。ハードコード色なし（`--vscode-*` 継続）。Markdown モードの opacity ルールは Preview 用変更の対象外 | Preview 可読性 — コントラスト | §1 Preview 可読性, AD-006 |
-| TC-148 | Structural | preview-css-scoped-only | P1 | `editor.css`（または同等）の Preview / Markdown / Raw ルールを検査 | line-height・opacity 改善は `body[data-mode='preview']` 配下のみ。Markdown / Raw の同等プロパティに Preview 専用上書きを波及させない | Preview スコープ限定（AD-006） | §1 Preview 可読性, AD-006 |
+| TC-146 | Happy | preview-line-height-readability | P1 | 非 Marp doc を Preview モード（`body[data-mode='preview']`）および Visual モードで表示 | `#editor .ProseMirror` スコープ CSS で本文 `line-height: var(--md-wysiwyg-line-height, 1.6)`（既定 `1.6`）が Visual / Preview 共通で適用される（旧「Markdown モードの line-height 不変」制約は `default-preview-style-alignment` UD-001 により統一へ更新 — 詳細 [testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md) `TC-DPSA-013`） | **Updated:** Visual/Preview 本文行間の Default Preview 準拠統一 | §1 タイポグラフィ統一, AD-027 |
+| TC-147 | Happy | preview-prosemirror-opacity-contrast | P1 | Preview モードで TipTap RO（`.ProseMirror[contenteditable='false']`）を表示 | `body[data-mode='preview']` スコープで `opacity: 1`。ハードコード `#hex` 色なし（`--vscode-*` / `rgba(...)` 継続）。Markdown モードの opacity ルールは Preview 用変更の対象外 | Preview 可読性 — コントラスト | §1 タイポグラフィ統一, AD-006 |
+| TC-148 | Structural | preview-css-scoped-only | P1 | `editor.css`（または同等）の Preview / Markdown / Raw / UI クロームルールを検査 | Preview 固有の RO 表示制御（`opacity: 1`、`#toolbar` / 図ソース非表示等）は `body[data-mode='preview']` 配下のみで Markdown モードへ波及させない。本文タイポグラフィ（`--md-wysiwyg-line-height` 既定 `1.6` 等）は `#editor .ProseMirror` に限定し、**Raw（`raw` / `#raw-editor`）および UI クローム（`#mode-toolbar`, `#toolbar`, `#outline-panel`, `#find-widget` 等）には波及させない**（詳細 [testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md) `TC-DPSA-013`–`015`） | **Updated:** Preview RO スコープ限定＋Raw/UI クローム非干渉 | §1 タイポグラフィ統一, AD-027 |
 | TC-149 | Structural | mermaid-theme-built-in | P1 | Webview 内 Mermaid グローバル initialize 設定を検査 | VS Code kind 'dark' / 'highContrast' → `'redux-dark'`、'light' → `'redux'`。全 kind で `themeVariables.fontSize === '16px'`。`themeVariables` に `var(--vscode-...)` を含めない。`securityLevel: 'strict'` 維持。**classic `default`/`dark` マップ＋島ライトは撤回**（`mermaid-redux-elk-fidelity` / `mermaid-default-preview-parity` — 詳細 [testspec-mermaid.md](mermaid/testspec-mermaid.md#suite-readable-viewport)） | redux kind マップ＋表示密度 16px | §5 正常系 7 / 7a |
 | TC-150 | Corner | mermaid-init-isolation | P1 | `mermaid.initialize` またはテーマ切替処理で例外を発生させる（mock） | try-catch で隔離され、Webview 全体のメッセージングや描画が停止しない。Output にエラーが記録される | 初期化・テーマ切替の隔離（mermaid-theme-crash-fix） | §5 正常系 8 |
 | TC-151 | Structural | preview-display-layer-document-unchanged | P1 | TC-145 相当（themeUpdated + Mermaid 再描画）および TC-146–147 相当（Preview CSS 適用）後に Document を inspect | `markdownText` / `docJson` / serialize 出力がテーマ・CSS・再描画前と一致。表示層のみの変更（AD-002） | 三者同期 — 表示層非変更 | §1 AD-002, TC-082 |
@@ -419,7 +419,7 @@ P0 + P1 の机上トレース（実装前）。
 | TC-143 | Valid frontmatter fixture → `mermaid.render` に全文（strip なし）→ SVG | ✅ Pass（`preview-mode-quality.test.ts` で実装・通過済み） |
 | TC-144 | init/ready + theme change → `themeUpdated` `{ kind }` のみ | ✅ Pass（`preview-mode-quality.test.ts`） |
 | TC-145 | `themeUpdated` → `mermaid.initialize` 更新 → NodeView 再 render、Document 不変 | ✅ Pass（`preview-mode-quality.test.ts`） |
-| TC-146–148 | `body[data-mode='preview']` の line-height / opacity / スコープ限定 | ✅ Pass（`preview-mode-quality.test.ts`） |
+| TC-146–148 | `#editor .ProseMirror` の Visual/Preview 共通 `line-height`（既定 `1.6`）、`body[data-mode='preview']` の `opacity: 1` 限定、および Raw/UI クローム非干渉（`default-preview-style-alignment` 同期 — 詳細 [testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md)） | ✅ Pass (2026-12-06, npm run test:unit — `preview-mode-quality.test.ts` / `default-preview-style-alignment.test.ts`) |
 | TC-149 | `theme: 'redux-dark'` (for dark/HC kind) / `'redux'` (light) + `themeVariables.fontSize === '16px'` + `themeVariables` contains NO `var(...)` | ✅ Pass（`mermaid-redux-elk-fidelity.test.ts` / `mermaid-readable-viewport.test.ts`） |
 | TC-150 | `mermaid.initialize` exception → try-catch isolated | ✅ Pass（`preview-mode-quality.test.ts`） |
 | TC-151 | テーマ/CSS/再描画後も serialize 不変 | ✅ Pass（`preview-mode-quality.test.ts`） |
@@ -732,7 +732,7 @@ P0 + P1 の机上トレース（実装前）。
 - [x] Preview Mermaid ソース非表示・Markdown ソース併記（TC-130–132。詳細は [testspec-mermaid.md](mermaid/testspec-mermaid.md#suite-snap-style-with-source)）
 - [x] Preview 内 Marp 分岐・`previewMarpHtml`・`isMarpDocument` 共用（TC-133–142）
 - [x] Mermaid frontmatter 全文 render（TC-143）、`themeUpdated` + 再描画（TC-013 拡張, TC-144–145）
-- [x] Preview 可読性 CSS スコープ（TC-146–148）、Mermaid VS Code themeVariables（TC-149）
+- [x] `#editor .ProseMirror` 共通可読性・Preview RO CSS スコープ・Raw/UI 非干渉（TC-146–148、[testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md)）、Mermaid VS Code themeVariables（TC-149）
 - [x] 表示層が Document 正本を変更しない（TC-150, TC-082）
 - [x] Mermaid flowchart `foreignObject` ラベルが DOMPurify 後も残る（TC-152）
 - [x] Extension ID / viewType / コマンド / 設定キーが `md-wysiwyg-editor.*`（TC-070, TC-084, TC-153–155）
@@ -818,4 +818,6 @@ P0 + P1 の机上トレース（実装前）。
 | 2026-10-28 | TC-181–183 追加 | 閲覧時・セルクリック時の不要な未保存（dirty）フラグ抑止: TipTapテーブル属性補完時のGFMソース保持、シリアライズ確定化オプション、実質的差分なし時のdirty/undo抑止 |
 | 2026-11-15 | `TC-124` Expected を `AD-004` に整合（`imageInserted` は `relativePath: img/...` を保持し `displaySrc` に `asWebviewUri` 済み URI を分離設定） | `issue-31-test-review`（`preview-rich-embed.test.ts`） |
 | 2026-11-15 | `issue-31-test-review`（C-2, C-3, C-6）: (1) `TC-159` を `diffEditorPriority === "option"`（`contribution-id-rename.test.ts` と一致）に整理し、`openCustomDocument` 安全読込を `TC-184`（`testspec-issue-31-test-review.md` `TC-I31-001` と連携）へ分離（C-2）、(2) Spec Digest・Outputs・`TC-070`・Trace の初期モード表記を現行仕様 `Visual`（`markdown` / `DEFAULT_EDITOR_MODE`）へ統一（C-3）、(3) 実行方針の `Vitest` 誤記を `Mocha` に訂正し、完了済みの古い Red 記録および `mshiono.md-wysiwyg-editor` 誤記（正: `mshiono.vsc-md-editor`）を是正（C-6） |
+| 2026-12-05 | `default-preview-style-alignment`: `systemspec.md` §1（UD-001 / AD-027）の Visual・Preview 本文タイポグラフィ統一に合わせ、Spec Digest および `TC-146` / `TC-148` Expected を同期（`#editor .ProseMirror` は Visual/Preview 共通行間既定 `1.6`、Preview RO `opacity: 1` は `body[data-mode='preview']` 維持、Raw/UI クロームは非干渉）。詳細 TC は [testspec-default-preview-style-alignment.md](testspec-default-preview-style-alignment.md) `TC-DPSA-001`–`023`。テストコード未変更（`spec-test-design` のみ） |
+| 2026-12-06 | `default-preview-style-alignment`: Trace Results の `TC-146–148` ステータスを `✅ Pass（2026-12-06、default-preview-style-alignment.test.ts / preview-mode-quality.test.ts 実行通過）` へ更新 |
 

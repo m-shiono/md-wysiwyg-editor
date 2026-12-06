@@ -56,6 +56,12 @@ import {
   type MermaidThemeConfig,
 } from "../src/utils/mermaid-theme";
 import type { ThemeKind } from "../src/utils/theme-sync";
+import {
+  buildPreviewTypographyCssText,
+  PREVIEW_TYPOGRAPHY_STYLE_ID,
+  resolvePreviewTypography,
+  type PreviewTypographyConfig,
+} from "../src/utils/preview-typography";
 import { SearchAndReplace } from "./extensions/search-and-replace";
 import {
   ListKeymap,
@@ -201,6 +207,24 @@ let elkLayoutRegisterPromise: Promise<void> | undefined;
 
 function getHostCspNonce(): string {
   return document.body?.getAttribute("data-csp-nonce") ?? "";
+}
+
+/** Update `#md-preview-typography` textContent with CSP nonce; never set inline style attrs. */
+function applyPreviewTypography(config: PreviewTypographyConfig): void {
+  const safe = resolvePreviewTypography(config);
+  let styleEl = document.getElementById(
+    PREVIEW_TYPOGRAPHY_STYLE_ID,
+  ) as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = PREVIEW_TYPOGRAPHY_STYLE_ID;
+    const nonce = getHostCspNonce();
+    if (nonce) {
+      styleEl.setAttribute("nonce", nonce);
+    }
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = buildPreviewTypographyCssText(safe);
 }
 
 /**
@@ -5673,6 +5697,13 @@ window.addEventListener("message", (event) => {
       ) {
         handleThemeUpdated(message.kind);
       }
+      break;
+    case "previewTypographyUpdated":
+      applyPreviewTypography({
+        fontFamily: message.fontFamily,
+        fontSize: message.fontSize,
+        lineHeight: message.lineHeight,
+      });
       break;
     case "plantUmlRendered": {
       if (typeof message.id === "string") {

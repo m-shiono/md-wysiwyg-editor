@@ -34,6 +34,12 @@ export type WebviewOutboundMessage =
   | { type: 'modeChanged'; editorMode: EditorMode }
   | { type: 'previewMarpHtml'; html: string }
   | { type: 'themeUpdated'; kind: 'light' | 'dark' | 'highContrast' }
+  | {
+      type: 'previewTypographyUpdated';
+      fontFamily: string;
+      fontSize: number;
+      lineHeight: number;
+    }
   | { type: 'plantUmlRendered'; id: string; svg: string; available: boolean }
   | { type: 'testDiagnosticRequest'; requestId: string };
 

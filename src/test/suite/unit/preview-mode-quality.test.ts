@@ -147,13 +147,15 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     );
   });
 
-  // --- Preview readability CSS (TC-146–148) ---
+  // --- Preview readability & Visual/Preview alignment CSS (TC-146–148) ---
 
-  test('TC-146: Preview mode sets body line-height 1.6 for readability', () => {
+  test('TC-146: #editor .ProseMirror sets unified line-height var(--md-wysiwyg-line-height, 1.6) for Visual and Preview', () => {
     const css = readRepoFile('media/editor.css');
     assert.ok(
-      /body\[data-mode=['"]preview['"]\][\s\S]*line-height:\s*1\.6/.test(css),
-      'Preview scope must set line-height 1.6',
+      /#editor\s+\.ProseMirror\s*\{[^}]*line-height:\s*var\(--md-wysiwyg-line-height,\s*1\.6\)/s.test(
+        css,
+      ),
+      '#editor .ProseMirror must set line-height: var(--md-wysiwyg-line-height, 1.6) for Visual & Preview',
     );
   });
 
@@ -165,22 +167,52 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     );
   });
 
-  test('TC-148: Preview readability CSS does not override Markdown or Raw modes', () => {
+  test('TC-148: Preview RO opacity stays under preview scope and typography does not override Raw or UI chrome', () => {
     const css = readRepoFile('media/editor.css');
+    const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(
-      /body\[data-mode=['"]preview['"]\][\s\S]*line-height:\s*1\.6/.test(css),
-      'line-height 1.6 must live under preview scope',
+      /#editor\s+\.ProseMirror\s*\{[^}]*line-height:\s*var\(--md-wysiwyg-line-height,\s*1\.6\)/s.test(
+        withoutComments,
+      ),
+      'Unified line-height var(--md-wysiwyg-line-height, 1.6) must be scoped to #editor .ProseMirror',
     );
     assert.ok(
-      !/body\[data-mode=['"]markdown['"]\][\s\S]*line-height:\s*1\.6/.test(css),
-      'Markdown mode must not inherit preview line-height override',
+      !/(?:^|\})\s*(?::root|body|body\[data-mode=['"]preview['"]\])\s*\{[^}]*(?:^|;|\s)line-height\s*:/m.test(
+        withoutComments,
+      ),
+      ':root / body / body[data-mode="preview"] must not set document-wide line-height (would leak to UI chrome)',
     );
     assert.ok(
-      !/body\[data-mode=['"]raw['"]\][\s\S]*line-height:\s*1\.6/.test(css),
-      'Raw mode must not inherit preview line-height override',
+      /#raw-editor\s*\{[^}]*line-height:\s*1\.5\b/s.test(withoutComments) &&
+        !/#raw-editor[^{]*\{[^}]*line-height:\s*(?:1\.6|var\(--md-wysiwyg-line-height)/s.test(
+          withoutComments,
+        ) &&
+        !/body\[data-mode=['"]raw['"]\][^{]*\{[^}]*line-height:\s*(?:1\.6|var\(--md-wysiwyg-line-height)/s.test(
+          withoutComments,
+        ),
+      'Raw #raw-editor must keep line-height 1.5 and not inherit --md-wysiwyg-line-height or 1.6',
+    );
+    for (const chromeSelector of ['#mode-toolbar', '#toolbar', '#outline-panel', '#find-widget']) {
+      const escaped = chromeSelector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const chromeRuleRe = new RegExp(
+        `${escaped}[^{]*\\{[^}]*line-height:\\s*(?:1\\.6|var\\(--md-wysiwyg-line-height)`,
+        's',
+      );
+      assert.ok(
+        !chromeRuleRe.test(withoutComments),
+        `UI chrome ${chromeSelector} must not use --md-wysiwyg-line-height or line-height 1.6`,
+      );
+    }
+    assert.ok(
+      /body\[data-mode=['"]preview['"]\]\s+#editor\s+\.ProseMirror\s*\{[^}]*opacity:\s*1\b/s.test(
+        withoutComments,
+      ),
+      'Preview-only ProseMirror opacity: 1 must live under body[data-mode="preview"]',
     );
     assert.ok(
-      !/body\[data-mode=['"]markdown['"]\][\s\S]*\.ProseMirror[\s\S]*opacity:\s*1\b/.test(css),
+      !/body\[data-mode=['"]markdown['"]\][^{]*\.ProseMirror[^{]*\{[^}]*opacity:\s*1\b/s.test(
+        withoutComments,
+      ),
       'Markdown mode must not get preview-only ProseMirror opacity override',
     );
   });

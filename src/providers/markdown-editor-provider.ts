@@ -35,6 +35,12 @@ import type { MarpRenderOptions } from '../utils/marp-render';
 import { handleCustomEditorDisposed } from '../utils/editor-switch-guard';
 import { shouldAcceptWebviewUpdate } from '../utils/webview-update-epoch';
 import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/theme-sync';
+import {
+  buildPreviewTypographyStyleTag,
+  buildPreviewTypographyUpdatedMessage,
+  resolvePreviewTypography,
+  type PreviewTypographyConfig,
+} from '../utils/preview-typography';
 import type {
   WebviewDiagnosticSnapshot,
   WebviewInboundMessage,
@@ -128,6 +134,14 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             event.affectsConfiguration('md-wysiwyg-editor', document.uri)
           ) {
             this.syncDocumentModeWithConfig(document, panel);
+          }
+          if (
+            event.affectsConfiguration('markdown.preview', document.uri) ||
+            event.affectsConfiguration('markdown.preview.fontFamily', document.uri) ||
+            event.affectsConfiguration('markdown.preview.fontSize', document.uri) ||
+            event.affectsConfiguration('markdown.preview.lineHeight', document.uri)
+          ) {
+            this.postPreviewTypographyUpdated(document.uri, panel.webview);
           }
         }
       }),
@@ -646,6 +660,24 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this.postMessage(
       webview,
       buildThemeUpdatedMessage(mapColorThemeKind(vscode.window.activeColorTheme.kind)),
+    );
+  }
+
+  /** Read and sanitize `markdown.preview.*` settings for a document scope (AD-001). */
+  private readPreviewTypography(documentUri?: vscode.Uri): PreviewTypographyConfig {
+    const config = vscode.workspace.getConfiguration('markdown.preview', documentUri);
+    return resolvePreviewTypography({
+      fontFamily: config.get<unknown>('fontFamily'),
+      fontSize: config.get<unknown>('fontSize'),
+      lineHeight: config.get<unknown>('lineHeight'),
+    });
+  }
+
+  /** Host → Webview `previewTypographyUpdated` on `markdown.preview.*` change (AD-002). */
+  private postPreviewTypographyUpdated(documentUri: vscode.Uri, webview: vscode.Webview): void {
+    this.postMessage(
+      webview,
+      buildPreviewTypographyUpdatedMessage(this.readPreviewTypography(documentUri)),
     );
   }
 
@@ -1193,6 +1225,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     const nonce = getNonce();
     const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', documentUri);
     const tablePipeAlignment = config.get<string>('table.pipeAlignment', 'aligned');
+    const previewTypographyStyle = buildPreviewTypographyStyleTag(
+      this.readPreviewTypography(documentUri),
+      nonce,
+    );
 
     const csp = [
       "default-src 'none'",
@@ -1211,6 +1247,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="stylesheet" href="${styleUri}" nonce="${nonce}" />
   <link rel="stylesheet" href="${katexStyleUri}" nonce="${nonce}" />
+  ${previewTypographyStyle}
   <title>MD WYSIWYG Editor</title>
 </head>
 <body data-readonly="${readonly}" data-mode="${initialMode}" data-csp-nonce="${nonce}" data-elk-chunk-uri="${elkChunkUri}" data-mermaid-chunk-uri="${mermaidChunkUri}" data-table-pipe-alignment="${tablePipeAlignment}">

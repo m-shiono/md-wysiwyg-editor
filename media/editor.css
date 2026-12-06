@@ -4,6 +4,32 @@
   background: var(--vscode-editor-background);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size);
+  --md-wysiwyg-border-subtle: rgba(128, 128, 128, 0.25);
+  --md-wysiwyg-border-strong: rgba(128, 128, 128, 0.45);
+  --md-wysiwyg-table-header-bg: rgba(128, 128, 128, 0.08);
+}
+
+body.vscode-light,
+.vscode-light {
+  --md-wysiwyg-border-subtle: rgba(0, 0, 0, 0.15);
+  --md-wysiwyg-border-strong: rgba(0, 0, 0, 0.3);
+  --md-wysiwyg-table-header-bg: rgba(0, 0, 0, 0.04);
+}
+
+body.vscode-dark,
+.vscode-dark {
+  --md-wysiwyg-border-subtle: rgba(255, 255, 255, 0.18);
+  --md-wysiwyg-border-strong: rgba(255, 255, 255, 0.35);
+  --md-wysiwyg-table-header-bg: rgba(255, 255, 255, 0.06);
+}
+
+body.vscode-high-contrast,
+.vscode-high-contrast,
+body.vscode-high-contrast-light,
+.vscode-high-contrast-light {
+  --md-wysiwyg-border-subtle: var(--vscode-contrastBorder, rgba(128, 128, 128, 0.7));
+  --md-wysiwyg-border-strong: var(--vscode-contrastBorder, rgba(128, 128, 128, 0.9));
+  --md-wysiwyg-table-header-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.15));
 }
 
 body {
@@ -553,82 +579,129 @@ body[data-readonly='true'] #link-input-bar {
   cursor: default;
 }
 
-.ProseMirror {
+#editor .ProseMirror {
   outline: none;
   min-height: 100%;
+  font-family: var(--md-wysiwyg-font-family, -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif);
+  font-size: var(--md-wysiwyg-font-size, 14px);
+  line-height: var(--md-wysiwyg-line-height, 1.6);
+  word-wrap: break-word;
 }
 
-.ProseMirror h1,
-.ProseMirror h2,
-.ProseMirror h3,
-.ProseMirror h4,
-.ProseMirror h5,
-.ProseMirror h6 {
-  margin-top: 1em;
-  margin-bottom: 0.5em;
+#editor .ProseMirror > :first-child {
+  margin-top: 0;
 }
 
-.ProseMirror h1 {
-  font-size: 1.8em;
+#editor .ProseMirror h1,
+#editor .ProseMirror h2,
+#editor .ProseMirror h3,
+#editor .ProseMirror h4,
+#editor .ProseMirror h5,
+#editor .ProseMirror h6 {
   font-weight: 600;
+  line-height: 1.25;
+  margin-top: 1.5em;
+  margin-bottom: 0.75em;
+  word-wrap: break-word;
+}
+
+#editor .ProseMirror h1 {
+  font-size: 2em;
   padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--md-wysiwyg-border-subtle);
 }
 
-.ProseMirror h2 {
-  font-size: 1.4em;
-  font-weight: 600;
+#editor .ProseMirror h2 {
+  font-size: 1.5em;
   padding-bottom: 0.3em;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--md-wysiwyg-border-subtle);
 }
 
-.ProseMirror h3 {
-  font-size: 1.2em;
-  font-weight: 600;
+#editor .ProseMirror h3 {
+  font-size: 1.25em;
 }
 
-.ProseMirror p {
-  margin: 0.5em 0;
+#editor .ProseMirror h4 {
+  font-size: 1em;
 }
 
-.ProseMirror ul,
-.ProseMirror ol {
-  padding-left: 1.5em;
+#editor .ProseMirror h5 {
+  font-size: 0.875em;
 }
 
-.ProseMirror code {
+#editor .ProseMirror h6 {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
+#editor .ProseMirror p {
+  margin: 0 0 1em 0;
+}
+
+#editor .ProseMirror ul,
+#editor .ProseMirror ol {
+  margin: 0 0 1em 0;
+  padding-left: 2em;
+}
+
+#editor .ProseMirror li ul,
+#editor .ProseMirror li ol {
+  margin-bottom: 0;
+}
+
+#editor .ProseMirror li + li {
+  margin-top: 0.25em;
+}
+
+#editor .ProseMirror li > p,
+#editor .ProseMirror ul[data-type='taskList'] li[data-type='taskItem'] p {
+  margin: 0;
+}
+
+#editor .ProseMirror li > p + p {
+  margin-top: 0.5em;
+}
+
+#editor .ProseMirror code {
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.875em;
   background: var(--vscode-textCodeBlock-background);
-  padding: 0.1em 0.3em;
+  padding: 0.2em 0.4em;
   border-radius: 3px;
 }
 
-.ProseMirror pre {
+#editor .ProseMirror pre {
+  font-family: var(--vscode-editor-font-family);
   background: var(--vscode-textCodeBlock-background);
-  padding: 12px;
+  border: 1px solid var(--md-wysiwyg-border-subtle);
+  padding: 16px;
+  line-height: 1.45;
   border-radius: 4px;
+  margin: 0 0 1em 0;
   overflow-x: auto;
 }
 
-.ProseMirror pre code {
+#editor .ProseMirror pre code {
+  font-size: inherit;
   background: none;
   padding: 0;
 }
 
 /* Document YAML front matter (SKILL.md etc.) — not parsed as headings */
-.ProseMirror .frontmatter-block {
+#editor .ProseMirror .frontmatter-block {
   margin: 0 0 1em;
 }
 
-.ProseMirror .frontmatter-block pre {
+#editor .ProseMirror .frontmatter-block pre {
   margin: 0;
   padding: 8px 12px;
-  border: 1px solid var(--vscode-panel-border);
+  border: 1px solid var(--md-wysiwyg-border-subtle);
   border-radius: 4px;
   background: var(--vscode-textCodeBlock-background);
   overflow-x: auto;
 }
 
-.ProseMirror .frontmatter-block .frontmatter-yaml {
+#editor .ProseMirror .frontmatter-block .frontmatter-yaml {
   display: block;
   font-family: var(--vscode-editor-font-family);
   font-size: 0.85em;
@@ -644,59 +717,94 @@ body[data-readonly='true'] #link-input-bar {
   border-radius: 0;
 }
 
-.ProseMirror a {
+#editor .ProseMirror a {
   color: var(--vscode-textLink-foreground);
+  text-decoration: none;
 }
 
-.ProseMirror s,
-.ProseMirror del {
+#editor .ProseMirror a:hover {
+  color: var(--vscode-textLink-activeForeground);
+  text-decoration: underline;
+}
+
+#editor .ProseMirror s,
+#editor .ProseMirror del {
   text-decoration: line-through;
 }
 
-.ProseMirror blockquote {
-  margin: 0.6em 0;
+#editor .ProseMirror blockquote {
+  margin: 0 0 1em 0;
   padding: 0.25em 1em;
-  border-left: 4px solid var(--vscode-textBlockQuote-border, var(--vscode-panel-border));
+  border-left: 4px solid var(--vscode-textBlockQuote-border, var(--md-wysiwyg-border-strong));
   background: var(--vscode-textBlockQuote-background, transparent);
   color: var(--vscode-descriptionForeground);
 }
 
-.ProseMirror hr {
-  border: none;
-  border-top: 1px solid var(--vscode-panel-border);
-  margin: 1em 0;
+#editor .ProseMirror blockquote > :last-child {
+  margin-bottom: 0;
 }
 
-.ProseMirror ul[data-type='taskList'] {
+#editor .ProseMirror hr {
+  border: none;
+  border-top: 1px solid var(--md-wysiwyg-border-subtle);
+  margin: 1.5em 0;
+}
+
+#editor .ProseMirror ul[data-type='taskList'] {
   list-style: none;
   padding-left: 0;
 }
 
-.ProseMirror ul[data-type='taskList'] li {
+#editor .ProseMirror ul[data-type='taskList'] li {
   display: flex;
   align-items: flex-start;
   gap: 0.5em;
 }
 
-.ProseMirror ul[data-type='taskList'] li > label {
+#editor .ProseMirror ul[data-type='taskList'] li > label {
   flex-shrink: 0;
 }
 
-.ProseMirror table {
-  border-collapse: collapse;
-  width: 100%;
-  margin: 1em 0;
+#editor .ProseMirror .tableWrapper {
+  overflow-x: auto;
+  margin: 0 0 1em 0;
 }
 
-.ProseMirror td,
-.ProseMirror th {
-  border: 1px solid var(--vscode-panel-border);
-  padding: 6px 10px;
+#editor .ProseMirror table {
+  display: table;
+  width: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  margin: 0 0 1em 0;
+}
+
+#editor .ProseMirror .tableWrapper > table {
+  margin: 0;
+}
+
+#editor .ProseMirror th,
+#editor .ProseMirror td {
+  border: 1px solid var(--md-wysiwyg-border-subtle);
+  padding: 6px 13px;
+  line-height: 1.45;
   vertical-align: top;
 }
 
-.ProseMirror th {
-  background: var(--vscode-editorWidget-background);
+#editor .ProseMirror th {
+  font-weight: 600;
+  background-color: var(--md-wysiwyg-table-header-bg);
+  border-bottom: 2px solid var(--md-wysiwyg-border-strong);
+}
+
+#editor .ProseMirror th > p,
+#editor .ProseMirror td > p {
+  margin: 0;
+}
+
+#editor .ProseMirror th > p + p,
+#editor .ProseMirror td > p + p {
+  margin-top: 0.4em;
 }
 
 /* CSP-safe table column alignment (AD-001, RK-023) */
@@ -1189,11 +1297,7 @@ body[data-mode='preview'] .math-source {
   margin-bottom: 2rem;
 }
 
-/* Preview readability — scoped to preview mode only (AD-006) */
-body[data-mode='preview'] {
-  line-height: 1.6;
-}
-
+/* Preview RO styling — typography lives on #editor .ProseMirror so UI chrome is unaffected */
 body[data-mode='preview'] #editor .ProseMirror {
   opacity: 1;
 }

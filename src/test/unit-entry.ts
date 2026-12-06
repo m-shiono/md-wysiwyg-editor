@@ -50,3 +50,4 @@ import './suite/unit/line-numbers-and-stats.test';
 import './suite/unit/document-outline.test';
 import './suite/unit/link-navigation.test';
 import './suite/unit/slash-commands.test';
+import './suite/unit/default-preview-style-alignment.test';
