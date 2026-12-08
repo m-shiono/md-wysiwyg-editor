@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { registerToggleReadonlyCommand } from './commands/toggle-readonly';
+import { registerFindReplaceCommands } from './commands/find-replace';
 import { registerMarpPreviewCommand, MarpPreviewManager } from './commands/marp-preview';
 import { registerNativeMarkdownPreviewCommand } from './commands/native-markdown-preview';
 import { MarkdownEditorProvider } from './providers/markdown-editor-provider';
@@ -30,6 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
       { webviewOptions: { retainContextWhenHidden: true } },
     ),
     registerToggleReadonlyCommand(context, provider),
+    ...registerFindReplaceCommands(provider),
     registerMarpPreviewCommand(context, marpManager),
     registerNativeMarkdownPreviewCommand(context, provider),
     ...registerExportCommands(context, provider),

@@ -65,7 +65,7 @@ export interface WebviewHarness {
   sendHostMessage: (message: Record<string, unknown>) => void;
   dispatchKeydown: (
     target: DomElementLike | DomDocumentLike,
-    init: { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean },
+    init: { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean },
   ) => { defaultPrevented: boolean };
   dispose: () => void;
 }

@@ -496,7 +496,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     assert.strictEqual(panel.title, 'notes.md');
   });
 
-  test('TC-I31-037: package.json activationEvents cover all contributed commands including toggleReadonly and showMarpPreview', () => {
+  test('TC-I31-037: package.json activationEvents cover all 18 contributed commands including find, replace, toggleReadonly, and showMarpPreview', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
       activationEvents?: string[];
       contributes?: { commands?: Array<{ command: string }> };
@@ -504,7 +504,15 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     const activationEvents = new Set(pkg.activationEvents ?? []);
     const commands = (pkg.contributes?.commands ?? []).map((c) => c.command);
 
-    assert.ok(commands.length >= 14);
+    assert.strictEqual(commands.length, 18, `Expected 18 contributed commands, got ${commands.length}`);
+    for (const required of [
+      'md-wysiwyg-editor.find',
+      'md-wysiwyg-editor.replace',
+      'md-wysiwyg-editor.toggleReadonly',
+      'md-wysiwyg-editor.showMarpPreview',
+    ]) {
+      assert.ok(commands.includes(required), `package.json contributes.commands missing ${required}`);
+    }
     for (const cmd of commands) {
       assert.ok(
         activationEvents.has(`onCommand:${cmd}`),
@@ -584,7 +592,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     );
   });
 
-  test('TC-I31-040: Cmd+F / Cmd+H / Cmd+K are focus-scoped and do not hijack keystrokes outside editor containers', () => {
+  test('TC-I31-040: Cmd+F / Cmd+H / Opt+Cmd+F work across Webview except popover inputs while Cmd+K remains #raw-editor scoped', () => {
     const harness = bootEditorWebviewInJsdom({
       initMessage: {
         docJson: JSON.stringify({
@@ -598,21 +606,34 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     });
     try {
       const findWidget = harness.document.getElementById('find-widget')!;
-      // 1. Keystroke on document.body (outside #editor, #raw-editor, #find-widget) must NOT be intercepted
+      // 1. Keystroke on document.body (outside popover inputs) opens #find-widget (AD-028)
       const bodyFindEv = harness.dispatchKeydown(harness.document.body, { key: 'f', metaKey: true });
       assert.strictEqual(
         bodyFindEv.defaultPrevented,
-        false,
-        'D-3: Cmd+F on document.body must not call preventDefault()',
+        true,
+        'AD-028: Cmd+F on document.body must be captured by FindWidget',
       );
       assert.strictEqual(
         findWidget.classList.contains('hidden'),
-        true,
-        'D-3: Cmd+F outside editor must not open #find-widget',
+        false,
+        'AD-028: Cmd+F on document.body must open #find-widget',
       );
+      harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
 
       const bodyReplaceEv = harness.dispatchKeydown(harness.document.body, { key: 'h', metaKey: true });
-      assert.strictEqual(bodyReplaceEv.defaultPrevented, false);
+      assert.strictEqual(bodyReplaceEv.defaultPrevented, true);
+      assert.strictEqual(findWidget.classList.contains('hidden'), false);
+      harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
+
+      const bodyOptFindEv = harness.dispatchKeydown(harness.document.body, {
+        key: 'ƒ',
+        code: 'KeyF',
+        metaKey: true,
+        altKey: true,
+      });
+      assert.strictEqual(bodyOptFindEv.defaultPrevented, true);
+      assert.strictEqual(findWidget.classList.contains('hidden'), false);
+      harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
 
       // 2. Keystroke inside #editor opens FindWidget
       const editorEl = harness.document.getElementById('editor')!;

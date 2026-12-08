@@ -2,7 +2,7 @@
   "name": "vsc-md-editor",
   "displayName": "MD WYSIWYG Editor",
   "description": "WYSIWYG Markdown editor with tables, Mermaid, Marp preview, and image paste",
-  "version": "0.3.23",
+  "version": "0.3.24",
   "publisher": "mshiono",
   "author": "mshiono",
   "icon": "media/icon.png",
@@ -35,7 +35,9 @@
     "onCommand:md-wysiwyg-editor.copyAsBacklog",
     "onCommand:md-wysiwyg-editor.pasteBacklogAsMarkdown",
     "onCommand:md-wysiwyg-editor.toggleReadonly",
-    "onCommand:md-wysiwyg-editor.showMarpPreview"
+    "onCommand:md-wysiwyg-editor.showMarpPreview",
+    "onCommand:md-wysiwyg-editor.find",
+    "onCommand:md-wysiwyg-editor.replace"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -144,6 +146,30 @@
         "command": "md-wysiwyg-editor.pasteBacklogAsMarkdown",
         "title": "Paste Backlog as Markdown",
         "category": "MD WYSIWYG Editor"
+      },
+      {
+        "command": "md-wysiwyg-editor.find",
+        "title": "Find",
+        "category": "MD WYSIWYG Editor"
+      },
+      {
+        "command": "md-wysiwyg-editor.replace",
+        "title": "Replace",
+        "category": "MD WYSIWYG Editor"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "md-wysiwyg-editor.find",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"
+      },
+      {
+        "command": "md-wysiwyg-editor.replace",
+        "key": "ctrl+h",
+        "mac": "alt+cmd+f",
+        "when": "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"
       }
     ],
     "configuration": {

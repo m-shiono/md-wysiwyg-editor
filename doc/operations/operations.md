@@ -39,7 +39,7 @@
   - オフライン環境や初回キャッシュ未作成環境での `@vscode/test-electron` 実行時は `.vscode-test/` キャッシュまたは `VSCODE_TEST_EXECUTABLE_PATH` を利用する（`RK-003`）。
 - **リリース前手動スモークチェックリスト（macOS / Windows・下限バージョン・派生 IDE）:**
   - [ ] **macOS / Windows / VS Code 下限（`engines.vscode: ^1.85.0`）:** `.md` を Custom Editor で開き、三点モード切替（Visual / Source / Preview）・編集・保存・Undo/Redo・Hot Exit・Default Preview（同一グループ配置）がエラーなく動作すること。
-  - [ ] **派生 IDE（Cursor / Windsurf / Antigravity / VSCodium）:** Switch Guard（Pattern A）が組み込みプレビューや AI 差分タブで誤発火しないこと、およびエディタ内ショートカット（`Cmd+F` / `Cmd+H` / `Cmd+K` 等）が IDE グローバルショートカット（Cursor `Cmd+K` / `Cmd+L` 等）を不必要に横取りしないこと。
+  - [ ] **派生 IDE（Cursor / Windsurf / Antigravity / VSCodium）:** Switch Guard（Pattern A）が組み込みプレビューや AI 差分タブで誤発火しないこと、Custom Editor アクティブ時にファイルオープン直後・モード切替直後・Preview でも `Cmd+F` / `Ctrl+F` および `Opt+Cmd+F` / `Ctrl+H` で検索・置換ウィジェットが起動すること、および編集ショートカット（`#raw-editor` 限定の `Cmd+K` 等）が IDE グローバルショートカット（Cursor `Cmd+K` / `Cmd+L` 等）をフォーカス外で横取りしないこと。
   - [ ] **VS Code Remote (`vscode-remote`):** リモートワークスペース上の `.md` で画像貼付・相対画像描画・Marp Preview・Export が正常動作すること。
   - [ ] **外部 CLI 依存機能（任意導入環境）:** Pandoc / Marp CLI / PlantUML が未導入またはオフライン環境でもクラッシュせず、契約どおりのフォールバック（PlantUML 非表示）または明瞭なエラー通知が出ること。
 
@@ -58,3 +58,4 @@
 | 2026-09-19 | doc-reorg: AD-008 最小運用を新設 |
 | 2026-10-03 | doc 整理: Marketplace 記述を全廃。拡張機能識別子（name: vsc-md-editor、他は md-wysiwyg-editor 統一）の記録を追加 |
 | 2026-11-15 | `UD-002`（Option A）に基づき「CI 検証とリリース前スモークチェック」節を追加（`package-vsix.yml` の `pull_request` トリガ方針および macOS/Windows・`^1.85.0`・派生 IDE・Remote 手動スモークチェックリスト） |
+| 2026-12-08 | `search-broken-fix`（AD-028）に伴い、派生 IDE 手動スモークチェックリストの検索・置換ショートカット確認項目（オープン直後・モード切替直後・Preview での `Cmd/Ctrl+F`・`Opt+Cmd+F`/`Ctrl+H` 起動と `Cmd+K` `#raw-editor` 限定保護）を同期 |

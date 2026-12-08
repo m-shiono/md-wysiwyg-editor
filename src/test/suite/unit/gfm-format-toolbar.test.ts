@@ -534,13 +534,16 @@ suite('GFM format toolbar (TC-107–123)', () => {
 
   test('TC-122: no new format keybindings; Strike and Blockquote defaults disabled in runtime', () => {
     const pkg = JSON.parse(readRepoFile('package.json')) as {
-      contributes?: { keybindings?: unknown[] };
+      contributes?: { keybindings?: Array<{ command?: string }> };
     };
     const keybindings = pkg.contributes?.keybindings ?? [];
+    const nonSearchKeybindings = keybindings.filter(
+      (k) => k.command !== 'md-wysiwyg-editor.find' && k.command !== 'md-wysiwyg-editor.replace',
+    );
     assert.strictEqual(
-      keybindings.length,
+      nonSearchKeybindings.length,
       0,
-      'must not add contributes.keybindings for new format commands',
+      'must not add contributes.keybindings for new format commands (§11 find/replace exception only)',
     );
 
     const harness = bootEditorWebviewInJsdom({

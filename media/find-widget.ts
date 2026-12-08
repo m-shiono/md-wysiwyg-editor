@@ -26,6 +26,7 @@ export interface SearchAdapter {
   replace(replaceText: string): boolean;
   replaceAll(replaceText: string): number;
   clear(): void;
+  onResultsChanged?: (result: SearchResult) => void;
 }
 
 export function compileRegex(query: SearchQuery): RegExp | null {
@@ -66,6 +67,7 @@ export class RawSearchAdapter implements SearchAdapter {
   private scrollHandler: (() => void) | null = null;
   private inputHandler: (() => void) | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  public onResultsChanged?: (result: SearchResult) => void;
 
   constructor(textarea: HTMLTextAreaElement) {
     this.textarea = textarea;
@@ -74,9 +76,11 @@ export class RawSearchAdapter implements SearchAdapter {
     this.textarea.addEventListener("scroll", this.scrollHandler);
     this.inputHandler = () => {
       if (this.currentQuery && this.currentQuery.term) {
-        this.find(this.currentQuery, false);
+        const res = this.find(this.currentQuery, false);
+        this.onResultsChanged?.(res);
       } else {
         this.clear();
+        this.onResultsChanged?.({ total: 0, current: 0 });
       }
     };
     this.textarea.addEventListener("input", this.inputHandler);
@@ -312,13 +316,44 @@ export class TipTapSearchAdapter implements SearchAdapter {
   private matches: SearchMatch[] = [];
   private currentIndex = -1;
   private currentQuery: SearchQuery | null = null;
+  public onResultsChanged?: (result: SearchResult) => void;
 
   constructor(editor: Editor) {
     this.editor = editor;
+    this.editor.on("transaction", ({ transaction }) => {
+      if (
+        transaction.docChanged &&
+        !transaction.getMeta(searchPluginKey) &&
+        this.currentQuery?.term
+      ) {
+        const pluginState = searchPluginKey.getState(this.editor.state);
+        if (pluginState) {
+          this.matches = pluginState.results;
+          this.currentIndex = pluginState.currentIndex;
+          this.onResultsChanged?.({
+            total: this.matches.length,
+            current: this.currentIndex >= 0 ? this.currentIndex + 1 : 0,
+          });
+        }
+      }
+    });
+  }
+
+  private syncExtensionOptions(query: SearchQuery | null): void {
+    const ext = this.editor.extensionManager.extensions.find(
+      (e) => e.name === "searchAndReplace",
+    );
+    if (ext) {
+      ext.options.searchTerm = query?.term ?? "";
+      ext.options.matchCase = query?.matchCase ?? false;
+      ext.options.matchWholeWord = query?.matchWholeWord ?? false;
+      ext.options.useRegex = query?.useRegex ?? false;
+    }
   }
 
   find(query: SearchQuery, jumpToMatch = false): SearchResult {
     this.currentQuery = query;
+    this.syncExtensionOptions(query);
     this.matches = [];
     this.currentIndex = -1;
 
@@ -420,6 +455,13 @@ export class TipTapSearchAdapter implements SearchAdapter {
   }
 
   private updateDecorations(): void {
+    if (
+      this.editor.isDestroyed ||
+      !this.editor.view ||
+      (this.editor.view as { isDestroyed?: boolean }).isDestroyed
+    ) {
+      return;
+    }
     const { state, view } = this.editor;
     const { doc } = state;
 
@@ -428,7 +470,7 @@ export class TipTapSearchAdapter implements SearchAdapter {
       const decos = this.matches.map((m, index) => {
         const isCurrent = index === this.currentIndex;
         return Decoration.inline(m.from, m.to, {
-          class: isCurrent ? "find-highlight-current" : "find-highlight",
+          class: isCurrent ? "find-highlight find-highlight-current" : "find-highlight",
         });
       });
       decorations = DecorationSet.create(doc, decos);
@@ -438,6 +480,7 @@ export class TipTapSearchAdapter implements SearchAdapter {
       results: this.matches,
       currentIndex: this.currentIndex,
       decorations,
+      query: this.currentQuery,
     });
     view.dispatch(tr);
   }
@@ -479,6 +522,7 @@ export class TipTapSearchAdapter implements SearchAdapter {
     this.matches = [];
     this.currentIndex = -1;
     this.currentQuery = null;
+    this.syncExtensionOptions(null);
     this.updateDecorations();
   }
 }
@@ -652,6 +696,7 @@ export class FindWidget {
   private isReadonly = false;
   private currentMode: "preview" | "markdown" | "raw" = "raw";
   public onClose?: () => void;
+  public onMutate?: () => void;
 
   constructor() {
     this.initElements();
@@ -753,9 +798,17 @@ export class FindWidget {
 
   setAdapter(adapter: SearchAdapter | null): void {
     if (this.adapter && this.adapter !== adapter) {
+      this.adapter.onResultsChanged = undefined;
       this.adapter.clear();
     }
     this.adapter = adapter;
+    if (this.adapter) {
+      this.adapter.onResultsChanged = (res) => {
+        if (this.isOpen()) {
+          this.updateCount(res);
+        }
+      };
+    }
     if (this.isOpen() && this.findInput?.value) {
       this.executeSearch(false);
     }
@@ -887,7 +940,11 @@ export class FindWidget {
       return;
     }
     if (this.adapter && this.replaceInput) {
-      this.adapter.replace(this.replaceInput.value);
+      const replaced = this.adapter.replace(this.replaceInput.value);
+      if (replaced) {
+        this.executeSearch(false);
+        this.onMutate?.();
+      }
     }
   }
 
@@ -896,7 +953,11 @@ export class FindWidget {
       return;
     }
     if (this.adapter && this.replaceInput) {
-      this.adapter.replaceAll(this.replaceInput.value);
+      const count = this.adapter.replaceAll(this.replaceInput.value);
+      if (count > 0) {
+        this.executeSearch(false);
+        this.onMutate?.();
+      }
     }
   }
 

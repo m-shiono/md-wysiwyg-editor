@@ -22,9 +22,9 @@
 | `documentUri` | `vscode.Uri` | — | — | `file:` / `vscode-remote:` / `untitled:` 各スキームの `.md`。`vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority を保全（`AD-005`） |
 | `openContext` | `vscode.CustomDocumentOpenContext` | — | — | `backupId?: string`（Hot Exit 復元用） |
 | `webviewMessage` | `WebviewInboundMessage` | — | — | `ready`, `update`（`epoch: updateEpoch` 付き）, `pasteImage` 等 |
-| `hostMessage` | `WebviewOutboundMessage` | — | — | `init`, `imageInserted`（`displaySrc` + `relativePath` 分離）, `themeUpdated`, `readonlyChanged`, `modeChanged` |
+| `hostMessage` | `WebviewOutboundMessage` | — | — | `init`, `imageInserted`（`displaySrc` + `relativePath` 分離）, `themeUpdated`, `readonlyChanged`, `modeChanged`, `openFind`（`AD-028`） |
 | `updateEpoch` | `number` | `0` | — | HTML→GFM 表変換等で Host `_minUpdateEpoch` が加算される。画像挿入後の `update` でも現在 `updateEpoch` を必須送信（`AD-004`） |
-| `editorCommand` | コマンド ID | — | — | `toggleReadonly`, `showMarpPreview`, `showNativeMarkdownPreview`, `openWithWysiwyg`, `exportDocument`/`Html`/`Pdf`/`Docx`/`Pptx`, CSV/Backlog 5 種 |
+| `editorCommand` | コマンド ID | — | — | `find`, `replace`, `toggleReadonly`, `showMarpPreview`, `showNativeMarkdownPreview`（+ `...ToSide`）, `openWithWysiwyg`, `reloadExtension`, `exportDocument`/`Html`/`Pdf`/`Docx`/`Pptx`, CSV/Backlog 5 種（全 18 種） |
 | `activeEditorContext` | `TextEditor \| TabInputCustom` | — | — | CSV/Backlog 5 コマンドは Text Editor フォーカス専用（`UD-001` Option A） |
 | `appProfile` | `vscode.env.appName` | — | — | VS Code / Cursor / Windsurf / Antigravity / VSCodium プロファイル |
 | `timeoutMs` | `number` | `1` ms | `5000` ms+ | `PlantUmlRenderer` / Marp CLI のプロセス強制終了境界 |
@@ -42,9 +42,9 @@
 | Export 5 コマンド Dirty Gate | `MarkdownDocument.isDirty` / `TextDocument.isDirty` 時に Save/Cancel 確認、Save 後のみ実行。バッファは `MarkdownDocument` 優先参照 | §8 正常系 14, §13, `AD-006`, `C-1` |
 | `updateReadonlyBadge` | ON で ` (Readonly)` を 1 回付与、OFF で確実に除去、反復トグルで冪等 | §4 Outputs, `AD-006` |
 | `isBuiltinSwitchToSameMdFile` | `vscode.markdown.preview.editor` 等のプレビュー/AI 差分 `TabInputCustom` は `false`（除外） | §10 正常系 4, `AD-006` |
-| `activationEvents` | `contributes.commands` 全 16 コマンド（`toggleReadonly`, `showMarpPreview` 含む）を列挙 | §1 Inputs, `AD-006` |
+| `activationEvents` | `contributes.commands` 全 18 コマンド（`find`, `replace`, `toggleReadonly`, `showMarpPreview` 含む全件）を列挙 | §1 Inputs, §11.1, `AD-006`, `AD-028` |
 | CSV/Backlog 5 コマンド（Custom Editor 上） | 無言終了せず案内通知を表示（`copyAsBacklog` のみ `MarkdownDocument` 全体フォールバック許容） | §16, `UD-001` Option A |
-| 派生 IDE 非干渉 & 外部 CLI | `showNativeMarkdownPreview` 失敗時は Error + Output（`showPreviewToSide` 禁止）。ショートカットはフォーカス限定消費。Marp CLI はローカル優先＋`shell: false` | §10, §11, §13, §15, `AD-007` |
+| 派生 IDE 非干渉 & 外部 CLI | `showNativeMarkdownPreview` 失敗時は Error + Output（`showPreviewToSide` 禁止）。編集ショートカット（`Cmd/Ctrl+K` 等）は `#raw-editor` フォーカス限定消費を維持し、検索・置換（`Cmd/Ctrl+F`, `Opt+Cmd+F`, `Cmd/Ctrl+H`）は専用ポップオーバー `<input>` を除く Webview 全体で有効（`AD-028` 是正）。Marp CLI はローカル優先＋`shell: false` | §10 正常系 8, §11.2, §13, §15, `AD-007`, `AD-028` |
 
 ### Preconditions & Assumptions
 
@@ -104,10 +104,10 @@
 | `TC-I31-034` | Happy | export-and-marp-read-custom-doc-buffer | P0 | ディスク内容 `"# Old"`、Custom Editor 内未保存 `MarkdownDocument.markdownText === "# Updated\n---\nSlide"`（`activeTextEditor === undefined`）で `exportHtml` / `getDocumentText` / `showMarpPreview` を実行 | ディスク上の旧内容ではなく `MarkdownDocument.markdownText`（`"# Updated..."`）が参照・出力される | Custom Editor 正本バッファ優先参照（`AD-006`, `D-3`） | §6, §13, `AD-006` |
 | `TC-I31-035` | Boundary | readonly-badge-idempotent | P0 | `panel.title === "note.md"` に対し、`updateReadonlyBadge` を ON → ON → OFF → OFF → ON → OFF と連続実行 | 1 回目 ON で `"note.md (Readonly)"`、2 回目 ON でも重複せず `"note.md (Readonly)"`、OFF で確実に `"note.md"` へ戻る | `updateReadonlyBadge` 多重付与/解除漏れバグ修正（`AD-006`, `D-5`） | §4 Outputs, `AD-006` |
 | `TC-I31-036` | Corner | switch-guard-tabinputcustom-exclusion | P0 | `isBuiltinSwitchToSameMdFile` に同一 `.md` の (a) `TabInputCustom(uri, 'vscode.markdown.preview.editor')`、(b) `TabInputCustom(uri, 'markdown.preview.editor')`、(c) `TabInputWebview('markdown.preview')`、(d) `TabInputText(uri)` を渡す | (a)(b)(c) は `false`（Pattern A 非誤検知）、(d) は `true` を返す | 到達不能コードバグ修正とプレビュー除外（`AD-006`, `D-5`） | §10 正常系 4, `AD-006` |
-| `TC-I31-037` | Structural | manifest-activation-events-complete | P0 | `package.json` の `contributes.commands` と `activationEvents` を突合 | 全 16 コマンド（`md-wysiwyg-editor.toggleReadonly` および `md-wysiwyg-editor.showMarpPreview` を含む）に対応する `onCommand:<id>` が `activationEvents` に存在する | `activationEvents` 欠落解消（`AD-006`, `D-4`） | §1 Inputs, `AD-006` |
+| `TC-I31-037` | Structural | manifest-activation-events-complete | P0 | `package.json` の `contributes.commands` と `activationEvents` を突合 | 全 18 コマンド（`md-wysiwyg-editor.find`、`md-wysiwyg-editor.replace`、`md-wysiwyg-editor.toggleReadonly`、`md-wysiwyg-editor.showMarpPreview` を含む `contributes.commands` 全件）に対応する `onCommand:<id>` が `activationEvents` に存在する | `activationEvents` 欠落解消（`AD-006`, `D-4`, `search-broken-fix` `AD-028` 同期） | §1 Inputs, §11.1, `AD-006`, `AD-028` |
 | `TC-I31-038` | Boundary | vscode-api-min-version-1-85 | P1 | `package.json` `engines.vscode`（`^1.85.0`）、`devDependencies['@types/vscode']`、および `tsc --noEmit` 型チェック結果を検証 | `@types/vscode` が `^1.85.0` 互換範囲であり、`src/` 内に 1.86+ 限定 API 呼び出しが存在せず型チェックが通る | API 下限バージョン互換性担保（`AD-007`, `D-4`） | §1 Preconditions, `AD-007` |
 | `TC-I31-039` | Corner | derivative-ide-native-preview-no-fallback | P1 | `vscode.env.appName` を `'Cursor'` / `'Windsurf'` / `'Antigravity'` / `'VSCodium'` に設定し、`markdown.showPreview` 欠如または `moveActiveEditor` 失敗をモックして `showNativeMarkdownPreview` を実行 | クラッシュせず `ErrorMessage` + Output ログを出力し、`markdown.showPreviewToSide` は一切呼ばれない | 派生 IDE でのコマンド欠如時安全失敗（`AD-007`, `RK-031`） | §10 正常系 7, `AD-007` |
-| `TC-I31-040` | Happy | derivative-ide-focus-scoped-shortcuts | P0 | JSDOM Webview で (a) `document.body` フォーカス時に `Cmd+K` / `Cmd+F` / `Cmd+H` を発火、(b) `#raw-editor` フォーカス時に `Cmd+K` を発火、(c) `#editor` または `#find-widget` フォーカス時に `Cmd+F` / `Cmd+H` を発火 | (a) では `defaultPrevented === false`（ワークベンチ/派生 IDE ショートカットを横取りしない）。(b)(c) では期待機能（リンク挿入 / FindWidget 表示）が動作し消費される | 派生 IDE（Cursor `Cmd+K` 等）ショートカット衝突防止（`AD-007`） | §10, §11, §15, `AD-007` |
+| `TC-I31-040` | Happy | derivative-ide-focus-scoped-shortcuts | P0 | JSDOM Webview で (a) `document.body`（および `#mode-toolbar` 等 `#raw-editor` 外）フォーカス時に `Cmd+K` を発火、(b) `#raw-editor` フォーカス時に `Cmd+K` を発火、(c) `document.body` / `#mode-toolbar` / `#editor-workspace` / `#editor` / `#find-widget`（専用ポップオーバー `<input>` を除く Webview 全体）で `Cmd+F` / `Cmd+H`（および `Opt+Cmd+F`）を発火 | (a) `Cmd+K` は `defaultPrevented === false`（派生 IDE Cursor `Cmd+K` 等を横取りしない）。(b) `#raw-editor` 内の `Cmd+K` はリンク挿入として消費（`defaultPrevented === true`）。(c) Webview 内の `Cmd+F` / `Cmd+H` / `Opt+Cmd+F` は専用ポップオーバー `<input>` を除く Webview 全体で消費（`defaultPrevented === true`）され `#find-widget` が表示される（詳細 [testspec-search-broken-fix.md](testspec-search-broken-fix.md) `TC-SBF-007`–`010`） | **Updated (Behavioral fix — `AD-028`):** `Cmd+K` の `#raw-editor` 限定保護を維持しつつ、旧 `AD-007` の過狭検索スコープ制限を是正 | §10 正常系 8, §11.2, §15, `AD-007`, `AD-028` |
 | `TC-I31-041` | Corner | marp-cli-local-priority-offline-shell-false | P1 | ワークスペース `node_modules/.bin/marp` 存在時 vs 不在・オフライン時で Marp PDF / PPTX エクスポートを実行（ファイル名にシェルメタ文字 `a;rm -rf.md` を含むケース含む） | ローカル `marp` を `npx -y` より優先探索し、プロセス起動はすべて `shell: false` で実行され、CLI 未導入/オフライン/タイムアウト時は明瞭なエラー通知を出してハングしない | オフライン耐性・CLI 優先探索・コマンドインジェクション防止（`AD-007`, `RK-030`） | §9 正常系 10, §13, `AD-007` |
 | `TC-I31-042` | Stress | lifecycle-repeated-open-close-stress | P2 | `@vscode/test-electron` 上で Custom Editor のオープン → 編集 → 保存/リバート → 閉鎖サイクルを 10 回連続実行（`@slow`） | 全サイクルがタイムアウト内で完了し、終了時 `ENOENT` が 0 件かつリスナ/タイマーリークによる誤発火がない | ライフサイクル反復耐性とクリーンアップ安定性 | §1, `AD-002` |
 
@@ -225,8 +225,8 @@ P0–P2 テストケースの検証結果（2026-11-15 実測 Green）。
 | `TC-I31-029` | `MarpPreviewManager` `localResourceRoots` (`media/` + `img/`) + `${cspSource}` | スライド内ローカル画像表示 + 最小権限維持 |
 | `TC-I31-030–032` | `vscode-remote:` スキーム保全/トラバーサル防御（`native-markdown-preview`, `export-document` defaultUri + 不正 `%` `<img src>`, `editor-switch-guard` `getActiveMarkdownUri`, `onDidReceiveMessage` / `tableOperation` ガード含む）+ `untitled:` 安全拒否 | `Uri.joinPath` + `workspace.fs` 統一・不正入力安全処理 |
 | `TC-I31-033–034` | Export 全 5 コマンド Dirty Gate + `MarkdownDocument` 優先参照 | 未保存内容漏落・未確認出力なし |
-| `TC-I31-035–037` | `updateReadonlyBadge` 冪等化、`TabInputCustom` プレビュー除外、`activationEvents` 16 件完備 | 多重バッジ・誤検知・初回起動漏れ解消 |
-| `TC-I31-038–041` | `^1.85.0` API、派生 IDE 失敗時非フォールバック、フォーカス限定ショートカット、ローカル `marp` 優先 + `shell: false` | 派生 IDE・オフライン・セキュリティ互換 |
+| `TC-I31-035–037` | `updateReadonlyBadge` 冪等化、`TabInputCustom` プレビュー除外、`activationEvents` 全コマンド完備（`AD-028` で `find`/`replace` 追加後の全 18 件に同期） | 多重バッジ・誤検知・初回起動漏れ解消 |
+| `TC-I31-038–041` | `^1.85.0` API、派生 IDE 失敗時非フォールバック、`Cmd+K` `#raw-editor` 限定保護維持 + `FindWidget` Webview 全体ショートカット有効化（`AD-028` Behavioral fix — 再実測は `search-broken-fix` で実施）、ローカル `marp` 優先 + `shell: false` | 派生 IDE・オフライン・セキュリティ互換 |
 
 **Result:** ✅ Pass（2026-11-15 実測）
 
@@ -312,3 +312,4 @@ P0–P2 テストケースの検証結果（2026-11-15 実測 Green）。
 | 2026-11-15 | `testspec-implementation` 実行。全 42 TC を unit/integration/JSDOM に実装し Red ベースラインを記録 |
 | 2026-11-15 | テスト側矛盾 4 件解消（`TC-I31-039` 非フォールバック+Error/Output 検証、`TC-124` `AD-004` 整合、Mermaid 3 スイート `sanitizeMermaidSvg` 直接呼び出し化、`TC-I31-027` `.ProseMirror-separator` 除外）後、`typecheck`/`lint`/`test:unit` (455 passing)/`test:integration` (20 passing, `ENOENT` 0 件) の Green 実測結果を Trace Results に記録 |
 | 2026-11-15 | レビュー修正回帰検証として `TC-I31-030` を強化（`native-markdown-preview` / `export-document` defaultUri & 不正 `%` `<img src>` / `editor-switch-guard` `getActiveMarkdownUri` / `MarkdownEditorProvider` `onDidReceiveMessage` ガード）し、`typecheck`/`lint`/`test:unit` (455 passing)/`test:integration` (20 passing, `ENOENT` 0 件) の再実測結果を Trace Results に記録 |
+| 2026-12-08 | **Behavioral fix（`search-broken-fix` / `AD-028`）:** `systemspec.md` §1 / §10 正常系 8 / §11 の検索ショートカット境界是正に伴い、(1) `TC-I31-040` の `document.body` 等での `Cmd+F` / `Cmd+H` 非消費期待を撤回し、`Cmd+K` の `#raw-editor` 限定非干渉は維持したまま検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Cmd/Ctrl+H`, `Opt+Cmd+F`）は専用ポップオーバー `<input>` を除く Webview 全体で `#find-widget` を起動する契約へ更新、(2) `TC-I31-037` および Spec Digest のコマンド総数を `md-wysiwyg-editor.find` / `replace` 追加後の全 18 件一致へ同期（詳細 [testspec-search-broken-fix.md](testspec-search-broken-fix.md) `TC-SBF-001`–`019`、テストコード更新は後続 `testspec-implementation` で実施） |

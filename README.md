@@ -52,7 +52,7 @@ Edit Markdown tables just like in a spreadsheet. Supports both GFM pipe tables a
 ---
 
 ### 5. Find & Replace Widget
-- Press `Cmd+F` / `Ctrl+F` to search, or `Cmd+H` / `Ctrl+H` to replace.
+- Press `Cmd+F` / `Ctrl+F` to search, or `Opt+Cmd+F` (`Cmd+H`) / `Ctrl+H` to replace (also available via `MD WYSIWYG Editor: Find` / `Replace` commands).
 - Supported across all modes (Visual, Source, Preview) with Case Sensitivity (`[Aa]`), Whole Word (`[\b]`), Regular Expressions (`[.*]`), and single/batch replace with full Undo integration.
 
 ---
@@ -112,7 +112,7 @@ To always open Markdown files with this editor by default, add the following to 
 | Shortcut (Mac / Win) | Description |
 |---|---|
 | `Cmd+F` / `Ctrl+F` | Open Find Widget |
-| `Cmd+H` / `Ctrl+H` | Open Replace Widget |
+| `Opt+Cmd+F` (`Cmd+H`) / `Ctrl+H` | Open Replace Widget |
 | `Alt+↑` / `Alt+↓` | (In table) Move row up / down |
 | `Alt+←` / `Alt+→` | (In table) Move column left / right |
 | `Shift+Alt+↓` | (In table) Duplicate current row |

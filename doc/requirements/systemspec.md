@@ -48,7 +48,7 @@ AD-* の HOW 境界・レイヤ方針の正本は [architecture.md](../design/ar
 |------|-----|------|------|------|------|
 | `documentUri` | `vscode.Uri` | はい | — | — | `file` / `untitled` / `vscode-remote` 各スキームの `.md`。URI 結合・読込は `vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority を保全（`fsPath` / `vscode.Uri.file` 前提禁止 — AD-005） |
 | `fileContent` | `string` (UTF-8) | はい | 0 B | 推奨 500 KB 未満 | 超過時は警告のみ（RK-004） |
-| `extensionActivation` | イベント | はい | — | — | `onCustomEditor:md-wysiwyg-editor.wysiwyg` / `onLanguage:markdown`、および `contributes.commands` 全 16 コマンド（`toggleReadonly`, `showMarpPreview` 含む全 `onCommand:md-wysiwyg-editor.*`）を `package.json` `activationEvents` に明示列挙（AD-006） |
+| `extensionActivation` | イベント | はい | — | — | `onCustomEditor:md-wysiwyg-editor.wysiwyg` / `onLanguage:markdown`、および `contributes.commands` 全 18 コマンド（`find`, `replace`, `toggleReadonly`, `showMarpPreview` 含む全 `onCommand:md-wysiwyg-editor.*`）を `package.json` `activationEvents` に明示列挙（AD-006, AD-028） |
 | `editorMode` | `"preview" \| "markdown" \| "raw"` | はい | — | — | 初期値は設定 `md-wysiwyg-editor.defaultMode` に従う（未設定時デフォルト `"visual"` -> `markdown` / AD-016）。第 4 の mode id は持たない |
 | `modeSwitchCommand` | コマンド / UI 切替 | 任意 | — | — | 三点モード変更のみ。ディスク I/O なし。Default Preview は対象外 |
 | `openNativePreview` | Webview → Host postMessage | 任意 | — | — | Default Preview ボタン押下。payload 型は `messages.ts`（旧名 `openNativePreviewToSide` は廃止）。Host のみ dirty/save/コマンド実行 |
@@ -170,13 +170,14 @@ Raw（markdownText）  ←→  Document（doc + markdownText）  ←→  Markdow
 - Marp 分岐（`#preview-marp-root` / `previewMarpHtml`）の契約は変更しない（`preview-mode-quality` AD-008）
 - 表示層 CSS および `previewTypographyUpdated` 設定同期は Document 正本・シリアライザ・`isDirty`・Undo 履歴に影響しない（`default-preview-style-alignment` AD-008）
 
-#### postMessage — Host → Webview（Preview・タイポグラフィ・Undo 追加）
+#### postMessage — Host → Webview（Preview・タイポグラフィ・Undo・検索起動追加）
 
 | メッセージ | 方向 | payload | 備考 |
 |-----------|------|---------|------|
 | `previewMarpHtml` | Host → Webview | `{ html: string }` | サニタイズ済み body 断片 + inline style。Webview は DOM 注入のみ（`innerHTML` は Host 済み HTML のみ） |
 | `themeUpdated` | Host → Webview | `{ kind: 'light' \| 'dark' \| 'highContrast' }` | VS Code カラーテーマ変更時（Host: `onDidChangeActiveColorTheme`）および Webview `init` / `ready` 時に送信。payload は列挙型 `kind` のみ — 任意 HTML / 設定オブジェクトは送らない（§9 / `preview-mode-quality` AD-010）。Webview は Mermaid グローバルテーマ更新・再描画に用いる（§5） |
 | `previewTypographyUpdated` | Host → Webview | `{ fontFamily: string; fontSize: number; lineHeight: number }` | `vscode.workspace.onDidChangeConfiguration`（`markdown.preview` 変更時）に送信。Host でサニタイズ・クランプ済みの最小構造体のみを格納し、生の Workspace 設定オブジェクトや任意 CSS/HTML は送らない（§9 / AD-027）。Webview は nonce 付き `<style id="md-preview-typography">` の `textContent` のみを更新する |
+| `openFind` | Host → Webview | `{ showReplace: boolean }` | Workbench コマンド `md-wysiwyg-editor.find`（`showReplace: false`）または `md-wysiwyg-editor.replace`（`showReplace: true`）実行時に、現在アクティブな Custom Editor WebviewPanel（`webviewPanel.active === true`）へ送信し、Webview 内の `#find-widget` を起動・フォーカスする（§11 / AD-028）。対象アクティブパネル不在時は安全に no-op |
 | `docUpdated`（Undo/Redo 拡張） | Host → Webview | `{ docJson?: string; markdownText: string; updateEpoch?: number; selection?: EditorSelectionSnapshot; isUndoRedo?: boolean }` | Undo/Redo 時は `_minUpdateEpoch` を進め、`isUndoRedo: true` と復元対象 `selection`（Visual `anchor`/`head` または Raw `start`/`end`）を付与して最小差分適用とカーソル復元を行う |
 | `update` / `updateRaw`（Undo 拡張） | Webview → Host | `undoGroupId?: string; selectionBefore?: EditorSelectionSnapshot; selectionAfter?: EditorSelectionSnapshot` | 連続入力の記録ポイント結合キーと編集前後カーソル位置を Host へ伝達 |
 | `requestUndo` / `requestRedo` | Webview → Host | `{ type: 'requestUndo' \| 'requestRedo' }` | Webview エディタ面からの Undo/Redo 要求。Host はドキュメント単位の直列キューで先行 flush 完了後に VS Code `undo` / `redo`（または `MarkdownDocument.undo()` / `redo()`）を実行 |
@@ -377,7 +378,7 @@ Visual（`markdown`）および非 Marp Preview（`preview`）の `#editor .Pros
 - 画像挿入ボタン（§7 クリップボード paste は維持）
 - i18n（UI 文言の多言語化 — backlog）
 - Raw / Preview モード中の TipTap 書式適用（Preview は非表示 / Raw は no-op）
-- `package.json` への新 keybindings 登録
+- 書式ツールバー用の `package.json` への新 keybindings 登録（※ §11 検索・置換用の Custom Editor スコープ keybindings は除く）
 - 三点モード id・表契約（§3）の変更
 
 ### Related Tests
@@ -1140,7 +1141,10 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
    - **Marp 非干渉:** Default Preview オープンで §6 Marp Preview パネルを閉じない・自動オープンしない。三点 Preview（Editor Preview）内 Marp 分岐は変更しない。Marp 文書を標準 Preview で開いてもスライド UI にはならない
    - 標準 Preview は **保存済みディスク内容**（または VS Code が URI 経由で読む内容）を表示する。未保存バッファのライブ同期は Non-Goal（§1）
    - `markdown.showPreview` / `moveActiveEditor` が派生 IDE（Cursor / Windsurf / Antigravity / VSCodium）等で欠如・失敗した場合でもクラッシュさせず、ErrorMessage + Output で明示する（`markdown.showPreviewToSide` へのサイレントフォールバック禁止 — `issue-31-test-review` AD-007）
-8. **派生 IDE ワークベンチショートカット非干渉（`issue-31-test-review` AD-007）:** Webview 内キーボードハンドラ（§11 `FindWidget` の `Cmd+F` / `Cmd+H`、§15 Source モードの `Cmd+K` / `Ctrl+K` 等）はエディタまたはウィジェット内フォーカス時に限定して消費し、派生 IDE（Cursor `Cmd+K`/`Cmd+L`、Windsurf 等）のグローバルワークベンチショートカットを不必要に横取りしない
+8. **派生 IDE ワークベンチショートカット非干渉と Custom Editor 検索ショートカット境界の是正（`search-broken-fix` AD-028 / 旧 `issue-31-test-review` AD-007 改訂）:**
+   - **Workbench キーバインド境界:** `package.json` `contributes.keybindings` に登録する `md-wysiwyg-editor.find`（`Cmd+F` / `Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`）は、`when` 句で `activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg'`（推奨・標準: `activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）を必須とし、通常の Text Editor・他エディタ・統合ターミナル・Quick Open の標準検索と競合させない。
+   - **Webview 内検索ショートカットスコープの是正:** Webview は隔離 `<iframe>` であるため、IDE サイドバー等にフォーカスがある場合はそもそも Webview に `keydown` が届かない。一方、Webview 内ではファイルオープン直後・モード切替直後・Preview（TipTap RO / Marp）・Readonly Visual クリック時に `document.activeElement` / `event.target` が `document.body` / `document.documentElement` / `#mode-toolbar` / `#editor-workspace` 等になるため、旧 `issue-31-test-review` AD-007 の「`document.body` 等での `Cmd+F` / `Cmd+H` 非消費」制限は撤回し、§11 `FindWidget` の起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F`, `Cmd/Ctrl+H`）は専用モーダル／ポップオーバー入力欄を除く **Webview ドキュメント全体** で有効とする。
+   - **派生 IDE 固有ショートカット（`Cmd+K` 等）の保護維持:** §15 Source モードのリンク挿入ショートカット `Cmd+K` / `Ctrl+K` は引き続き `<textarea id="raw-editor">` フォーカス時に厳格限定して消費し、`document.body` 等では派生 IDE（Cursor `Cmd+K`/`Cmd+L`、Windsurf 等）のショートカットを横取りしない。
 
 #### 設定
 
@@ -1197,58 +1201,113 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 ### 概要
 
-テキストエディタ（Source / Raw）、ビジュアルエディタ（Visual / Markdown）、プレビュー画面（Preview / Marp）の各面において、VS Code 標準エディタと同等の操作感を持つ検索・置換ウィジェット（Find Widget）を提供する。
+テキストエディタ（Source / Raw）、ビジュアルエディタ（Visual / Markdown）、プレビュー画面（Preview / Marp）の各面において、VS Code 標準エディタと同等の操作感を持つ検索・置換ウィジェット（`#find-widget`）を提供する。Workbench コマンド＆キーバインド（Host → Webview `openFind` `postMessage`）と Webview 内広範ショートカットスコープの連携により、ファイルオープン直後・タブ/モード切替直後・Preview / Readonly を含む全状態から確実に起動でき、置換直後の残存件数即時同期・Visual 編集中ハイライト追随・Marp 非同期描画追随を保証する（AD-028）。
 
 ### Inputs & Types
 
-| 入力 | 型 | 必須 | 備考 |
-|------|-----|------|------|
-| `findQuery` | `string` | 任意 | 検索キーワード |
-| `replaceText` | `string` | 任意 | 置換後文字列（Visual / Source のみ） |
-| `matchCase` | `boolean` | いいえ | 大文字・小文字を区別（既定: `false`） |
-| `matchWholeWord` | `boolean` | いいえ | 単語単位で一致（既定: `false`） |
-| `useRegex` | `boolean` | いいえ | 正規表現を使用（既定: `false`） |
-
-### UI & キーバインド契約
-
-- **配置**: エディタ画面右上（モードツールバー直下）にフロート表示（`#find-widget`）。VS Code テーマ変数に対応。
-- **ショートカット**:
-  - `Cmd+F` / `Ctrl+F`: 検索ウィジェットを開く／フォーカス。選択テキストがあれば検索ボックスに入力。
-  - `Cmd+H` / `Ctrl+H`: 置換バーを展開して開く（Visual / Source のみ）。Preview / Readonly 時は検索のみ。
-  - `Escape`: ウィジェットを閉じ、直前のエディタ・プレビューにフォーカスを戻す。
-  - `Enter` / `Shift+Enter`: 次の一致へジャンプ／前の一致へジャンプ。
-  - 置換ボックスでの `Enter`: 現在の一致を置換して次へ移動。
-  - 置換ボックスでの `Cmd+Alt+Enter` / `Ctrl+Alt+Enter`: すべての一致を一括置換。
-- **UI 表示要素**:
-  - 検索ボックス、置換トグルボタン、オプションボタン（`[Aa]` / `[\b]` / `[.*]`）、マッチ件数（`X of Y` / `No results`）、前へ/次へボタン、閉じるボタン。
-  - 置換ボックス、置換実行ボタン、全置換実行ボタン（Preview / Readonly 時は非表示）。
-
-### モード別の振る舞い契約
-
-| モード | 検索ハイライト | 移動・スクロール | 置換動作 |
-|---|---|---|---|
-| **Visual (`markdown`)** | ProseMirror `Decoration` によるインラインハイライト（`.find-highlight`, `.find-highlight-current`）。DOM 構造を改変しない | 該当ノードの `from`/`to` へキャレット移動 ＋ `scrollIntoView` | `tr.insertText(replaceText, from, to)`。1つのトランザクションとして Undo 履歴と完全連動。全置換は末尾から逆順適用 |
-| **Source (`raw`)** | `textarea.value` のインデックス検索 | `setSelectionRange` で選択 ＋ スクロール | `setRangeText` 等で置換後 `input` イベント発火（Host 同期） |
-| **Preview (`preview`)** | 非 Marp: TipTap RO デコレーション。<br>Marp: CSS Custom Highlight API または DOM `<mark>` | `scrollIntoView` で該当要素へジャンプ | 不可（置換 UI は完全非表示） |
-
-### ガード条件 & 安全性
-
-- `readonly === true` または `editorMode === 'preview'` の場合、置換バーおよび置換実行ボタンは非表示とする。
-- 無効な正規表現が入力された場合、JavaScript エラーでクラッシュさせず、入力枠の警告表示（赤ボーダー等）を行い検索結果を 0 件として安全に処理する。
-- モード切替時は、現在の検索クエリを維持しつつ、切り替え先のモードで自動的に再検索およびハイライト再生成を行う。
-- **キーボードイベント消費範囲（`issue-31-test-review` AD-007）:** `FindWidget` のショートカット（`Cmd+F` / `Ctrl+F` / `Cmd+H` / `Ctrl+H` / `Escape` / `Enter`）は Webview 内エディタまたは `#find-widget` にフォーカスがある場合に限定して消費し、ワークベンチおよび派生 IDE（Cursor / Windsurf 等）のグローバルショートカットと不要に競合させない。
+| 入力 | 型 | 必須 | 最小 | 最大 | 備考 |
+|------|-----|------|------|------|------|
+| `workbenchCommand` | `'md-wysiwyg-editor.find' \| 'md-wysiwyg-editor.replace'` | 任意 | — | — | コマンドパレットまたは `contributes.keybindings`（`when`: `activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）から起動。`activationEvents` に `onCommand:md-wysiwyg-editor.find` / `onCommand:md-wysiwyg-editor.replace` を明示登録 |
+| `openFindMessage` | `{ type: 'openFind'; showReplace: boolean }` | 任意 | — | — | Host → Webview `postMessage`。アクティブな Custom Editor WebviewPanel（`webviewPanel.active === true`）へ送信（`find` → `showReplace: false`、`replace` → `showReplace: true`） |
+| `findQuery` | `string` | 任意 | 0 文字 | — | 検索キーワード。空文字時はハイライトをクリアし `#find-count` に `No results` を表示 |
+| `replaceText` | `string` | 任意 | 0 文字 | — | 置換後文字列（Visual / Source かつ非 Readonly 時のみ有効。空文字による一致削除を許容） |
+| `matchCase` | `boolean` | いいえ | — | — | 大文字・小文字を区別（既定: `false`） |
+| `matchWholeWord` | `boolean` | いいえ | — | — | 単語単位で一致（既定: `false`） |
+| `useRegex` | `boolean` | いいえ | — | — | 正規表現を使用（既定: `false`） |
 
 ### Outputs & Failure Returns
 
 | 条件 | 戻り値 / 表示 | 備考 |
 |------|--------------|------|
-| 一致あり | ハイライト＋`X of Y` 件数表示＋スクロール移動 | 置換実行時は各モードの編集経路（TipTap トランザクション / `textarea` `input`）で Document 同期 |
-| 一致なし | `No results` 表示、置換は no-op | — |
-| 不正な正規表現 | 入力枠エラー表示、一致 0 件として安全処理 | 例外でクラッシュしない |
+| 成功（検索起動: `md-wysiwyg-editor.find` / `Cmd+F` / `Ctrl+F`） | `#find-widget` 表示、`#find-input` にフォーカス＆全選択 | エディタ／プレビュー面に非空の選択テキストがあれば初期クエリとして自動セットし即時検索 |
+| 成功（置換起動: `md-wysiwyg-editor.replace` / `Opt+Cmd+F` / `Ctrl+H` / `Cmd+H`） | Visual / Source かつ非 Readonly 時は置換行（`#replace-row`）を展開して `#find-widget` を開く | `editorMode === 'preview'` または `readonly === true` 時は置換 UI 非表示のまま検索のみで開く |
+| アクティブ対象パネル不在時の Workbench `find` / `replace` 実行 | 例外・エラー通知なしの安全な no-op | Custom Editor 未オープンまたは非アクティブ時 |
+| 一致あり（検索 / 前後移動 / 編集中追随） | ハイライト＋`#find-count` に `X of Y`（1-based `current` / `total`）表示＋移動時のスクロール | Visual: ProseMirror `Decoration`、Source: `#raw-search-backdrop` + `selectionRange`、Marp: `<mark>` |
+| 一致なし / 空クエリ | ハイライト解除＋`#find-count` に `No results` 表示、前後移動・置換は no-op | `SearchResult { current: 0, total: 0 }` に対応 |
+| 成功（単一置換 `replace()` / 全置換 `replaceAll()`） | 各モード編集経路で Document・Undo 履歴に同期し、**実行直後に変更後ドキュメントを再評価して `#find-count` を残存一致数（残存あり: `X of Y` / 残存 0 件: `No results`）へ即時同期更新** | ハイライトも残存一致に合わせて即時更新（古い件数表示を残さない） |
+| 不正な正規表現（`useRegex === true` かつ構文不正） | `#find-input` エラー装飾（`.input-error`）＋`#find-count` に `Invalid regex` 表示、一致 0 件としてハイライト解除 | 例外でクラッシュしない |
+
+### Preconditions
+
+- Custom Editor（`md-wysiwyg-editor.wysiwyg`）上で `.md` が開かれ Webview がロード済みであること（対象アクティブパネル不在時の Workbench コマンド実行は安全に no-op）。
+- 置換 UI の表示および `replace()` / `replaceAll()` の実行は、`editorMode` が `'markdown'` または `'raw'` であり、かつファイル単位 `readonly === false` であることを前提とする。
+
+### Behavior
+
+#### 1. Workbench → Webview 検索・置換起動契約（コマンド・キーバインド・`postMessage`）
+
+- **公開コマンド（`contributes.commands` & `activationEvents`）**:
+  - `md-wysiwyg-editor.find`（`title: "Find"`, `category: "MD WYSIWYG Editor"`）: 現在アクティブな Custom Editor パネル（`webviewPanel.active === true`）に対し `postMessage({ type: 'openFind', showReplace: false })` を送信する。
+  - `md-wysiwyg-editor.replace`（`title: "Replace"`, `category: "MD WYSIWYG Editor"`）: 現在アクティブな Custom Editor パネル（`webviewPanel.active === true`）に対し `postMessage({ type: 'openFind', showReplace: true })` を送信する。
+  - アクティブな対象 Custom Editor パネルが存在しない場合、両コマンドとも例外やエラー通知を出さず安全に no-op とする。
+- **キーバインド（`contributes.keybindings`）**:
+  - Webview は隔離 `<iframe>` であり、ファイルオープン直後・タブ切替直後・Workbench 側コンテナにフォーカスがある状態では Webview 内に `keydown` が届かないため、Workbench キーバインドから Host 経由で起動できる契約を正本とする:
+    - `md-wysiwyg-editor.find`: `key: "ctrl+f"`, `mac: "cmd+f"`, `when: "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"`（`activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg'` 必須）
+    - `md-wysiwyg-editor.replace`: `key: "ctrl+h"`, `mac: "alt+cmd+f"`, `when: "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"`（macOS 標準の `Opt+Cmd+F` と Win/Linux 標準の `Ctrl+H` に対応）
+- **Webview `openFind` 受信動作**:
+  - `openFind`（`{ showReplace: boolean }`）受信時、現在の `editorMode`・`previewSurface`・`readonly` に応じた `SearchAdapter` とコンテキストを最新化し、現在面の選択テキストがあれば `initialQuery` として引き継いだ上で `#find-widget` を開いて `#find-input` にフォーカス・全選択する（`showReplace: true` かつ編集可能時のみ置換行を展開）。
+- **ツールバー方針（最小変更・YAGNI）**:
+  - `#mode-toolbar` への検索ボタン追加は行わず、上記 Workbench キーバインド・コマンドパレット・Webview 内ショートカットを正規起動導線として一貫させる。
+
+#### 2. Webview 内 UI & ショートカットスコープ契約（旧 AD-007 制限の是正）
+
+- **配置・UI 表示要素**:
+  - エディタ画面右上（モードツールバー直下）にフロート表示（`#find-widget`）。VS Code テーマ変数に対応。
+  - 検索ボックス（`#find-input`）、置換トグルボタン（`#find-toggle-replace`）、オプションボタン（`[Aa]` `matchCase` / `[\b]` `matchWholeWord` / `[.*]` `useRegex`）、マッチ件数（`#find-count`: `X of Y` / `No results` / `Invalid regex`）、前へ/次へボタン、閉じるボタン。
+  - 置換行（`#replace-row`: 置換ボックス `#replace-input`、置換実行ボタン、全置換実行ボタン — Preview / Readonly 時は非表示）。
+- **Webview 内起動ショートカット**:
+  - `Cmd+F` / `Ctrl+F`（`!altKey`）: 検索ウィジェットを開く／フォーカス。選択テキストがあれば検索ボックスに入力。
+  - `Opt+Cmd+F`（macOS 標準置換: `metaKey && altKey` かつ `key.toLowerCase() === 'f'` または物理キー `code === 'KeyF'` — Option 修飾による `'ƒ'` 等の文字入力を抑止して捕捉）および `Cmd+H` / `Ctrl+H`: 置換バーを展開して開く（Visual / Source かつ非 Readonly 時）。Preview / Readonly 時は検索のみで開く。
+- **Webview 内ショートカット有効スコープ（是正）**:
+  - Webview は隔離 `<iframe>` であるため、IDE サイドバー等にフォーカスがある場合はそもそも Webview に `keydown` が届かない。一方、Webview 内ではファイルオープン直後・モード切替直後・Preview（非 Marp TipTap RO / `#preview-marp-root`）・Readonly Visual クリック時に `document.activeElement` / `event.target` が `document.body`, `document.documentElement`, `#mode-toolbar`, `#editor-workspace`, `#editor-main`, `#outline-panel`, `#raw-editor-container`, `#preview-marp-root`, `#editor`, `#raw-editor`, `#find-widget` 等になる。
+  - したがって Webview 内の検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F`, `Cmd/Ctrl+H`）は、`#link-input-bar`・`#image-popover` 等の別ポップオーバー内 `<input>` 編集中（および `#image-lightbox` モーダル表示中）を除く **Webview ドキュメント全体**（少なくとも `#editor`, `#raw-editor`, `#find-widget`, `#preview-marp-root`, `#editor-workspace`, `#mode-toolbar`, `document.body`, `document.documentElement` をすべて含む広範スコープ）で有効とし、オープン直後・モード切替直後・Preview / Readonly でも確実に `#find-widget` が開く仕様とする。
+- **ウィジェット操作ショートカット**:
+  - `Escape`: `#find-widget` オープン中にウィジェットを閉じ、ハイライトをクリアして直前のエディタ・プレビュー面にフォーカスを戻す（`#image-lightbox` オープン中は §7 正常系 6 に従い Lightbox 閉鎖を最優先）。
+  - `#find-input` での `Enter` / `Shift+Enter`: 次の一致へジャンプ／前の一致へジャンプ。
+  - `#replace-input` での `Enter`: 現在の一致を置換して次へ移動。
+  - `#replace-input` での `Cmd+Alt+Enter` / `Ctrl+Alt+Enter`（または修飾付き `Enter`）: すべての一致を一括置換。
+
+#### 3. モード別の振る舞い契約
+
+| モード | 検索ハイライト | 移動・スクロール | 置換動作 |
+|---|---|---|---|
+| **Visual (`markdown`)** | ProseMirror `Decoration` によるインラインハイライト（`.find-highlight`, `.find-highlight-current`）。DOM 構造を改変しない | 該当ノードの `from`/`to` へキャレット移動 ＋ `scrollIntoView` | `tr.insertText(replaceText, from, to)`。1つのトランザクション（1 Undo 記録ポイント）として Undo 履歴・Document と完全連動。全置換は末尾から逆順適用 |
+| **Source (`raw`)** | `textarea.value` のインデックス検索＋`#raw-search-backdrop` 内の `<mark>` 描画 | `setSelectionRange` で選択 ＋ スクロール同期 | `textarea` テキスト置換後に `input` イベントを発火（Host・Undo 履歴へ同期）。全置換は末尾から逆順適用 |
+| **Preview (`preview`)** | 非 Marp (`previewSurface === "tiptap"`): TipTap RO デコレーション。<br>Marp (`previewSurface === "marp"`): `#preview-marp-root` 内 DOM `<mark>`（`.find-highlight`, `.find-highlight-current`） | `scrollIntoView` で該当要素へジャンプ | 不可（置換 UI は完全非表示、`replace` / `replaceAll` は no-op） |
+
+#### 4. 内部同期契約（置換後件数・Visual `docChanged`・Marp 非同期描画・モード切替）
+
+1. **置換実行直後の一致件数・ハイライト即時同期**:
+   - `replace()`（単一置換）および `replaceAll()`（一括置換）の実行直後に、変更後のドキュメントに対して現在の検索クエリ・オプションで残存一致を即時再評価（または最新 `SearchResult { current, total }` を反映）し、`#find-count` の表示を残存一致数（一致が残る場合は `X of Y`、0 件になった場合は `No results`）およびハイライト表示へ即座に同期更新する。
+2. **Visual モード編集中（`docChanged`）のハイライト・件数維持**:
+   - Visual モードで本文編集トランザクション（`tr.docChanged`）が発生した際も、開いている検索クエリ（`term`）およびオプション設定（`matchCase`, `matchWholeWord`, `useRegex`）を失わずに最新 `doc` 上で一致位置と ProseMirror `Decoration` を再計算・維持し、`#find-widget` オープン中は `#find-count` 表示も最新一致数へ追随させる。
+3. **Marp Preview 非同期レンダリング反映時のアダプタ同期**:
+   - Preview モードにおいて Host から `previewMarpHtml` を非同期受信して `previewSurface = "marp"` へ切り替わった際（および `#preview-marp-root` の HTML 再描画時、ならびに非 Marp `previewSurface = "tiptap"` への切替時）にも、`FindWidget` の検索アダプタ（`MarpSearchAdapter` ⇄ `TipTapSearchAdapter`）を即座に同期更新し、`#find-widget` が開いて検索クエリが入力されていれば自動的に再検索・ハイライト適用・`#find-count` 更新を実行する。
+4. **モード切替・Readonly 切替時の追随**:
+   - `editorMode` 切替時は現在の検索クエリ・オプションを維持しつつ切替先モードのアダプタで自動的に再検索およびハイライト再生成を行い、`readonlyChanged` 受信時は置換 UI の表示/非表示を即時更新する。
+
+#### 5. 例外系 & ガード条件
+
+- `readonly === true` または `editorMode === 'preview'` の場合、置換トグルボタンおよび置換行（`#replace-row`）は非表示とし、置換起動コマンド／ショートカット実行時も検索のみで開く。
+- 無効な正規表現が入力された場合、JavaScript エラーでクラッシュさせず、入力枠の警告表示（`.input-error`）と `#find-count` の `Invalid regex` 表示を行い、検索結果を 0 件として安全に処理する。
+- §15 Source モードの `Cmd+K` / `Ctrl+K` 等、派生 IDE のグローバルショートカットと衝突しうる編集ショートカットは引き続き `#raw-editor` フォーカス限定を維持する（§10 正常系 8）。
+
+### Non-Goals
+
+- `#mode-toolbar` への検索ボタン UI 追加（最小変更・YAGNI 原則に基づき、Workbench キーバインド／コマンド＋Webview ショートカットで統一）
+- 複数ファイルを跨ぐワークスペース横断検索・置換（VS Code 標準 Search ビューの責務）
+- Preview モードまたはファイル Readonly 状態での置換実行
+- 正規表現キャプチャグループ（`$1`, `$2` 等）の置換展開構文（`replaceText` はリテラル文字列として扱う）
 
 ### Related Tests
 
-- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-170–180（検索・置換ウィジェット、JSDOM 実 DOM・フォーカス限定ショートカット検証対象）
+- [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md) — **新規作成対象（後続 `spec-test-design`）**: Workbench `md-wysiwyg-editor.find` / `replace` コマンド＆キーバインドと `openFind` `{ showReplace }` postMessage（アクティブパネル不在時 no-op 含む）、Webview 広範ショートカットスコープ（`document.body`, `#mode-toolbar`, `#editor-workspace`, Preview, Readonly, macOS `Opt+Cmd+F` `KeyF`）、`replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual `docChanged` 時のクエリ・`matchCase` 保持と `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索
+- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-170–176, TC-179–180（検索・置換ウィジェット基本操作・正規表現耐性・RO/Preview ガード）
+- [doc/test/testspec-issue-31-test-review.md](../test/testspec-issue-31-test-review.md) — `TC-I31-018`（JSDOM `FindWidget` 実ランタイム検証）、`TC-I31-037`（`contributes.commands` と `activationEvents` の全件一致 — `find` / `replace` 追加後も全 18 件一致）、`TC-I31-040`（ショートカットスコープ検証 — `document.body` での `Cmd+K` 非消費は維持し、`document.body` での `Cmd+F` / `Cmd+H` は本仕様是正に伴い `FindWidget` 起動へ更新）
+
+### Spec Gaps
+
+- なし（Workbench コマンド／キーバインド／`openFind` 契約、Webview 内ショートカット広範スコープ是正・`Opt+Cmd+F` 対応、置換後 `#find-count` 即時同期、Visual `docChanged` ハイライト追随、Marp 非同期描画アダプタ同期は本節および §1 / §10 / AD-028 で確定）
 
 ---
 
@@ -1679,6 +1738,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | RK-037 | `#editor .ProseMirror` タイポグラフィ変更による Mermaid / PlantUML / KaTeX / コードブロックへの継承干渉 | UI クローム・`#raw-editor`・`#preview-marp-root` 非干渉、`code`/`pre` の `var(--vscode-editor-font-family)` 維持、および `.mermaid-preview`（`16px`・Mermaid default フォント・`line-height: 1 !important`）明示保護により分離する（§1, §2, §5 / `default-preview-style-alignment` RK-002） |
 | RK-038 | ProseMirror 表 DOM の `width: auto` 化と横スクロール・セル選択 `.selectedCell`・右クリックメニューの相互作用 | `table` 要素は `display: table; width: auto; max-width: 100%;` を維持（`display: block` 禁止）し、大表の横スクロールは外側の `.tableWrapper` の `overflow-x: auto` で吸収する（§3 / `default-preview-style-alignment` AD-007, RK-003） |
 | RK-039 | サードパーティ製 VS Code テーマでの境界線コントラスト不足と `#hex` 禁止（TC-013）の両立 | `body.vscode-light` / `.vscode-dark` / `.vscode-high-contrast` クラス別の `rgba(...)` + `var(--vscode-contrastBorder)` トークン（`--md-wysiwyg-border-subtle`, `--md-wysiwyg-border-strong`, `--md-wysiwyg-table-header-bg`）で `#hex` ゼロのまま最低コントラストを担保する（§1, §2, §3, §9 / `default-preview-style-alignment` AD-006, RK-004） |
+| RK-040 | Webview `<iframe>` フォーカス境界による検索ショートカット不達・macOS `Opt+Cmd+F` 特殊文字化（`'ƒ'`）・Workbench キーバインド競合 | Workbench 側は `when: "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"` 付き `md-wysiwyg-editor.find` / `replace` → `openFind` postMessage で橋渡しし、Webview 側は専用ポップオーバー `<input>` を除く Webview 全体スコープ＋物理キー `code === 'KeyF'` 判定で確実に捕捉する（§1, §10, §11 / `search-broken-fix` AD-028） |
 
 ---
 
@@ -1705,6 +1765,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | [doc/test/testspec-link-navigation.md](../test/testspec-link-navigation.md) | **作成済** — `TC-LINK-001`–`010`（リンク分類・スキーム検証・相対パス解決・`#link-popover`・修飾クリック遷移、§19） |
 | [doc/test/testspec-slash-commands.md](../test/testspec-slash-commands.md) | **作成済** — `TC-SLASH-001`–`009`（`/` トリガー検出・絞り込み・ブロック挿入・RO/IME/コード内ガード、§20） |
 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) | **作成済** — `TC-DPSA-001`–`023`（Visual / Preview 共通 Default Preview 準拠タイポグラフィ・H1〜H6・`li > p` 余白・`markdown.preview.*` Host サニタイズ/クランプ＆nonce `<style id="md-preview-typography">`＆`previewTypographyUpdated` 同期・`width: auto` ハイブリッド表・`#hex` ゼロ TC-013 準拠・UI クローム/Raw/図表非干渉、§1, §2, §3, §9） |
+| [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md) | **未作成（後続 `spec-test-design` で作成）** — Workbench `md-wysiwyg-editor.find` / `replace` コマンド＆キーバインド → `openFind` postMessage（パネル不在時 no-op）、Webview 広範ショートカットスコープ是正・`Opt+Cmd+F`（`code === 'KeyF'`）、`replace()` / `replaceAll()` 直後の `#find-count` 即時同期、Visual `docChanged` 時のクエリ・`matchCase` 維持と `Decoration` 再計算、Marp 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索（§1, §10, §11。既存 `testspec-issue-31-test-review.md` `TC-I31-037`/`040` と連動更新） |
 | MVP 外項目 | [doc/requirements/backlog.md](backlog.md) |
 
 ---
@@ -1743,6 +1804,7 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | 誤 dirty 防止と外部ファイル変更自動同期（`auto-sync-dirty-fix`） | Host `MarkdownDocument.updateDoc` は変更前モデル `previous` の同一 `SerializeOptions` シリアライズ結果と比較して実質差分を判定（一致時は `_isDirty` / `_markdownText` / `_editStack` 不変）。Webview は `math`/`plantuml` NodeView に `ignoreMutation`/`stopEvent` 付与、`StarterKit` `link: false` で `Link` 重複排除、前回同期 `docJson` 一致時の `update` 送信抑止。外部変更はドキュメント単位 `FileSystemWatcher`（`file`/`vscode-remote`、`RelativePattern`、250ms デバウンス、自己保存後 500ms 抑止＋内容一致スキップ）で検知し、`!isDirty` 時のみ `reloadFromDisk()` で Undo スタックをリセットしつつ `_onDidContentChange` 経由で全表示面を同期し `isDirty === false` を維持 | [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md)（後続作成） |
 | 単一正本 Undo / Redo（`undo-redo`） | `MarkdownDocument` を唯一の履歴正本（最大 100 段・保存地点復帰で `isDirty === false`）とし、TipTap `undoRedo: false`・Source 独自スタック廃止。`UndoGroupTracker` により英語単語/文節境界・800ms アイドル・削除種別・カーソル移動・IME `compositionend` 確定単位・構造コマンド単位で `undoGroupId` を発行し、`MarkdownDocument` で同一グループをインプレース結合。`Ctrl+Z`/`Cmd+Z` 両対応、最小差分適用＋カーソル復元 | [doc/test/testspec-undo-redo.md](../test/testspec-undo-redo.md) |
 | Default Preview 準拠タイポグラフィ・設定連動・ハイブリッド表スタイル（`default-preview-style-alignment`） | `#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` 余白・`code`/`pre`/`blockquote`/`a`/`hr` を Default Preview 基準に統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉）。`markdown.preview.fontFamily`（構文破壊トークン拒否・512文字上限）/ `fontSize`（`[8, 64]` px）/ `lineHeight`（`[1.0, 4.0]`）を Host で検証し nonce `<style id="md-preview-typography">` と `previewTypographyUpdated` で同期（`'unsafe-inline'`・`markdown.styles` 不使用）。表は `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージン 0・`6px 13px` 余白・縦横グリッド線＋強調 `th` 下線/薄背景とし、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークンで `#hex` ゼロ（TC-013）を厳守 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md)（`TC-DPSA-001`–`023`） |
+| 検索・置換の起動導線とライブ同期是正（`search-broken-fix`） | Custom Editor アクティブ時の Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）からアクティブパネルへ `openFind` `{ showReplace: boolean }` postMessage を送信（不在時 no-op、`#mode-toolbar` への検索ボタン追加は行わない）。Webview 内では旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を撤回し、専用ポップオーバー `<input>` を除く Webview 全体（`document.body` / `#mode-toolbar` / `#editor-workspace` / Preview / Readonly 等）で `Cmd/Ctrl+F`・`Opt+Cmd+F`（`code === 'KeyF'` 対応）・`Cmd/Ctrl+H` を有効化（`Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。併せて `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual `docChanged` 時のクエリ・`matchCase` 等保持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索を契約化 | [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md)（後続作成）、`TC-170`–`180`、`TC-I31-018`/`037`/`040` |
 
 ---
 
@@ -1810,4 +1872,5 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | 2026-11-28 | §19, Related Tests, 改訂履歴 | リンクのクリック遷移およびミニポップオーバー（`link-navigation-and-popover`）: Preview/RO 通常クリック遷移、Visual `Cmd/Ctrl+Click` 遷移＆通常クリック `#link-popover`（Open/Edit/Unlink）、`https`/`http`/`mailto`/アンカー/相対ファイル許可・危険スキームブロックを追加 |
 | 2026-11-28 | §20, Related Tests, 改訂履歴 | スラッシュコマンドメニュー（`slash-command-menu`）: Visual モード専用 `/` トリガー、14 ブロック挿入（Mermaid/PlantUML/KaTeX/Table/TOC 等）、キーワード絞り込み、RO/IME/コード内ガードを追加 |
 | 2026-12-05 | §1, §2, §3, §9, RK-036–039, Related Tests, Spec Gaps, 改訂履歴 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: 旧「Markdown モードのスタイル不変」制約を更新し、`#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文タイポグラフィ・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` マージンリセット・`code`/`pre`/`blockquote`/`a`/`hr` を統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉、Preview RO 表示制御維持）。`markdown.preview.fontFamily` / `fontSize` / `lineHeight` の Host 側サニタイズ/クランプ（512文字上限、`[8, 64]` px、`[1.0, 4.0]`）＋CSP 同一 `nonce` `<style id="md-preview-typography">`＋`previewTypographyUpdated` postMessage ライブ同期を契約化（`'unsafe-inline'`・`markdown.styles` 不使用）。表の `width: 100%` 強制を廃止し `display: table; width: auto; max-width: 100%`・`th > p, td > p` マージン 0・`6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景へ改善。テーマ別 `rgba(...)` + `var(--vscode-*)` トークンで `media/editor.css` `#hex` ゼロ（TC-013）を継続。Requirements Brief `default-preview-style-alignment` AD-001–AD-008 / UD-001–UD-003 を反映 |
+| 2026-12-08 | §1, §2, §10, §11, RK-040, Related Tests, Spec Gaps, 改訂履歴 | 検索・置換機能不全の修正仕様化（`search-broken-fix` / AD-028）: (1) Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`、`activationEvents` 全 18 コマンド登録）と Host → アクティブ Webview `openFind` `{ showReplace: boolean }` postMessage（パネル不在時 no-op、`#mode-toolbar` 検索ボタン非追加）を定義。(2) 旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を是正し、Webview 内検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F` `code === 'KeyF'`, `Cmd/Ctrl+H`）を専用ポップオーバー `<input>` 以外の Webview ドキュメント全体（`document.body`, `#mode-toolbar`, `#editor-workspace`, Preview, Readonly 等）で有効化（§15 `Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。(3) `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual 編集中（`docChanged`）のクエリ・`matchCase` 等維持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）反映時の `SearchAdapter` 同期・再検索を明確化 |
 

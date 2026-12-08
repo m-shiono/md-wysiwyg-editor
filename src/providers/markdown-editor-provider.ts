@@ -547,6 +547,27 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     return undefined;
   }
 
+  /**
+   * Sends an `openFind` message to the currently active Custom Editor panel, if any.
+   * Returns `false` as a safe no-op when no active panel exists.
+   */
+  openFindInActivePanel(showReplace: boolean): boolean {
+    if (this._activeUriKey) {
+      const activePanel = this._openPanels.get(this._activeUriKey);
+      if (activePanel?.active) {
+        this.postMessage(activePanel.webview, { type: 'openFind', showReplace });
+        return true;
+      }
+    }
+    for (const panel of this._openPanels.values()) {
+      if (panel.active) {
+        this.postMessage(panel.webview, { type: 'openFind', showReplace });
+        return true;
+      }
+    }
+    return false;
+  }
+
   getEditorMode(uri: vscode.Uri): EditorMode {
     return this._modeStates.get(uri.toString())?.mode ?? DEFAULT_EDITOR_MODE;
   }

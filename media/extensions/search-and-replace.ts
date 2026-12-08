@@ -18,10 +18,18 @@ export interface SearchOptions {
   currentIndex: number;
 }
 
+export interface SearchPluginQuery {
+  term: string;
+  matchCase: boolean;
+  matchWholeWord: boolean;
+  useRegex: boolean;
+}
+
 export const searchPluginKey = new PluginKey<{
   results: SearchMatch[];
   currentIndex: number;
   decorations: DecorationSet;
+  query: SearchPluginQuery | null;
 }>("searchAndReplace");
 
 function buildRegex(
@@ -85,7 +93,7 @@ function createDecorations(
   const decos = matches.map((m, index) => {
     const isCurrent = index === currentIndex;
     return Decoration.inline(m.from, m.to, {
-      class: isCurrent ? "find-highlight-current" : "find-highlight",
+      class: isCurrent ? "find-highlight find-highlight-current" : "find-highlight",
     });
   });
   return DecorationSet.create(doc, decos);
@@ -125,22 +133,29 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
             results: [],
             currentIndex: -1,
             decorations: DecorationSet.empty,
+            query: null,
           }),
           apply: (tr, prevValue, _oldState, newState) => {
             const meta = tr.getMeta(searchPluginKey);
             if (meta) {
               return meta;
             }
-            if (tr.docChanged && prevValue.results.length > 0) {
+            const activeQuery = prevValue.query;
+            const searchTerm = activeQuery?.term ?? extension.options.searchTerm;
+            if (tr.docChanged && searchTerm) {
               const regex = buildRegex(
-                extension.options.searchTerm,
-                extension.options.matchCase,
-                extension.options.matchWholeWord,
-                extension.options.useRegex,
+                searchTerm,
+                activeQuery?.matchCase ?? extension.options.matchCase,
+                activeQuery?.matchWholeWord ?? extension.options.matchWholeWord,
+                activeQuery?.useRegex ?? extension.options.useRegex,
               );
               const results = findMatchesInDoc(newState.doc, regex);
               let currentIndex = prevValue.currentIndex;
-              if (currentIndex >= results.length) {
+              if (results.length === 0) {
+                currentIndex = -1;
+              } else if (currentIndex < 0) {
+                currentIndex = 0;
+              } else if (currentIndex >= results.length) {
                 currentIndex = results.length - 1;
               }
               extension.storage.results = results;
@@ -149,6 +164,7 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
                 results,
                 currentIndex,
                 decorations: createDecorations(newState.doc, results, currentIndex),
+                query: activeQuery,
               };
             }
             return prevValue;

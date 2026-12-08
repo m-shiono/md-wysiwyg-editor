@@ -2834,6 +2834,9 @@ function syncRawTextFromHost(
     };
     if (editorMode === "raw") {
       updateRawLineNumbers();
+      if (findWidget?.isOpen()) {
+        updateFindWidgetAdapter("raw");
+      }
     }
   };
   if (immediate) {
@@ -2869,6 +2872,7 @@ function applyPreviewMarpHtml(html: string): void {
   if (editorEl) {
     editorEl.classList.add("hidden");
   }
+  updateFindWidgetAdapter(editorMode);
 }
 
 function applyPreviewTipTap(): void {
@@ -2882,6 +2886,7 @@ function applyPreviewTipTap(): void {
   if (editorEl) {
     editorEl.classList.remove("hidden");
   }
+  updateFindWidgetAdapter(editorMode);
 }
 
 /** Persist in-progress YAML front matter edits before leaving Visual (blur may not fire). */
@@ -3034,6 +3039,11 @@ function getFindWidget(): FindWidget {
         getRawEditor()?.focus();
       }
     };
+    findWidget.onMutate = () => {
+      if (editorMode === "markdown") {
+        postDocUpdate();
+      }
+    };
   }
   return findWidget;
 }
@@ -3097,12 +3107,28 @@ function getSelectedText(): string {
   return "";
 }
 
-const FIND_SHORTCUT_SCOPE_SELECTOR =
-  "#editor, #raw-editor, #find-widget, #preview-marp-root";
+const FIND_SHORTCUT_EXCLUDE_SELECTOR =
+  "#link-input-bar input, #link-input-bar textarea, #image-popover input, #image-popover textarea";
+
+function isImageLightboxOpen(): boolean {
+  const lb = getImageLightbox();
+  return !!lb && !lb.classList.contains("hidden");
+}
 
 function isShortcutInEditorScope(event: KeyboardEvent): boolean {
-  const targetEl = event.target instanceof Element ? event.target : null;
-  return !!targetEl?.closest(FIND_SHORTCUT_SCOPE_SELECTOR);
+  if (isImageLightboxOpen()) {
+    return false;
+  }
+  const targetEl =
+    event.target instanceof Element
+      ? event.target
+      : event.target instanceof Node
+        ? event.target.parentElement
+        : null;
+  if (targetEl?.closest(FIND_SHORTCUT_EXCLUDE_SELECTOR)) {
+    return false;
+  }
+  return true;
 }
 
 function attachFindWidgetShortcuts(): void {
@@ -3113,15 +3139,22 @@ function attachFindWidgetShortcuts(): void {
 
   document.addEventListener("keydown", (event: KeyboardEvent) => {
     const isMod = event.ctrlKey || event.metaKey;
-    if (isMod && event.key.toLowerCase() === "f") {
-      if (!isShortcutInEditorScope(event)) {
-        return;
-      }
-      event.preventDefault();
-      updateFindWidgetAdapter(editorMode);
-      const initialQuery = getSelectedText();
-      getFindWidget().open({ initialQuery });
-    } else if (isMod && event.key.toLowerCase() === "h") {
+    const isKeyF = event.key.toLowerCase() === "f" || event.code === "KeyF";
+    const isOptCmdF =
+      event.metaKey &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      isKeyF;
+    const isFind = isMod && !event.altKey && !event.shiftKey && isKeyF;
+    const isReplace =
+      (isMod &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "h") ||
+      isOptCmdF;
+
+    if (isReplace) {
       if (!isShortcutInEditorScope(event)) {
         return;
       }
@@ -3129,7 +3162,18 @@ function attachFindWidgetShortcuts(): void {
       updateFindWidgetAdapter(editorMode);
       const initialQuery = getSelectedText();
       getFindWidget().open({ showReplace: true, initialQuery });
+    } else if (isFind) {
+      if (!isShortcutInEditorScope(event)) {
+        return;
+      }
+      event.preventDefault();
+      updateFindWidgetAdapter(editorMode);
+      const initialQuery = getSelectedText();
+      getFindWidget().open({ initialQuery });
     } else if (event.key === "Escape") {
+      if (isImageLightboxOpen()) {
+        return;
+      }
       if (findWidget?.isOpen()) {
         event.preventDefault();
         findWidget.close();
@@ -3875,6 +3919,9 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
         raw: { start: raw.selectionStart, end: raw.selectionEnd },
       };
       updateRawLineNumbers();
+      if (findWidget?.isOpen()) {
+        updateFindWidgetAdapter("raw");
+      }
     }
   }
   if (notifyHost) {
@@ -3890,6 +3937,7 @@ function initEditor(initialDoc: TipTapDoc): void {
     editor.destroy();
     editor = undefined;
   }
+  tipTapSearchAdapter = null;
 
   suppressUpdate = true;
   try {
@@ -5654,6 +5702,13 @@ window.addEventListener("message", (event) => {
       readonly = message.readonly;
       document.body.setAttribute("data-readonly", String(readonly));
       setModeUi(editorMode);
+      break;
+    case "openFind":
+      updateFindWidgetAdapter(editorMode);
+      getFindWidget().open({
+        showReplace: !!message.showReplace,
+        initialQuery: getSelectedText(),
+      });
       break;
     case "tableLimitWarning": {
       const el = document.getElementById("table-warning");

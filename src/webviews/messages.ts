@@ -41,6 +41,7 @@ export type WebviewOutboundMessage =
       lineHeight: number;
     }
   | { type: 'plantUmlRendered'; id: string; svg: string; available: boolean }
+  | { type: 'openFind'; showReplace: boolean }
   | { type: 'testDiagnosticRequest'; requestId: string };
 
 export type WebviewDiagnosticSnapshot = {
