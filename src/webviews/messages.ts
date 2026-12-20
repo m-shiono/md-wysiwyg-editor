@@ -42,6 +42,7 @@ export type WebviewOutboundMessage =
     }
   | { type: 'plantUmlRendered'; id: string; svg: string; available: boolean }
   | { type: 'openFind'; showReplace: boolean }
+  | { type: 'requestCopy'; plainTextOnly: boolean }
   | { type: 'testDiagnosticRequest'; requestId: string };
 
 export type WebviewDiagnosticSnapshot = {
@@ -93,6 +94,7 @@ export type WebviewInboundMessage =
   | { type: 'log'; message: string }
   | { type: 'openNativePreview' }
   | { type: 'openLink'; href: string }
+  | { type: 'copyText'; text: string }
   | {
       type: 'insertToc';
       undoGroupId?: string;

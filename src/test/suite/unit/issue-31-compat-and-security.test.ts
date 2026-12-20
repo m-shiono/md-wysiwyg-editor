@@ -496,7 +496,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     assert.strictEqual(panel.title, 'notes.md');
   });
 
-  test('TC-I31-037: package.json activationEvents cover all 18 contributed commands including find, replace, toggleReadonly, and showMarpPreview', () => {
+  test('TC-I31-037: package.json activationEvents cover all 20 contributed commands including find, replace, copy, copyPlainText, toggleReadonly, and showMarpPreview', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
       activationEvents?: string[];
       contributes?: { commands?: Array<{ command: string }> };
@@ -504,10 +504,12 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     const activationEvents = new Set(pkg.activationEvents ?? []);
     const commands = (pkg.contributes?.commands ?? []).map((c) => c.command);
 
-    assert.strictEqual(commands.length, 18, `Expected 18 contributed commands, got ${commands.length}`);
+    assert.strictEqual(commands.length, 20, `Expected 20 contributed commands, got ${commands.length}`);
     for (const required of [
       'md-wysiwyg-editor.find',
       'md-wysiwyg-editor.replace',
+      'md-wysiwyg-editor.copy',
+      'md-wysiwyg-editor.copyPlainText',
       'md-wysiwyg-editor.toggleReadonly',
       'md-wysiwyg-editor.showMarpPreview',
     ]) {

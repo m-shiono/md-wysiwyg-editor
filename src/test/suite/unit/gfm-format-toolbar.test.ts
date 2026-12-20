@@ -538,12 +538,15 @@ suite('GFM format toolbar (TC-107–123)', () => {
     };
     const keybindings = pkg.contributes?.keybindings ?? [];
     const nonSearchKeybindings = keybindings.filter(
-      (k) => k.command !== 'md-wysiwyg-editor.find' && k.command !== 'md-wysiwyg-editor.replace',
+      (k) =>
+        k.command !== 'md-wysiwyg-editor.find' &&
+        k.command !== 'md-wysiwyg-editor.replace' &&
+        k.command !== 'md-wysiwyg-editor.copy',
     );
     assert.strictEqual(
       nonSearchKeybindings.length,
       0,
-      'must not add contributes.keybindings for new format commands (§11 find/replace exception only)',
+      'must not add contributes.keybindings for new format commands (find/replace/copy exceptions only)',
     );
 
     const harness = bootEditorWebviewInJsdom({

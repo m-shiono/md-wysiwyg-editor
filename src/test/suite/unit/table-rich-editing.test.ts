@@ -442,10 +442,13 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
       'editor.ts must bind Alt+ArrowRight for moveColumnRight',
     );
 
-    // Must not pollute global package.json keybindings with table move shortcuts (§11 find/replace exception only)
+    // Must not pollute global package.json keybindings with table move shortcuts (find/replace/copy exceptions only)
     const keybindings = (pkgJson.contributes?.keybindings ?? []) as Array<{ command?: string }>;
     const nonSearchKeybindings = keybindings.filter(
-      (k) => k.command !== 'md-wysiwyg-editor.find' && k.command !== 'md-wysiwyg-editor.replace',
+      (k) =>
+        k.command !== 'md-wysiwyg-editor.find' &&
+        k.command !== 'md-wysiwyg-editor.replace' &&
+        k.command !== 'md-wysiwyg-editor.copy',
     );
     assert.strictEqual(
       nonSearchKeybindings.length,

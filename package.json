@@ -37,7 +37,9 @@
     "onCommand:md-wysiwyg-editor.toggleReadonly",
     "onCommand:md-wysiwyg-editor.showMarpPreview",
     "onCommand:md-wysiwyg-editor.find",
-    "onCommand:md-wysiwyg-editor.replace"
+    "onCommand:md-wysiwyg-editor.replace",
+    "onCommand:md-wysiwyg-editor.copy",
+    "onCommand:md-wysiwyg-editor.copyPlainText"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -156,6 +158,16 @@
         "command": "md-wysiwyg-editor.replace",
         "title": "Replace",
         "category": "MD WYSIWYG Editor"
+      },
+      {
+        "command": "md-wysiwyg-editor.copy",
+        "title": "Copy",
+        "category": "MD WYSIWYG Editor"
+      },
+      {
+        "command": "md-wysiwyg-editor.copyPlainText",
+        "title": "Copy as Plain Text",
+        "category": "MD WYSIWYG Editor"
       }
     ],
     "keybindings": [
@@ -169,6 +181,12 @@
         "command": "md-wysiwyg-editor.replace",
         "key": "ctrl+h",
         "mac": "alt+cmd+f",
+        "when": "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"
+      },
+      {
+        "command": "md-wysiwyg-editor.copy",
+        "key": "ctrl+c",
+        "mac": "cmd+c",
         "when": "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"
       }
     ],

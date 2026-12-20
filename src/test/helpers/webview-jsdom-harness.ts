@@ -142,7 +142,14 @@ function defaultWebviewHtmlSkeleton(): string {
     <div id="raw-search-backdrop"></div>
     <textarea id="raw-editor"></textarea>
   </div>
+  <div id="selection-context-menu" class="context-menu hidden" role="menu">
+    <button type="button" data-copy-op="rich" role="menuitem">Copy</button>
+    <button type="button" data-copy-op="plain" role="menuitem">Copy as Plain Text</button>
+  </div>
   <div id="table-context-menu" class="context-menu hidden" role="menu">
+    <button type="button" data-copy-op="rich" role="menuitem">Copy</button>
+    <button type="button" data-copy-op="plain" role="menuitem">Copy as Plain Text</button>
+    <hr class="toolbar-dropdown-sep" />
     <button type="button" data-table-op="addRowBefore" role="menuitem">Add row above</button>
     <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
     <button type="button" data-table-op="moveRowUp" role="menuitem">Move row up</button>

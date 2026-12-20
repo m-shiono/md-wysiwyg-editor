@@ -568,6 +568,27 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     return false;
   }
 
+  /**
+   * Sends a `requestCopy` message to the currently active Custom Editor panel, if any.
+   * Returns `false` as a safe no-op when no active panel exists.
+   */
+  requestCopyInActivePanel(plainTextOnly: boolean): boolean {
+    if (this._activeUriKey) {
+      const activePanel = this._openPanels.get(this._activeUriKey);
+      if (activePanel?.active) {
+        this.postMessage(activePanel.webview, { type: 'requestCopy', plainTextOnly });
+        return true;
+      }
+    }
+    for (const panel of this._openPanels.values()) {
+      if (panel.active) {
+        this.postMessage(panel.webview, { type: 'requestCopy', plainTextOnly });
+        return true;
+      }
+    }
+    return false;
+  }
+
   getEditorMode(uri: vscode.Uri): EditorMode {
     return this._modeStates.get(uri.toString())?.mode ?? DEFAULT_EDITOR_MODE;
   }
@@ -1155,6 +1176,11 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       }
+      case 'copyText':
+        if (typeof message.text === 'string' && message.text.length > 0) {
+          await vscode.env.clipboard.writeText(message.text);
+        }
+        break;
       case 'openNativePreview':
         await showNativeMarkdownPreview({
           uri: document.uri,
@@ -1391,7 +1417,14 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       </div>
     </div>
   </div>
+  <div id="selection-context-menu" class="context-menu hidden" role="menu" aria-label="Selection Context Menu">
+    <button type="button" data-copy-op="rich" role="menuitem">Copy</button>
+    <button type="button" data-copy-op="plain" role="menuitem">Copy as Plain Text</button>
+  </div>
   <div id="table-context-menu" class="context-menu hidden" role="menu" aria-label="Table Context Menu">
+    <button type="button" data-copy-op="rich" role="menuitem">Copy</button>
+    <button type="button" data-copy-op="plain" role="menuitem">Copy as Plain Text</button>
+    <hr class="toolbar-dropdown-sep" />
     <button type="button" data-table-op="addRowBefore" role="menuitem">Add row above</button>
     <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
     <button type="button" data-table-op="moveRowUp" role="menuitem">Move row up</button>

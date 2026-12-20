@@ -173,7 +173,7 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     vscodeExt.resetVscodeMock();
   });
 
-  test('TC-SBF-001: package.json registers find/replace commands, scoped keybindings, all 18 activationEvents, and #mode-toolbar has no find button', () => {
+  test('TC-SBF-001: package.json registers find/replace/copy commands, scoped keybindings, all 20 activationEvents, and #mode-toolbar has no find button', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
       activationEvents?: string[];
       contributes?: {
@@ -183,7 +183,7 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     };
 
     const commands = pkg.contributes?.commands ?? [];
-    assert.strictEqual(commands.length, 18, `Expected 18 contributed commands, got ${commands.length}`);
+    assert.strictEqual(commands.length, 20, `Expected 20 contributed commands, got ${commands.length}`);
 
     const findCmd = commands.find((c) => c.command === 'md-wysiwyg-editor.find');
     const replaceCmd = commands.find((c) => c.command === 'md-wysiwyg-editor.replace');
@@ -204,7 +204,7 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     }
 
     const keybindings = pkg.contributes?.keybindings ?? [];
-    assert.strictEqual(keybindings.length, 2, `Expected exactly 2 keybindings, got ${keybindings.length}`);
+    assert.strictEqual(keybindings.length, 3, `Expected exactly 3 keybindings, got ${keybindings.length}`);
 
     const findKb = keybindings.find((k) => k.command === 'md-wysiwyg-editor.find');
     const replaceKb = keybindings.find((k) => k.command === 'md-wysiwyg-editor.replace');
