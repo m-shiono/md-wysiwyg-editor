@@ -9,6 +9,10 @@ updates:
       tiptap:
         patterns:
           - "@tiptap/*"
+      # @typescript-eslint パッケージはバージョン不整合による lockfile の二重ネストを防ぐため一括更新する
+      typescript-eslint:
+        patterns:
+          - "@typescript-eslint/*"
     ignore:
       # @marp-team/marp-core が katex@^0.18.2 を peer 依存として要求しており、
       # 0.19 以上では npm ci が ERESOLVE で失敗するため除外する。
