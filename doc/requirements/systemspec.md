@@ -1697,6 +1697,45 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 
 ---
 
+## §21 クリップボードコピーおよび選択コンテキストメニュー（clipboard-copy）
+
+### 概要
+
+Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全モードにおいて、OS 標準ショートカット（macOS `Cmd+C` / Windows・Linux `Ctrl+C`）による **デフォルト書式付きコピー**（HTML + plain text）と、文字選択後の右クリックメニューからの **書式無しコピー（Copy as Plain Text）** を確実に提供する。
+
+### Inputs & Commands
+
+| 識別子 | 種別 | 契約 |
+|---|---|---|
+| `md-wysiwyg-editor.copy` | Workbench コマンド / keybinding | `ctrl+c`（mac: `cmd+c`）、`when: "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"`。アクティブパネルへ `requestCopy { plainTextOnly: false }` を送信 |
+| `md-wysiwyg-editor.copyPlainText` | Workbench コマンド | アクティブパネルへ `requestCopy { plainTextOnly: true }` を送信 |
+| `requestCopy` | Host → Webview `postMessage` | `{ type: 'requestCopy'; plainTextOnly: boolean }`。アクティブパネル不在・破棄時は安全な no-op |
+| `copyText` | Webview → Host `postMessage` | `{ type: 'copyText'; text: string }`。非空文字列のみ `vscode.env.clipboard.writeText(text)` へ書き込み |
+
+### Behavior
+
+1. **デフォルト書式付きコピー（`Cmd/Ctrl+C` / 右クリック `Copy`）**:
+   - `<input>` / `<textarea>`（`#raw-editor`, `#find-input`, `#replace-input`, `#link-url-input` 等）フォーカス時は選択文字列をプレーンテキストとしてコピーする。
+   - Visual / Preview（TipTap RO / Marp）では `window.getSelection()` から HTML とプレーンテキストを生成し、`navigator.clipboard.write([new ClipboardItem({ 'text/plain', 'text/html' })])` で書式付き書き込みを行う。Webview 権限制約や非対応環境で失敗した場合は Host 経由 `copyText`（プレーンテキスト）へ自動フォールバックする。
+   - **先頭行の書式保持**: `range.cloneContents()` が `<li>` 途中や見出し・インライン要素（`<h2>`, `<strong>` 等）の途中開始により親タグを欠落させた場合、`range.commonAncestorContainer` から `#editor` / `.ProseMirror` / `#preview-marp-root` の手前まで書式タグを遡ってラップし、二重ラップを避けつつ先頭行の書式（`<ul>`/`<ol>`/`<li>`/`<h2>`/`<strong>` 等）を保持する。
+   - IME 変換中（`isComposing` / `keyCode === 229`）、`Alt` / `Shift` 併用、および選択テキストが空の場合は消費せず何もしない（クリップボードを上書きしない）。
+2. **書式無しコピー（`Copy as Plain Text`）と右クリックメニュー**:
+   - 文字選択中にテーブルセル外（または Readonly / Preview / Source）で右クリックすると `#selection-context-menu`（`Copy` / `Copy as Plain Text`）を表示する。選択が空のときは表示しない。
+   - Visual モード非 RO でテーブルセル（`td, th`）上を右クリックしたときは `#table-context-menu` 先頭に `Copy` / `Copy as Plain Text` を表示し、選択テキストがある場合はキャレット移動による選択解除を行わない。
+   - メニューは `mousedown` で `preventDefault()` して選択範囲を保護し、クリック・`Escape`・`resize`・`scroll` で閉じる。
+   - `Copy as Plain Text` は Host 経由 `copyText` によりプレーンテキストのみを確実に書き込む。
+3. **箇条書きのプレーンテキスト正規化**:
+   - 選択範囲に `<li>` が含まれる場合、`<li>` 内 `<p>` およびリスト項目間の二重改行を単一 `\n` に整える（ネストしたリストおよび 1 行目途中からの選択を含む）。
+   - リスト外（通常段落）から開始した選択では段落境界の空行（`\n\n`）を維持する。
+4. **Preview ガード**:
+   - `attachPreviewGuard()` は `event.key.toLowerCase()` に加え物理キー `event.code === 'KeyC' | 'KeyA' | 'KeyF'` を素通しする。
+
+### Related Tests
+
+- [doc/test/testspec-clipboard-copy.md](../test/testspec-clipboard-copy.md) — `TC-COPY-001`–`016`
+
+---
+
 | ID | 内容 | 本仕様での扱い |
 |----|------|---------------|
 | RK-001 | HTML 混在による Git diff 可読性低下 | AD-013 で緩和。レビューはプレビュー推奨 |
@@ -1765,7 +1804,8 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | [doc/test/testspec-link-navigation.md](../test/testspec-link-navigation.md) | **作成済** — `TC-LINK-001`–`010`（リンク分類・スキーム検証・相対パス解決・`#link-popover`・修飾クリック遷移、§19） |
 | [doc/test/testspec-slash-commands.md](../test/testspec-slash-commands.md) | **作成済** — `TC-SLASH-001`–`009`（`/` トリガー検出・絞り込み・ブロック挿入・RO/IME/コード内ガード、§20） |
 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) | **作成済** — `TC-DPSA-001`–`023`（Visual / Preview 共通 Default Preview 準拠タイポグラフィ・H1〜H6・`li > p` 余白・`markdown.preview.*` Host サニタイズ/クランプ＆nonce `<style id="md-preview-typography">`＆`previewTypographyUpdated` 同期・`width: auto` ハイブリッド表・`#hex` ゼロ TC-013 準拠・UI クローム/Raw/図表非干渉、§1, §2, §3, §9） |
-| [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md) | **未作成（後続 `spec-test-design` で作成）** — Workbench `md-wysiwyg-editor.find` / `replace` コマンド＆キーバインド → `openFind` postMessage（パネル不在時 no-op）、Webview 広範ショートカットスコープ是正・`Opt+Cmd+F`（`code === 'KeyF'`）、`replace()` / `replaceAll()` 直後の `#find-count` 即時同期、Visual `docChanged` 時のクエリ・`matchCase` 維持と `Decoration` 再計算、Marp 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索（§1, §10, §11。既存 `testspec-issue-31-test-review.md` `TC-I31-037`/`040` と連動更新） |
+| [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md) | **作成済** — `TC-SBF-001`–`019`（Workbench `find`/`replace` → `openFind`、広範ショートカット、Marp 再検索） |
+| [doc/test/testspec-clipboard-copy.md](../test/testspec-clipboard-copy.md) | **作成済** — `TC-COPY-001`–`016`（`Cmd/Ctrl+C` 書式付きコピー、右クリック書式無しコピー、箇条書き空行除去、先頭行書式保持、全モード・Host ルーティング検証、§21） |
 | MVP 外項目 | [doc/requirements/backlog.md](backlog.md) |
 
 ---
@@ -1873,4 +1913,5 @@ Visual モード（非 Readonly）において、行頭または空白直後の 
 | 2026-11-28 | §20, Related Tests, 改訂履歴 | スラッシュコマンドメニュー（`slash-command-menu`）: Visual モード専用 `/` トリガー、14 ブロック挿入（Mermaid/PlantUML/KaTeX/Table/TOC 等）、キーワード絞り込み、RO/IME/コード内ガードを追加 |
 | 2026-12-05 | §1, §2, §3, §9, RK-036–039, Related Tests, Spec Gaps, 改訂履歴 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: 旧「Markdown モードのスタイル不変」制約を更新し、`#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文タイポグラフィ・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` マージンリセット・`code`/`pre`/`blockquote`/`a`/`hr` を統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉、Preview RO 表示制御維持）。`markdown.preview.fontFamily` / `fontSize` / `lineHeight` の Host 側サニタイズ/クランプ（512文字上限、`[8, 64]` px、`[1.0, 4.0]`）＋CSP 同一 `nonce` `<style id="md-preview-typography">`＋`previewTypographyUpdated` postMessage ライブ同期を契約化（`'unsafe-inline'`・`markdown.styles` 不使用）。表の `width: 100%` 強制を廃止し `display: table; width: auto; max-width: 100%`・`th > p, td > p` マージン 0・`6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景へ改善。テーマ別 `rgba(...)` + `var(--vscode-*)` トークンで `media/editor.css` `#hex` ゼロ（TC-013）を継続。Requirements Brief `default-preview-style-alignment` AD-001–AD-008 / UD-001–UD-003 を反映 |
 | 2026-12-08 | §1, §2, §10, §11, RK-040, Related Tests, Spec Gaps, 改訂履歴 | 検索・置換機能不全の修正仕様化（`search-broken-fix` / AD-028）: (1) Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`、`activationEvents` 全 18 コマンド登録）と Host → アクティブ Webview `openFind` `{ showReplace: boolean }` postMessage（パネル不在時 no-op、`#mode-toolbar` 検索ボタン非追加）を定義。(2) 旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を是正し、Webview 内検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F` `code === 'KeyF'`, `Cmd/Ctrl+H`）を専用ポップオーバー `<input>` 以外の Webview ドキュメント全体（`document.body`, `#mode-toolbar`, `#editor-workspace`, Preview, Readonly 等）で有効化（§15 `Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。(3) `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual 編集中（`docChanged`）のクエリ・`matchCase` 等維持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）反映時の `SearchAdapter` 同期・再検索を明確化 |
+| 2026-12-20 | §21, Related Tests, 改訂履歴 | クリップボードコピー＆選択コンテキストメニュー（`clipboard-copy`）: `md-wysiwyg-editor.copy`（`ctrl+c`/`cmd+c`）/ `copyPlainText` コマンド登録（全 20 コマンド）、`requestCopy` / `copyText` postMessage ブリッジ、デフォルト書式付きコピー（`ClipboardItem` + 先頭行祖先タグ保持 + Host フォールバック）、右クリックメニュー（`#selection-context-menu` / `#table-context-menu` 統合・選択保持）、箇条書き plain text コピーの余分な空改行除去（ネスト・1行目途中開始対応）、Preview ガード `event.code` 補完を契約化 |
 
