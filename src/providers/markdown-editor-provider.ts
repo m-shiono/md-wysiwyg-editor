@@ -29,7 +29,7 @@ import {
 } from '../utils/editor-mode';
 import { buildModeSwitchMessages } from '../utils/editor-mode-sync';
 import { applyDisplayUriRewrite } from '../utils/preview-projection';
-import type { WebviewUriResolver } from '../utils/image-uri-rewrite';
+import { getAllowedImageRoots, type WebviewUriResolver } from '../utils/image-uri-rewrite';
 import { buildPreviewProjectionMessages } from '../utils/preview-projection';
 import type { MarpRenderOptions } from '../utils/marp-render';
 import { handleCustomEditorDisposed } from '../utils/editor-switch-guard';
@@ -687,10 +687,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   }
 
   private getWorkspaceImgRoots(documentUri: vscode.Uri): vscode.Uri[] {
-    if (documentUri.scheme === 'untitled') {
-      return [];
-    }
-    return [vscode.Uri.joinPath(documentUri, '..', 'img')];
+    return getAllowedImageRoots(documentUri);
   }
 
   private postMessage(webview: vscode.Webview, message: WebviewOutboundMessage): void {

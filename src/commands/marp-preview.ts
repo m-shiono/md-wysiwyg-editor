@@ -4,16 +4,13 @@ import { logError } from '../utils/logger';
 import { NO_MARP_MESSAGE } from '../utils/marp-constants';
 import { isMarpDocument } from '../utils/is-marp-document';
 import { renderMarpPreviewFragment } from '../utils/marp-render';
-import { rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
+import { getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
 import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
 
 export { NO_MARP_MESSAGE, isMarpDocument };
 
 function getMarpImgRoots(uri: vscode.Uri): vscode.Uri[] {
-  if (uri.scheme === 'untitled') {
-    return [];
-  }
-  return [vscode.Uri.joinPath(uri, '..', 'img')];
+  return getAllowedImageRoots(uri);
 }
 
 export class MarpPreviewManager {

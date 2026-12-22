@@ -813,8 +813,8 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 - Marp 用 Webview / Panel が利用可能であること（Custom Editor 三点 Preview とは別インスタンスでも可）
 - Custom Editor Preview 用 Webview は Host 生成 HTML のみ受け取る（`enableScripts: false` 相当の信頼境界 — Marp パネルと同等）
-- Marp Preview パネル（`MarpPreviewManager`）は `enableScripts: false` を維持し、`localResourceRoots` を拡張 `media/` および対象 `.md` ドキュメント親ディレクトリ配下の `img/` のみ（`getWorkspaceImgRoots` 同等）に限定すること（ワークスペース全体や親階層全体への拡大は禁止 — `RK-005` / `issue-31-test-review` AD-004）。`untitled:` スキームの文書では `img/` ルートを混入させない
-- `wrapPreviewHtml` の CSP は `default-src 'none'; style-src 'unsafe-inline'; img-src ${webview.cspSource} data: https:; font-src data: ${webview.cspSource}` とし、`img-src` への `${webview.cspSource}` 追加によるローカル `img/` 画像描画と最小権限を両立する（`script-src` なし — `issue-31-test-review` AD-004）
+- Marp Preview パネル（`MarpPreviewManager`）は `enableScripts: false` を維持し、`localResourceRoots` を拡張 `media/` および対象 `.md` のワークスペースルート（ワークスペース外の単体 `.md` は親ディレクトリ）に限定すること（`getAllowedImageRoots` 共用。ルート外への拡大は禁止 — `RK-005`）。`untitled:` スキームの文書ではローカル画像ルートを混入させない
+- `wrapPreviewHtml` の CSP は `default-src 'none'; style-src 'unsafe-inline'; img-src ${webview.cspSource} data: https:; font-src data: ${webview.cspSource}` とし、`img-src` への `${webview.cspSource}` 追加によるローカル画像描画と最小権限を両立する（`script-src` なし — `issue-31-test-review` AD-004）
 
 ### Behavior
 
@@ -1051,15 +1051,15 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 | 条件 | 戻り値 / ステータス | 備考 |
 |------|-------------------|------|
 | 成功 | サニタイズ済み HTML / SVG 表示 | 許可タグリスト適用 |
-| 成功（画像 URI） | webview URI へ rewrite 済み `src` | `img/` 配下のみ |
+| 成功（画像 URI） | webview URI へ rewrite 済み `src` | 許可ルート内・画像拡張子許可リスト内のみ |
 | 成功（`markdown.preview.*` 反映） | サニタイズ済みフォント名・クランプ済み数値のみを CSP 同一 `nonce` 付き `<style id="md-preview-typography">`（および検証済み `previewTypographyUpdated`）へ反映 | `'unsafe-inline'`・DOM インライン `style` 属性不使用 |
 | 拒否 | 危険要素除去 | `<script>`, `on*` 属性等 |
 | `markdown.preview.*` 不正値拒否 / クランプ | 構文破壊・外部読込トークンまたは 512 文字超の `fontFamily` はシステムサンセリフ既定へフォールバック；範囲外・非有限数値は `[8, 64]` / `[1.0, 4.0]`（既定 `14` / `1.6`）へクランプ | 例外・モーダルなしで安全に無害化（RK-036） |
-| 画像 URI 拒否 | rewrite しない（broken image） | `img/` 外・`..` 含む・ワークスペース外 |
+| 画像 URI 拒否 | rewrite しない（broken image） | 許可ルート外（`..` で逸脱等）・絶対パス・許可外拡張子・`untitled:` |
 
 ### Preconditions
 
-- `localResourceRoots` は Custom Editor および Marp Preview パネルとも拡張 `media/` と対象 `.md` 親ディレクトリ配下の `img/` のみ（`getWorkspaceImgRoots` 同等）に限定（AD-010 / `RK-005` / `issue-31-test-review` AD-004）。ワークスペース全体や親階層への拡大は禁止。`untitled:` スキームの文書には `img/` ルートを混入させない（AD-005）
+- `localResourceRoots` は Custom Editor および Marp Preview パネルとも拡張 `media/` と対象 `.md` のワークスペースルート（ワークスペース外単体ファイルは親ディレクトリ）に限定（`getAllowedImageRoots` 共用。ルート外への拡大は禁止）。`untitled:` スキームの文書にはローカル画像ルートを混入させない（AD-005）
 - Extension Host 上で HTML を実行しない
 - Webview 内で相対 file パスを直接解決しない（Host rewrite 必須 — §7）
 
@@ -1071,9 +1071,9 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 2. 表示前に HTML をサニタイズする（表・画像・基本書式・Mermaid SVG を許可）。**許可タグに `del` / `s` を含める**（§2 取り消し線の HTML 混在入力を落とさない）。**表セル（`th` / `td`）の許可属性に `align` および `data-align` を含める**（§3 列アライメントの保持・描画 — `table-rich-editing` AD-001, AD-002）。**画像（`img`）の許可属性に `src`, `alt`, `title`, `width`, `height`, `align`, `data-align` を含める**（§7 リッチ画像の保持・描画 — `image-rich-editing` AD-002。`onerror` / `onload` 等のイベントハンドラや `javascript:` URI は除去）。クリップボードから HTML `<table>` をスマートペーストする際も、`<script>` や `on*` 等の危険属性を除去し、安全なテキスト・`<br />`・アライメント属性のみを抽出する（§3 / `table-rich-editing` AD-005）。下線・highlight（`mark`）は許可追加しない。`input` checkbox は既存許可のまま
 3. **Mermaid SVG sanitize**（Webview NodeView）: Mermaid が出力した SVG を DOMPurify でサニタイズする際、**`HTML_INTEGRATION_POINTS: { foreignobject: true }`（または同等）により `foreignObject` シェルだけでなくラベル用 HTML 子を保持する**（§5 正常系 10 / `mermaid-contrast-readable` P0）。presentation `<style>` 再注入経路ではユーザー／ソース由来の任意 CSS を素通しせず、危険構文を落としたうえで Host 同一 nonce を付与する（§5 正常系 11）。`<script>` / イベントハンドラ属性等は除去し続ける。`securityLevel: 'strict'` は不変。allowlist / style 再注入の変更は XSS 面を広げない最小とし、実装後 security レビュー対象（AD-002 / `mermaid-redux-elk-fidelity` AD-008）
 4. 画像保存先はワークスペース内 `img/` に限定する（クリップボード貼付・ドラッグ＆ドロップ共通。MIME タイプ `image/png`, `image/jpeg`, `image/gif`, `image/svg+xml`, `image/webp` を検証 — `image-rich-editing` AD-004）
-5. **画像 URI rewrite（Host）:** `.md` の親ディレクトリ URI 基準（`vscode.Uri.joinPath` 等のスキーム/authority 保全演算。`file://` ハードコード禁止 — `issue-31-test-review` AD-005）で実ファイル URI を組み立て、`isSafeImagePath(path)` — **`img/` プレフィックス必須**、`..`・URL エンコード済み `%2e%2e`・バックスラッシュ `\`・絶対スキーム・許可外拡張子を拒否 — を通過した場合のみ `webview.asWebviewUri` する（`file:` / `vscode-remote:` 共通）。対象: TipTap `docJson` 内 `image.src`（Markdown `![alt](src)` 由来および HTML `<img src="img/..." />` 由来の両方）、Marp 出力 HTML 内 `<img src>`
+5. **画像 URI rewrite（Host）:** `.md` の親ディレクトリ URI 基準（先頭 `/` のワークスペースルート相対は許可ルート基準、`vscode.Uri.joinPath` 等のスキーム/authority 保全演算。`file://` ハードコード禁止 — `issue-31-test-review` AD-005）で正規化 URI を組み立て、許可ルート内（ワークスペース内はワークスペースフォルダ配下、単体ファイルは `.md` 親ディレクトリ配下）かつ画像拡張子許可リスト（`.png`/`.jpg`/`.jpeg`/`.gif`/`.svg`/`.webp`/`.avif`/`.bmp`/`.ico`）を満たし、不正エンコード・バックスラッシュ `\`・NUL・危険スキームを含まない場合のみ `webview.asWebviewUri` する（`file:` / `vscode-remote:` 共通、`untitled:` 拒否）。TipTap `docJson` の `image` ノード書き換え時は `originalSrc` に元の相対パスを保持し、保存時の Webview URI 漏洩を防止する。対象: TipTap `docJson` 内 `image.src`（Markdown `![alt](src)` 由来および HTML `<img src="..." />` 由来の両方）、Marp 出力 HTML 内 `<img src>`
 6. **`https:` / `data:`** は CSP 上 Webview が直接解決（既存どおり — rewrite 不要）
-7. Marp Preview **パネル**の CSP（`enableScripts: false` 維持）は、`style-src 'unsafe-inline'`（Marp スタイル用）・`img-src ${webview.cspSource} data: https:`・`font-src data: ${webview.cspSource}` とし、対象ドキュメント配下 `img/` の `asWebviewUri` 画像のみ描画を許可する（`script-src` なし、ワークスペース全体への露出禁止 — `issue-31-test-review` AD-004 / `RK-005`）
+7. Marp Preview **パネル**の CSP（`enableScripts: false` 維持）は、`style-src 'unsafe-inline'`（Marp スタイル用）・`img-src ${webview.cspSource} data: https:`・`font-src data: ${webview.cspSource}` とし、許可ルート配下の `asWebviewUri` 画像のみ描画を許可する（`script-src` なし、ルート外への露出禁止）
 8. **`img/` 内 SVG** は CSP + サニタイズ経路を通す（Mermaid SVG とは別経路 — RK-015）
 9. **OS ファイルドロップ時の遷移抑止:** Webview ルートでのファイル `dragover` / `drop` イベントに対して `preventDefault()` を適用し、ドロップされたローカルファイルへの Webview ナビゲーションを防止する（`image-rich-editing` AD-004, RK-027）
 10. **外部プロセス起動のコマンドインジェクション防止（`issue-31-test-review` AD-007）:** PlantUML（§12）・Pandoc / Marp CLI（§13）の外部プロセス起動はすべて `shell: false`（引数配列渡し）を厳守し、ドキュメント本文やパス経由のシェルインジェクションを防止する。OutputChannel ログにも秘密情報やファイル全文を出力しない

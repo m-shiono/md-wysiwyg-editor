@@ -87,11 +87,12 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
     }
   });
 
-  test('TC-I31-029: MarpPreviewManager enforces enableScripts false, localResourceRoots media+img, and CSP img-src cspSource', async () => {
+  test('TC-I31-029: MarpPreviewManager enforces enableScripts false, allowed localResourceRoots, and CSP img-src cspSource', async () => {
     const ctx = vscodeExt.createMockExtensionContext('/tmp/ext');
     const manager = new MarpPreviewManager(ctx);
     const mdUri = vscode.Uri.file('/tmp/workspace/notes/deck.md');
-    const marpWithImage = '---\nmarp: true\n---\n\n# Slide\n\n![diagram](img/diagram.png)\n';
+    const marpWithImage =
+      '---\nmarp: true\n---\n\n# Slide\n\n![same](same-dir.png)\n![diagram](img/diagram.png)\n![sub](assets/sub.webp)\n';
 
     await manager.show(mdUri, marpWithImage);
     const panels = vscodeExt.getCreatedWebviewPanels();
@@ -103,8 +104,8 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
     const roots = (options.localResourceRoots ?? []).map((u) => u.fsPath);
     assert.ok(roots.some((r) => r.endsWith('/media')), 'localResourceRoots must include extension media/');
     assert.ok(
-      roots.some((r) => r.includes('/tmp/workspace/notes/img')),
-      'TC-I31-029: localResourceRoots must include document img/ directory so local Marp images load',
+      roots.some((r) => r === '/tmp/workspace/notes'),
+      'TC-I31-029: localResourceRoots must include document parent directory when outside workspace',
     );
 
     const csp = getWebviewCspContent(html) ?? '';
@@ -113,6 +114,8 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
       csp.includes(`img-src`) && csp.includes(cspSource),
       `TC-I31-029: CSP img-src must allow webview.cspSource (${cspSource}), got: ${csp}`,
     );
-    assert.ok(html.includes(encodeURIComponent('img/diagram.png')) || html.includes('vscode-cdn.net'));
+    assert.ok(html.includes('vscode-cdn.net/file//tmp/workspace/notes/same-dir.png'));
+    assert.ok(html.includes('vscode-cdn.net/file//tmp/workspace/notes/img/diagram.png'));
+    assert.ok(html.includes('vscode-cdn.net/file//tmp/workspace/notes/assets/sub.webp'));
   });
 });

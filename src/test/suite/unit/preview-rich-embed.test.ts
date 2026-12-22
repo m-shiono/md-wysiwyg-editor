@@ -81,13 +81,19 @@ suite('preview-rich-embed (TC-124–142)', () => {
       webview,
     );
     assert.strictEqual(initMessage.type, 'init');
+    const initImg = (
+      JSON.parse(initMessage.docJson ?? '{}') as {
+        content?: Array<{ content?: Array<{ attrs?: Record<string, unknown> }> }>;
+      }
+    ).content?.[0]?.content?.[0]?.attrs;
     assert.ok(
-      initMessage.docJson?.includes('vscode-webview://'),
-      'init docJson must use webview URI for display',
+      typeof initImg?.src === 'string' && initImg.src.startsWith('vscode-webview://'),
+      'init docJson image.attrs.src must use webview URI for display',
     );
-    assert.ok(
-      !initMessage.docJson?.includes('img/image-0001.png'),
-      'init docJson must not keep raw relative path',
+    assert.strictEqual(
+      initImg?.originalSrc,
+      'img/image-0001.png',
+      'init docJson image.attrs.originalSrc must preserve relative path',
     );
 
     const docUpdatedMessage = applyDisplayUriRewrite!(
@@ -96,13 +102,19 @@ suite('preview-rich-embed (TC-124–142)', () => {
       webview,
     );
     assert.strictEqual(docUpdatedMessage.type, 'docUpdated');
+    const updatedImg = (
+      JSON.parse(docUpdatedMessage.docJson ?? '{}') as {
+        content?: Array<{ content?: Array<{ attrs?: Record<string, unknown> }> }>;
+      }
+    ).content?.[0]?.content?.[0]?.attrs;
     assert.ok(
-      docUpdatedMessage.docJson?.includes('vscode-webview://'),
-      'docUpdated docJson must use webview URI for display',
+      typeof updatedImg?.src === 'string' && updatedImg.src.startsWith('vscode-webview://'),
+      'docUpdated docJson image.attrs.src must use webview URI for display',
     );
-    assert.ok(
-      !docUpdatedMessage.docJson?.includes('img/image-0001.png'),
-      'docUpdated docJson must not keep raw relative path',
+    assert.strictEqual(
+      updatedImg?.originalSrc,
+      'img/image-0001.png',
+      'docUpdated docJson image.attrs.originalSrc must preserve relative path',
     );
   });
 
@@ -161,12 +173,20 @@ suite('preview-rich-embed (TC-124–142)', () => {
 
     const webview = createMockWebview();
     const projected = rewriteImageUrisInDocJson!(originalDocJson, mdUri, webview);
-
+    const parsedProjected = JSON.parse(projected) as {
+      content?: Array<{ content?: Array<{ type?: string; attrs?: Record<string, unknown> }> }>;
+    };
+    const imgNode = parsedProjected.content?.[0]?.content?.[0];
+    assert.strictEqual(imgNode?.type, 'image');
     assert.ok(
-      projected.includes('vscode-webview://'),
-      `projected docJson must use asWebviewUri result, got ${projected}`,
+      typeof imgNode?.attrs?.src === 'string' && imgNode.attrs.src.startsWith('vscode-webview://'),
+      `projected docJson image.attrs.src must use asWebviewUri result, got ${projected}`,
     );
-    assert.ok(!projected.includes('img/image-0001.png'), 'projected docJson must not keep raw relative path');
+    assert.strictEqual(
+      imgNode?.attrs?.originalSrc,
+      'img/image-0001.png',
+      'projected docJson image.attrs.originalSrc must preserve relative path for safe serialize',
+    );
     assert.ok(
       originalDocJson.includes('img/image-0001.png'),
       'original Document docJson must remain relative path',
@@ -205,23 +225,70 @@ suite('preview-rich-embed (TC-124–142)', () => {
     assert.strictEqual(isSafeImagePath(mdUri, 'img/../other.png'), false);
   });
 
-  test('TC-127: unsafe image paths skip Host rewrite in docJson projection', () => {
+  test('TC-127: allowed local image paths rewrite while out-of-root and non-image paths skip rewrite', () => {
     const rewriteImageUrisInDocJson = getUtilExport<
       (
         docJson: string,
         mdUri: vscode.Uri,
         webview: { asWebviewUri: (uri: vscode.Uri) => vscode.Uri },
+        rootUri?: vscode.Uri,
       ) => string
     >('image-uri-rewrite', 'rewriteImageUrisInDocJson');
     assert.ok(rewriteImageUrisInDocJson, 'rewriteImageUrisInDocJson export required (TC-127)');
 
     const mdUri = vscode.Uri.file('/workspace/docs/readme.md');
-    const doc = parseMarkdown('![logo](assets/logo.png)\n');
-    const docJson = docToJson(doc);
-    const projected = rewriteImageUrisInDocJson!(docJson, mdUri, createMockWebview());
+    const wsRoot = vscode.Uri.file('/workspace');
+    const webview = createMockWebview();
 
-    assert.ok(projected.includes('assets/logo.png'), 'unsafe path must not be rewritten');
-    assert.ok(!projected.includes('vscode-webview://'), 'unsafe path must not become webview URI');
+    const readImgAttrs = (md: string) => {
+      const projected = rewriteImageUrisInDocJson!(docToJson(parseMarkdown(md)), mdUri, webview, wsRoot);
+      const parsed = JSON.parse(projected) as {
+        content?: Array<{ content?: Array<{ attrs?: Record<string, unknown> }> }>;
+      };
+      return parsed.content?.[0]?.content?.[0]?.attrs ?? {};
+    };
+
+    // Same directory, ./, subdirectory, parent inside workspace, workspace-root relative, query/hash
+    for (const src of [
+      'diagram.png',
+      './diagram.svg',
+      'assets/logo.webp',
+      '../shared/arch.png',
+      '/docs/top.jpg',
+      'diagram.png?v=1#top',
+    ]) {
+      const attrs = readImgAttrs(`![img](${src})\n`);
+      assert.ok(
+        typeof attrs.src === 'string' && attrs.src.startsWith('vscode-webview://'),
+        `${src} must rewrite to webview URI, got ${String(attrs.src)}`,
+      );
+      assert.strictEqual(attrs.originalSrc, src, `${src} must preserve originalSrc`);
+    }
+
+    // Query/hash suffix preserved
+    const queryAttrs = readImgAttrs('![q](diagram.png?v=2#frag)\n');
+    assert.ok(String(queryAttrs.src).endsWith('?v=2#frag'), `suffix must be preserved: ${String(queryAttrs.src)}`);
+
+    // Rejected: escape workspace root, non-image extension, Windows path, untitled
+    for (const unsafe of [
+      '../../etc/passwd.png',
+      'assets/%2e%2e/%2e%2e/%2e%2e/secret.png',
+      'notes.txt',
+      'script.sh',
+      'config.env',
+      'sub\\diagram.png',
+      'file:///etc/passwd.png',
+    ]) {
+      const attrs = readImgAttrs(`![bad](${unsafe})\n`);
+      assert.strictEqual(attrs.src, unsafe, `${unsafe} must not be rewritten`);
+    }
+
+    const untitledProjected = rewriteImageUrisInDocJson!(
+      docToJson(parseMarkdown('![u](diagram.png)\n')),
+      vscode.Uri.parse('untitled:Untitled-1.md'),
+      webview,
+    );
+    assert.ok(!untitledProjected.includes('vscode-webview://'), 'untitled must not rewrite');
   });
 
   test('TC-128: Marp HTML img src rewrites to webview URI in previewMarpHtml payload', () => {
