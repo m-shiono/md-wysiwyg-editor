@@ -81,27 +81,23 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
     });
   });
 
-  suite('TC-MODE-009–011: Dynamic config synchronization contracts', () => {
-    test('TC-MODE-009: markdown-editor-provider handles configuration scope and syncDocumentModeWithConfig', () => {
+  suite('TC-MODE-009–011: Initial-open mode scoping and modeChanged contract', () => {
+    test('TC-MODE-009: configuration changes do not override active tabs mode', () => {
       const providerSrc = fs.readFileSync(
         path.resolve(process.cwd(), 'src/providers/markdown-editor-provider.ts'),
         'utf8',
       );
       assert.ok(
-        providerSrc.includes('syncDocumentModeWithConfig'),
-        'markdown-editor-provider must define syncDocumentModeWithConfig',
+        !providerSrc.includes('syncDocumentModeWithConfig'),
+        'markdown-editor-provider must not re-sync open tabs on config change',
       );
       assert.ok(
-        providerSrc.includes("event.affectsConfiguration('md-wysiwyg-editor.defaultMode', document.uri)"),
-        'onDidChangeConfiguration must check resource-scoped affectsConfiguration',
-      );
-      assert.ok(
-        providerSrc.includes("event.affectsConfiguration('md-wysiwyg-editor')"),
-        'onDidChangeConfiguration must check general section affectsConfiguration',
+        providerSrc.includes('this.modeStateFor(document, true)'),
+        'resolveCustomEditor must still read defaultMode when opening a new editor',
       );
     });
 
-    test('TC-MODE-010: markdown-editor-provider registers onDidChangeViewState to re-sync mode on tab focus', () => {
+    test('TC-MODE-010: onDidChangeViewState does not reset user-selected mode on tab focus', () => {
       const providerSrc = fs.readFileSync(
         path.resolve(process.cwd(), 'src/providers/markdown-editor-provider.ts'),
         'utf8',
@@ -111,8 +107,8 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
         'resolveCustomEditor must register onDidChangeViewState',
       );
       assert.ok(
-        providerSrc.includes('this.syncDocumentModeWithConfig(document, webviewPanel)'),
-        'onDidChangeViewState must invoke syncDocumentModeWithConfig when active',
+        !providerSrc.includes('this.syncDocumentModeWithConfig(document, webviewPanel)'),
+        'onDidChangeViewState must preserve user-selected mode when returning to the tab',
       );
     });
 

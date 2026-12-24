@@ -99,21 +99,38 @@ suite('Editor switch guard (Pattern A)', () => {
     assert.strictEqual(isBuiltinSwitchToSameMdFile(uri, undefined, WYSIWYG_VIEW_TYPE), false);
   });
 
-  test('TC-084: package.json registers openWithWysiwyg command and configuration', () => {
+  test('TC-084: package.json registers openWithWysiwyg command as optional editor without auto-restore', () => {
     const pkg = JSON.parse(fs.readFileSync(packageJsonPath(), 'utf8')) as {
       contributes: {
+        customEditors: Array<{ viewType: string; priority?: string }>;
         commands: Array<{ command: string }>;
         configuration: { properties: Record<string, unknown> };
         menus: { 'editor/title': Array<{ command: string; when: string; group?: string }> };
       };
     };
 
+    const customEditor = pkg.contributes.customEditors.find(
+      (e) => e.viewType === WYSIWYG_VIEW_TYPE,
+    );
+    assert.ok(customEditor);
+    assert.strictEqual(customEditor!.priority, 'option');
+
     const commands = pkg.contributes.commands.map((c) => c.command);
     assert.ok(commands.includes('md-wysiwyg-editor.openWithWysiwyg'));
     assert.ok(commands.includes('md-wysiwyg-editor.reloadExtension'));
 
-    assert.ok(
+    assert.strictEqual(
       pkg.contributes.configuration.properties['md-wysiwyg-editor.autoRestoreOnBuiltinSwitch'],
+      undefined,
+    );
+
+    const providerSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/providers/markdown-editor-provider.ts'),
+      'utf8',
+    );
+    assert.ok(
+      !providerSrc.includes('handleCustomEditorDisposed'),
+      'markdown-editor-provider must not auto-restore or prompt on editor dispose',
     );
 
     const titleMenu = pkg.contributes.menus['editor/title'];

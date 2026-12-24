@@ -119,6 +119,8 @@ export function convertTableToGfmAtIndex<T extends TipTapDocLike>(
         html: null,
         gfmSource: false,
         converted: false,
+        gfmSourceMarkdown: null,
+        gfmContentFingerprint: null,
       },
       content: rows,
     };

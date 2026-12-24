@@ -2,7 +2,7 @@
   "name": "vsc-md-editor",
   "displayName": "MD WYSIWYG Editor",
   "description": "WYSIWYG Markdown editor with tables, Mermaid, Marp preview, and image paste",
-  "version": "0.3.26",
+  "version": "0.3.27",
   "publisher": "mshiono",
   "author": "mshiono",
   "icon": "media/icon.png",
@@ -61,7 +61,7 @@
             "filenamePattern": "*.md"
           }
         ],
-        "priority": "default",
+        "priority": "option",
         "diffEditorPriority": "option"
       }
     ],
@@ -208,11 +208,6 @@
             "Preview (Editor Preview)"
           ],
           "description": "Default editor mode when opening a Markdown file."
-        },
-        "md-wysiwyg-editor.autoRestoreOnBuiltinSwitch": {
-          "type": "boolean",
-          "default": false,
-          "description": "Automatically reopen the WYSIWYG editor when switching from it to the built-in Markdown editor via the IDE title bar."
         },
         "md-wysiwyg-editor.plantuml.jarPath": {
           "type": "string",

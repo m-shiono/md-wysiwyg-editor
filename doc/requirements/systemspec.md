@@ -1119,12 +1119,11 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 1. Output チャンネル `MD WYSIWYG Editor` にシリアライズエラー・描画失敗を記録する（ファイル全文は含めない）
 2. README に `workbench.editorAssociations` 設定例を記載し、本拡張を `.md` デフォルトにする手順を示す
 3. `Reopen Editor With…` でビルトイン Markdown エディタへ切替可能とする（AD-014）
-4. **Pattern A（IDE タイトルバー切替の検知）:** Custom Editor（`md-wysiwyg-editor.wysiwyg`）が dispose された直後、同一 `.md` URI がアクティブタブに残り、かつ WYSIWYG Custom Editor ではない場合（`TabInputText`、または `TabInputCustom` で viewType が `md-wysiwyg-editor.wysiwyg` 以外かつ組み込み `markdown.preview` 系や派生 IDE 固有プレビュー/AI 差分 `viewType` を除いたもの）を「ビルトインへ切替」と判定する
-   - **`TabInputCustom` 誤判定防止（`issue-31-test-review` AD-006）:** `TabInputCustom` 判定より前（または同条件内）で `markdown.preview` 系（`vscode.markdown.preview.editor` 等）および派生 IDE 固有のプレビュー/AI 差分 `viewType` を明示除外し、到達不能コードによる誤検知を防止する
-   - 設定 `md-wysiwyg-editor.autoRestoreOnBuiltinSwitch`（boolean、**既定 `false`**）が `true` のとき: `vscode.openWith` で WYSIWYG を自動再オープン
-   - 既定 `false` のとき: 日本語 `InformationMessage` を表示し、エディタ内 **Visual / Source / Preview / Default Preview** ツールバーの利用を案内。ボタン **「WYSIWYG Editor で開く」** で `md-wysiwyg-editor.openWithWysiwyg` を実行
-   - タブが閉じられた、または別ファイルがアクティブの場合は何もしない
-   - **Default Preview 非干渉:** `markdown.showPreview`（および Host の同一グループ補償）による標準 Markdown Preview タブのオープンは Custom Editor を dispose せず、Pattern A の「ビルトイン Text への切替」と **誤判定してはならない**。`TabInputWebview` および `markdown.preview` 系 `viewType` を明示除外する。本コマンドは `openWith` / Reopen Editor With の代替ではない
+4. **エディタ切替の非強制（Pattern A 自動復帰・通知の廃止）:** Custom Editor（`md-wysiwyg-editor.wysiwyg`）は `package.json` で `priority: "option"` として登録し、通常の `.md` ファイルを開く際はユーザーの既定エディタ（VS Code 標準テキストエディタまたはユーザー自身の `workbench.editorAssociations` 設定）を尊重する
+   - Custom Editor が dispose されてビルトインエディタ等へ切り替わった際、自動再オープンや復元通知ダイアログは表示しない（`md-wysiwyg-editor.autoRestoreOnBuiltinSwitch` 設定は廃止）
+   - 判定ヘルパー `isBuiltinSwitchToSameMdFile` は `TabInputWebview` および `markdown.preview` 系 / 派生 IDE 固有 `viewType` を明示除外する純粋関数として維持する
+   - **Default Preview 非干渉:** `markdown.showPreview` による標準 Markdown Preview タブのオープンは Custom Editor を dispose せず、Pattern A の「ビルトイン Text への切替」と誤判定しない
+   - **手動モード維持:** `md-wysiwyg-editor.defaultMode` は新規オープン時の初期モードとしてのみ適用し、タブフォーカス復帰（`onDidChangeViewState`）や設定変更（`onDidChangeConfiguration`）で開いているタブの手動モードを上書きしない
 5. コマンド `md-wysiwyg-editor.openWithWysiwyg`: 引数 URI またはアクティブ `.md` に対し `vscode.openWith`（viewType `md-wysiwyg-editor.wysiwyg`）を実行。ビルトイン Markdown エディタの editor/title に表示（`resourceExtname == .md` かつ Custom Editor 非アクティブ時）
 6. **拡張更新後の手動リロード:** コマンド `md-wysiwyg-editor.reloadExtension`。確認ダイアログ後に `workbench.action.reloadWindow` を実行する
    - **editor/title** に `$(refresh)` アイコン（`resourceExtname == .md` — WYSIWYG / ビルトインいずれの `.md` 表示中も表示）。Cursor Preview / Markdown 切替で Webview バーが消えてもリロード可能
@@ -1148,9 +1147,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 #### 設定
 
-| キー | 型 | 既定 | 説明 |
-|------|-----|------|------|
-| `md-wysiwyg-editor.autoRestoreOnBuiltinSwitch` | `boolean` | `false` | Pattern A 検知時に WYSIWYG を自動再オープン。`false` では AD-014 の意図的なビルトイン切替（Reopen Editor With… 等）を妨げない |
+`md-wysiwyg-editor.autoRestoreOnBuiltinSwitch` は廃止（エディタ切替を強制しない）。初期モードは `md-wysiwyg-editor.defaultMode`（`visual` / `source` / `preview`、新規オープン時のみ適用）を使用する。
 
 ### Non-Goals
 

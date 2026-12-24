@@ -102,8 +102,7 @@ export function parseMarkdown(markdown: string): TipTapDoc {
       gfmTaskListItemFromMarkdown(),
     ],
   });
-  const gfmTableSources = extractGfmTableSources(parseSource);
-  const doc = mdastToTipTap(tree, { gfmTableSources, gfmTableSourceIndex: 0 }) as TipTapDoc;
+  const doc = mdastToTipTap(tree, { parseSource }) as TipTapDoc;
   if (frontmatterBody !== null) {
     doc.content.unshift({
       type: 'frontmatter',
@@ -197,24 +196,23 @@ function normalizeOutput(text: string): string {
   return normalized.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
-function extractGfmTableSources(markdown: string): string[] {
-  const sources: string[] = [];
-  const lines = markdown.split('\n');
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index]?.trim() ?? '';
-    if (/^\|.*\|$/.test(line)) {
-      const start = index;
-      index += 1;
-      while (index < lines.length && /^\|.*\|$/.test(lines[index]?.trim() ?? '')) {
-        index += 1;
-      }
-      sources.push(lines.slice(start, index).join('\n'));
-    } else {
-      index += 1;
-    }
+function extractTopLevelGfmTableSource(
+  parseSource: string,
+  node: Table,
+): string | undefined {
+  const startOffset = node.position?.start?.offset;
+  const endOffset = node.position?.end?.offset;
+  const startColumn = node.position?.start?.column;
+  if (
+    typeof startOffset !== 'number' ||
+    typeof endOffset !== 'number' ||
+    endOffset <= startOffset ||
+    startColumn !== 1
+  ) {
+    return undefined;
   }
-  return sources;
+  const source = parseSource.slice(startOffset, endOffset).replace(/\r\n/g, '\n');
+  return source.trim().length > 0 ? source : undefined;
 }
 
 function stripDefaultCellAttrs(node: TipTapNode): TipTapNode {
@@ -246,18 +244,18 @@ function tableContentFingerprint(node: TipTapNode): string {
 }
 
 interface MdastToTipTapContext {
-  gfmTableSources: string[];
-  gfmTableSourceIndex: number;
+  parseSource: string;
 }
 
 function mdastToTipTap(
   node: Root | Content,
-  context: MdastToTipTapContext = { gfmTableSources: [], gfmTableSourceIndex: 0 },
+  context: MdastToTipTapContext = { parseSource: '' },
+  isTopLevel = false,
 ): TipTapNode | TipTapDoc {
   if (node.type === 'root') {
     const content: TipTapNode[] = [];
     for (const child of node.children) {
-      const converted = mdastToTipTap(child, context);
+      const converted = mdastToTipTap(child, context, true);
       if ('type' in converted && converted.type !== 'doc') {
         content.push(converted as TipTapNode);
       }
@@ -316,8 +314,9 @@ function mdastToTipTap(
     }
     case 'table': {
       const tableNode = gfmTableToHtmlTable(node, context);
-      const source = context.gfmTableSources[context.gfmTableSourceIndex];
-      context.gfmTableSourceIndex += 1;
+      const source = isTopLevel
+        ? extractTopLevelGfmTableSource(context.parseSource, node)
+        : undefined;
       if (source) {
         tableNode.attrs = {
           ...tableNode.attrs,

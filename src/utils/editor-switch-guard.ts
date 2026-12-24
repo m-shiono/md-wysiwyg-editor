@@ -2,20 +2,12 @@ import * as vscode from 'vscode';
 
 export const WYSIWYG_VIEW_TYPE = 'md-wysiwyg-editor.wysiwyg';
 
-/** Delay after custom editor dispose before reading active tab (ms). */
-export const DISPOSE_CHECK_DELAY_MS = 150;
-
-const CONFIG_SECTION = 'md-wysiwyg-editor';
-const AUTO_RESTORE_KEY = 'autoRestoreOnBuiltinSwitch';
-
-const WYSIWYG_RESTORE_MESSAGE =
-  'ビルトイン Markdown エディタに切り替わりました。WYSIWYG で編集する場合は、エディタ内の Preview / Markdown / Raw ボタンを使うか、下のボタンで WYSIWYG Editor を再度開いてください。';
-const WYSIWYG_RESTORE_ACTION = 'WYSIWYG Editor で開く';
-
 /**
  * Pattern A: same `.md` URI active but not on WYSIWYG custom editor after dispose.
  * Markdown Preview tabs (TabInputWebview / markdown.preview.*) must not count as
  * a builtin text switch — Default Preview opens Preview in the same group.
+ * Kept as a pure helper for manual switch diagnostics and unit test coverage;
+ * this extension never auto-reopens or prompts on editor switch.
  */
 export function isBuiltinSwitchToSameMdFile(
   disposedUri: vscode.Uri,
@@ -84,37 +76,6 @@ function getActiveMarkdownUri(): vscode.Uri | undefined {
     return doc.uri;
   }
   return undefined;
-}
-
-export function handleCustomEditorDisposed(
-  _context: vscode.ExtensionContext,
-  uri: vscode.Uri,
-): void {
-  setTimeout(() => {
-    void (async () => {
-      const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
-      if (!isBuiltinSwitchToSameMdFile(uri, activeTab)) {
-        return;
-      }
-
-      const autoRestore = vscode.workspace
-        .getConfiguration(CONFIG_SECTION)
-        .get<boolean>(AUTO_RESTORE_KEY, false);
-
-      if (autoRestore) {
-        await openWithWysiwyg(uri);
-        return;
-      }
-
-      const choice = await vscode.window.showInformationMessage(
-        WYSIWYG_RESTORE_MESSAGE,
-        WYSIWYG_RESTORE_ACTION,
-      );
-      if (choice === WYSIWYG_RESTORE_ACTION) {
-        await openWithWysiwyg(uri);
-      }
-    })();
-  }, DISPOSE_CHECK_DELAY_MS);
 }
 
 export function registerEditorSwitchGuard(

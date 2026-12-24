@@ -139,13 +139,14 @@ suite('Contribution ID & Marketplace ID guard', () => {
     );
   });
 
-  test('TC-155: settings key md-wysiwyg-editor.autoRestoreOnBuiltinSwitch exists without legacy key', () => {
+  test('TC-155: autoRestoreOnBuiltinSwitch setting is removed (both current and legacy keys)', () => {
     const pkg = loadPackageJson();
     const properties = pkg.contributes.configuration?.properties ?? {};
-    const setting = properties[SETTINGS_KEY];
-    assert.ok(setting, `configuration must define ${SETTINGS_KEY}`);
-    assert.strictEqual(setting.type, 'boolean');
-    assert.strictEqual(setting.default, false);
+    assert.strictEqual(
+      properties[SETTINGS_KEY],
+      undefined,
+      `${SETTINGS_KEY} must be removed so switching editors is never forced`,
+    );
     assert.strictEqual(
       properties[LEGACY_SETTINGS_KEY],
       undefined,

@@ -389,4 +389,144 @@ suite('Markdown serializer unit tests', () => {
     const result = checkTableLimits(100, 20);
     assert.strictEqual(result.exceeded, false);
   });
+
+  test('regression: broken table without delimiter does not shift gfmSourceMarkdown onto subsequent tables', () => {
+    const md = [
+      '| brokenA | brokenB |',
+      '| brokenC | brokenD |',
+      '',
+      'some text',
+      '',
+      '| table1 | col |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+      '| table2 | col |',
+      '| --- | --- |',
+      '| 3 | 4 |',
+      '',
+    ].join('\n');
+
+    const first = roundTrip(md);
+    const second = roundTrip(first);
+
+    for (const output of [first, second]) {
+      assert.ok(output.includes('| table1 | col |\n| --- | --- |\n| 1 | 2 |'), `table1 must remain intact:\n${output}`);
+      assert.ok(output.includes('| table2 | col |\n| --- | --- |\n| 3 | 4 |'), `table2 must remain intact:\n${output}`);
+      assert.strictEqual(
+        (output.match(/brokenA/g) ?? []).length,
+        1,
+        `brokenA must not duplicate or migrate into valid tables:\n${output}`,
+      );
+    }
+  });
+
+  test('regression: pipe table inside fenced code block does not overwrite subsequent real table', () => {
+    const md = [
+      '```',
+      '| fake1 | fake2 |',
+      '| --- | --- |',
+      '| x | y |',
+      '```',
+      '',
+      '| real1 | real2 |',
+      '| --- | --- |',
+      '| a | b |',
+      '',
+    ].join('\n');
+
+    const doc = parseMarkdown(md);
+    const table = getTable(doc);
+    assert.strictEqual(
+      table?.attrs?.gfmSourceMarkdown,
+      '| real1 | real2 |\n| --- | --- |\n| a | b |',
+    );
+    const out = serializeMarkdown(doc);
+    assert.ok(out.includes('| real1 | real2 |\n| --- | --- |\n| a | b |'), out);
+    assert.strictEqual((out.match(/fake1/g) ?? []).length, 1, out);
+  });
+
+  test('regression: blockquote table does not steal subsequent table source or duplicate quote prefix', () => {
+    const md = [
+      '> | q1 | q2 |',
+      '> | --- | --- |',
+      '> | a | b |',
+      '',
+      '| real1 | real2 |',
+      '| --- | --- |',
+      '| 1 | 2 |',
+      '',
+    ].join('\n');
+
+    const doc = parseMarkdown(md);
+    const quotedTable = doc.content.find((n) => n.type === 'blockquote')?.content?.find((n) => n.type === 'table');
+    const rootTable = getTable(doc);
+    assert.strictEqual(quotedTable?.attrs?.gfmSourceMarkdown, undefined);
+    assert.strictEqual(
+      rootTable?.attrs?.gfmSourceMarkdown,
+      '| real1 | real2 |\n| --- | --- |\n| 1 | 2 |',
+    );
+
+    const out = serializeMarkdown(doc);
+    assert.ok(out.includes('q1') && out.includes('q2'), out);
+    assert.ok(out.includes('| real1 | real2 |\n| --- | --- |\n| 1 | 2 |'), out);
+    assert.ok(!out.includes('> > |'), out);
+  });
+
+  test('regression: frontmatter document preserves top-level table offset alignment', () => {
+    const md = [
+      '---',
+      'title: test',
+      '---',
+      '',
+      '| broken | row |',
+      '| no | delim |',
+      '',
+      '| ok1 | ok2 |',
+      '| --- | --- |',
+      '| v1 | v2 |',
+      '',
+    ].join('\n');
+
+    const out = roundTrip(md);
+    assert.ok(out.includes('| ok1 | ok2 |\n| --- | --- |\n| v1 | v2 |'), out);
+    assert.strictEqual((out.match(/broken/g) ?? []).length, 1, out);
+  });
+
+  test('regression: convertTableToGfm clears stale gfmSourceMarkdown cache attrs', () => {
+    const staleDoc: TipTapDoc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'table',
+          attrs: {
+            tableFormat: 'html',
+            gfmSourceMarkdown: '| stale | table |\n| --- | --- |\n| x | y |',
+            gfmContentFingerprint: '[]',
+          },
+          content: [
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'new' }] }] },
+              ],
+            },
+            {
+              type: 'tableRow',
+              content: [
+                { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'val' }] }] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const converted = serializer.convertTableToGfm(staleDoc, 0);
+    const table = getTable(converted);
+    assert.strictEqual(table?.attrs?.gfmSourceMarkdown, null);
+    assert.strictEqual(table?.attrs?.gfmContentFingerprint, null);
+    const out = serializeMarkdown(converted);
+    assert.ok(out.includes('new') && out.includes('val') && !out.includes('stale'), out);
+  });
 });

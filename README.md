@@ -83,10 +83,10 @@ Lock editing on a per-file basis using `Toggle Readonly Mode` to prevent acciden
 ## Getting Started
 
 ### Opening a Markdown File
-Simply open any `.md` file, and the editor will launch automatically.
+This extension registers as an optional editor (`priority: "option"`) so it never forces itself over your preferred editor. Open a `.md` file normally, then click **Open with WYSIWYG Editor** in the editor title bar (or use **Reopen Editor With…**) whenever you want to switch.
 
-### Setting as Default Editor (Recommended)
-To always open Markdown files with this editor by default, add the following to your VS Code `settings.json`:
+### Setting as Default Editor (Optional)
+If you prefer to always open Markdown files with this editor by default, add the following to your VS Code `settings.json`:
 
 ```json
 {

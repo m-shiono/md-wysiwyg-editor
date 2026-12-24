@@ -32,7 +32,6 @@ import { applyDisplayUriRewrite } from '../utils/preview-projection';
 import { getAllowedImageRoots, type WebviewUriResolver } from '../utils/image-uri-rewrite';
 import { buildPreviewProjectionMessages } from '../utils/preview-projection';
 import type { MarpRenderOptions } from '../utils/marp-render';
-import { handleCustomEditorDisposed } from '../utils/editor-switch-guard';
 import { shouldAcceptWebviewUpdate } from '../utils/webview-update-epoch';
 import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/theme-sync';
 import {
@@ -120,20 +119,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
       }),
       vscode.workspace.onDidChangeConfiguration((event) => {
-        const affectsGeneral =
-          event.affectsConfiguration('md-wysiwyg-editor.defaultMode') ||
-          event.affectsConfiguration('md-wysiwyg-editor');
         for (const [key, panel] of this._openPanels.entries()) {
           const document = this._openDocuments.get(key);
           if (!document) {
             continue;
-          }
-          if (
-            affectsGeneral ||
-            event.affectsConfiguration('md-wysiwyg-editor.defaultMode', document.uri) ||
-            event.affectsConfiguration('md-wysiwyg-editor', document.uri)
-          ) {
-            this.syncDocumentModeWithConfig(document, panel);
           }
           if (
             event.affectsConfiguration('markdown.preview', document.uri) ||
@@ -157,27 +146,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         },
       },
     );
-  }
-
-  public syncDocumentModeWithConfig(
-    document: MarkdownDocument,
-    panel: vscode.WebviewPanel,
-  ): void {
-    const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
-    const configuredMode = config.get<string>('defaultMode');
-    const targetMode = resolveConfiguredEditorMode(configuredMode);
-    const modeState = this.modeStateFor(document);
-    if (modeState.mode !== targetMode) {
-      const next = modeState.setMode(targetMode);
-      for (const outbound of buildModeSwitchMessages(
-        next,
-        document.docJson,
-        document.markdownText,
-        this.marpRenderOptions(panel.webview),
-      )) {
-        this.postDisplayMessage(document, panel.webview, outbound);
-      }
-    }
   }
 
   async openCustomDocument(
@@ -308,7 +276,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     webviewPanel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
         this._activeUriKey = key;
-        this.syncDocumentModeWithConfig(document, webviewPanel);
         this.updateStatusBar();
         if (this._pendingCleanSync.has(key)) {
           void this.syncCleanStateWithVsCode(document, webviewPanel);
@@ -339,7 +306,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         this._activeUriKey = undefined;
         this.updateStatusBar();
       }
-      handleCustomEditorDisposed(this.context, document.uri);
     });
 
     this.setupFileWatcher(document);
