@@ -10,6 +10,7 @@ import {
 } from '../serializers/markdown-serializer';
 import { logError, logWarn } from '../utils/logger';
 import { MAX_UNDO_HISTORY } from '../utils/undo-grouping';
+import { normalizeTablePipeAlignment, type TablePipeAlignment } from '../utils/table-formatter';
 import type { EditorSelectionSnapshot } from '../webviews/messages';
 
 export interface UpdateDocOptions {
@@ -285,11 +286,28 @@ export class MarkdownDocument implements vscode.CustomDocument {
     await vscode.workspace.fs.writeFile(destination, Buffer.from(output, 'utf8'));
   }
 
-  private _tablePipeAlignmentOverride?: 'aligned' | 'compact';
+  private _tablePipeAlignmentOverride?: TablePipeAlignment;
 
-  setTablePipeAlignment(alignment: 'aligned' | 'compact'): void {
+  setTablePipeAlignment(alignment: TablePipeAlignment): void {
     this._tablePipeAlignmentOverride = alignment;
     this._savedSerializedMarkdownText = undefined;
+  }
+
+  clearTablePipeAlignmentOverride(): void {
+    this._tablePipeAlignmentOverride = undefined;
+    this._savedSerializedMarkdownText = undefined;
+  }
+
+  getTablePipeAlignment(): TablePipeAlignment {
+    if (this._tablePipeAlignmentOverride) {
+      return this._tablePipeAlignmentOverride;
+    }
+    try {
+      const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor', this.uri);
+      return normalizeTablePipeAlignment(config?.get<unknown>('table.pipeAlignment', 'aligned'));
+    } catch {
+      return 'aligned';
+    }
   }
 
   private getSavedSerializedMarkdownText(): string | undefined {
@@ -310,25 +328,10 @@ export class MarkdownDocument implements vscode.CustomDocument {
   }
 
   private getSerializeOptions(): SerializeOptions {
-    if (this._tablePipeAlignmentOverride) {
-      return {
-        deterministic: true,
-        tablePipeAlignment: this._tablePipeAlignmentOverride,
-      };
-    }
-    try {
-      const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor');
-      const alignment = config?.get<string>('table.pipeAlignment', 'aligned');
-      return {
-        deterministic: true,
-        tablePipeAlignment: alignment === 'compact' ? 'compact' : 'aligned',
-      };
-    } catch {
-      return {
-        deterministic: true,
-        tablePipeAlignment: 'aligned',
-      };
-    }
+    return {
+      deterministic: true,
+      tablePipeAlignment: this.getTablePipeAlignment(),
+    };
   }
 
   /**

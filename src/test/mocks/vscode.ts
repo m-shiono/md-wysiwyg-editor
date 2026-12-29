@@ -780,11 +780,29 @@ const workspace = {
         const base = configStore.get(baseKey);
         return Boolean(base && key in base);
       },
-      inspect: () => undefined,
-      update: async (key: string, value: unknown): Promise<void> => {
-        const current = configStore.get(baseKey) ?? {};
+      inspect: (key: string) => {
+        const scoped = scopeKey ? configStore.get(scopeKey) : undefined;
+        const base = configStore.get(baseKey);
+        return {
+          key: section ? `${section}.${key}` : key,
+          globalValue: base && key in base ? base[key] : undefined,
+          workspaceValue: undefined,
+          workspaceFolderValue: scoped && key in scoped ? scoped[key] : undefined,
+        };
+      },
+      update: async (
+        key: string,
+        value: unknown,
+        target?: ConfigurationTarget,
+      ): Promise<void> => {
+        const useScoped =
+          Boolean(scopeKey) &&
+          (target === ConfigurationTarget.WorkspaceFolder ||
+            target === ConfigurationTarget.Workspace);
+        const targetKey = useScoped ? scopeKey! : baseKey;
+        const current = configStore.get(targetKey) ?? {};
         current[key] = value;
-        configStore.set(baseKey, current);
+        configStore.set(targetKey, current);
         fireMockConfigurationChange([section ? `${section}.${key}` : key], scope);
       },
     };

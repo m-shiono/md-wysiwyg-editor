@@ -4,6 +4,10 @@
 
 export type TablePipeAlignment = 'aligned' | 'compact';
 
+export function normalizeTablePipeAlignment(value: unknown): TablePipeAlignment {
+  return value === 'compact' ? 'compact' : 'aligned';
+}
+
 /**
  * Calculate visual display width of a string considering East Asian Width and Unicode code points.
  * Full-width characters (Hiragana, Katakana, CJK Ideographs, full-width punctuation/ascii,
@@ -495,9 +499,13 @@ export function navigateTable(
 
       const formattedCell = formattedLine.slice(targetPipeIdx + 1, targetNextPipeIdx);
       if (nonSpaceBeforeCursor === 0) {
-        // Cursor was before text or in empty cell -> place right after leading spaces
-        const leadingSpaces = formattedCell.length - formattedCell.trimStart().length;
-        cellOffsetInFormattedLine = targetPipeIdx + 1 + Math.max(1, leadingSpaces);
+        if (formattedCell.trim().length === 0) {
+          cellOffsetInFormattedLine = targetPipeIdx + 2;
+        } else {
+          // Cursor was before text -> place right after leading spaces
+          const leadingSpaces = formattedCell.length - formattedCell.trimStart().length;
+          cellOffsetInFormattedLine = targetPipeIdx + 1 + Math.max(1, leadingSpaces);
+        }
       } else {
         // Place after the same number of non-space characters
         let nonSpaceSeen = 0;

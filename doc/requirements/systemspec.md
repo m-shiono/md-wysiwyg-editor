@@ -48,7 +48,7 @@ AD-* の HOW 境界・レイヤ方針の正本は [architecture.md](../design/ar
 |------|-----|------|------|------|------|
 | `documentUri` | `vscode.Uri` | はい | — | — | `file` / `untitled` / `vscode-remote` 各スキームの `.md`。URI 結合・読込は `vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority を保全（`fsPath` / `vscode.Uri.file` 前提禁止 — AD-005） |
 | `fileContent` | `string` (UTF-8) | はい | 0 B | 推奨 500 KB 未満 | 超過時は警告のみ（RK-004） |
-| `extensionActivation` | イベント | はい | — | — | `onCustomEditor:md-wysiwyg-editor.wysiwyg` / `onLanguage:markdown`、および `contributes.commands` 全 18 コマンド（`find`, `replace`, `toggleReadonly`, `showMarpPreview` 含む全 `onCommand:md-wysiwyg-editor.*`）を `package.json` `activationEvents` に明示列挙（AD-006, AD-028） |
+| `extensionActivation` | イベント | はい | — | — | `onCustomEditor:md-wysiwyg-editor.wysiwyg` / `onLanguage:markdown`、および `contributes.commands` 全 20 コマンド（`find`, `replace`, `copy`, `copyPlainText`, `toggleReadonly`, `showMarpPreview` 含む全 `onCommand:md-wysiwyg-editor.*`）を `package.json` `activationEvents` に明示列挙（AD-006, AD-028） |
 | `editorMode` | `"preview" \| "markdown" \| "raw"` | はい | — | — | 初期値は設定 `md-wysiwyg-editor.defaultMode` に従う（未設定時デフォルト `"visual"` -> `markdown` / AD-016）。第 4 の mode id は持たない |
 | `modeSwitchCommand` | コマンド / UI 切替 | 任意 | — | — | 三点モード変更のみ。ディスク I/O なし。Default Preview は対象外 |
 | `openNativePreview` | Webview → Host postMessage | 任意 | — | — | Default Preview ボタン押下。payload 型は `messages.ts`（旧名 `openNativePreviewToSide` は廃止）。Host のみ dirty/save/コマンド実行 |
@@ -397,7 +397,7 @@ Visual（`markdown`）および非 Marp Preview（`preview`）の `#editor .Pros
 ### 概要
 
 Excel 的な表編集。各表は per-table `tableFormat`（`gfm` \| `html`）で永続化する。新規挿入のデフォルトは **GFM パイプ表**（GitHub 親和性）。HTML 形式ではセル内改行・箇条書き・チェックボックス等のリッチ表現を WYSIWYG で保持する（AD-005, UD-006）。形式変更は Table メニューの明示操作のみとし、編集操作による自動変換は行わない。
-また、GFM パイプ表の区切り文字 `|` の配置スタイルとして、各列の最大幅に合わせて固定長の空白で揃える **Aligned モード** と、余分な空白を省く最小パディングの **Compact モード** を切り替え可能とし、ソースモード（Source Editor）では Tab キーによる表ブロック自動整列およびセル間ナビゲーションを提供する（AD-017, AD-018）。
+また、GFM パイプ表の区切り文字 `|` の配置スタイルとして、各列の最大幅に合わせて固定長の空白で揃える **Aligned モード** と、余分な空白を省く最小パディングの **Compact モード** を切り替え可能とし、ソースモード（Source Editor）では Tab キーによる表ブロック自動整列（`aligned` / `compact`、カーソル位置維持）および上部バー・`Alt+Shift+T` によるセッション内トグルを提供する（AD-017, AD-018）。
 さらに、**列アライメント（左寄せ / 中央寄せ / 右寄せ / 未指定）** の WYSIWYG 操作・リアルタイム描画・GFM/HTML 双方向往復、**行・列の入れ替え（上下左右移動）および行複製**、ならびに Excel / スプレッドシート等からの **TSV（タブ区切りテキスト）および HTML `<table>` スマートペースト** を Visual / Source 両モードで提供する（`table-rich-editing` AD-001〜AD-005 / アーキテクチャ AD-019）。
 Visual / Preview 両モードの表描画は、内容に応じた自然な横幅（`width: auto; max-width: 100%`）、セル内 `<p>` マージンリセット、引き締まったセル余白・行間、およびテーマ非依存で視認性の高い縦横グリッド線＋強調ヘッダ下線・薄背景のハイブリッド表スタイルで統一する（`default-preview-style-alignment` AD-006, AD-007 / アーキテクチャ AD-027）。
 
@@ -406,7 +406,7 @@ Visual / Preview 両モードの表描画は、内容に応じた自然な横幅
 | 入力 | 型 | 必須 | 最小 | 最大 | 備考 |
 |------|-----|------|------|------|------|
 | `tableFormat` | `'gfm'` \| `'html'` | はい（表ごと） | — | — | 当該表の永続化形式。読込時はソースから推論（既存 `gfmSource` / `html` 属性は互換推論に使用） |
-| `tablePipeAlignment` | `'aligned'` \| `'compact'` | 任意 | — | — | GFM パイプ表のフォーマットスタイル。既定値 `'aligned'`（VS Code 設定 `md-wysiwyg-editor.table.pipeAlignment` および Table メニューで切替可能）。`aligned` は列幅に合わせた固定長空白パディング、`compact` は区切り `|` 前後1スペースのみの最小配置 |
+| `tablePipeAlignment` | `'aligned'` \| `'compact'` | 任意 | — | — | GFM パイプ表のフォーマットスタイル。既定値 `'aligned'`（VS Code 設定 `md-wysiwyg-editor.table.pipeAlignment`、`scope: "resource"`、変更は `onDidChangeConfiguration` → `tablePipeAlignmentUpdated` postMessage でライブ反映。Table メニューで設定更新、Source モード上部バーボタンおよび `Alt+Shift+T` でセッション内のみトグル可能）。`aligned` は列幅に合わせた固定長空白パディング、`compact` は区切り `|` 前後1スペースのみの最小配置 |
 | `insertTableFormat` | `'gfm'` \| `'html'` | はい（セッション） | — | — | 新規挿入のデフォルト形式。Webview 内メモリのみ（VS Code 再起動で `gfm` にリセット）。ワークスペース / ユーザー設定への永続化は MVP 非対象 |
 | `columnAlignment` (`textAlign`) | `'left'` \| `'center'` \| `'right'` \| `null` | 任意（列/セルごと） | — | — | 既定値 `null`（未指定）。TipTap `tableHeader` (`th`) / `tableCell` (`td`) の `textAlign` 属性として保持。Webview DOM 描画では CSP（`style-src` に `'unsafe-inline'` 禁止 — §9）遵守のためインライン `style` を出力せず、`data-align`（または `align`）属性と外部 CSS（`media/editor.css`）で描画する（`table-rich-editing` AD-001） |
 | `tableOperation` | 列挙 | 操作ごと | — | — | `insert`、行/列追加・削除（`addRowBefore` / `addRowAfter` / `deleteRow` / `addColumnBefore` / `addColumnAfter` / `deleteColumn`）、行/列移動・複製（`moveRowUp` / `moveRowDown` / `duplicateRow` / `moveColumnLeft` / `moveColumnRight`）、列アライメント変更（`alignLeft` / `alignCenter` / `alignRight` / `alignClear`）、`deleteTable`、`convertToGfm`、`convertToHtml`、`setInsertDefault`、`setPipeAlignment`、`formatTable` |
@@ -531,21 +531,26 @@ Excel / Google スプレッドシート / Web ページの表等からクリッ�
    - **HTML `<table>` 判定条件**: クリップボードの `text/html` に `<table>` 要素が含まれ、かつ有効な行・セル構造を持つ場合、サニタイズまたは DOM パースにより安全なセルテキスト（およびセル内改行 `<br />`、列アライメント `align` / `text-align`）のみを抽出する（`<script>` や `on*` 等の危険属性は除去 — §9）。
 2. **モード別の挿入動作:**
    - **Visual (`markdown`) モード**: カーソルが表の外にある場合は、現在の `insertTableFormat`（既定 `'gfm'`）に従い新規テーブルノード（先頭行をヘッダ `th`、2行目以降を `td`）として挿入する。カーソルが既存の表セル内にある場合は、複数セルの TSV / HTML 表ペーストであれば新規表またはセル展開（カーソル位置への表置換/挿入、単一セルテキストなら通常テキスト挿入）として扱う。
-   - **Source (`raw`) モード**: `<textarea id="raw-editor">` へのペースト時、上記 TSV 判定（または HTML `<table>` 抽出）に合致した場合、CSV/TSV 変換ユーティリティ（`src/utils/csv-table-converter.ts`）および `table-formatter.ts`（現在の `tablePipeAlignment` 設定: `'aligned' | 'compact'`）を通して GFM パイプ表テキストに変換し、カーソル位置（または選択範囲）へ挿入して Undo 履歴・Host 同期（`input` イベント）に乗せる。
+   - **Source (`raw`) モード**: `<textarea id="raw-editor">` へのペースト時、上記 TSV 判定（または HTML `<table>` 抽出）に合致した場合、CSV/TSV 変換ユーティリティ（`src/utils/csv-converter.ts`）および `table-formatter.ts`（現在の `tablePipeAlignment` 設定: `'aligned' | 'compact'`）を通して GFM パイプ表テキストに変換し、カーソル位置（または選択範囲）へ挿入して Undo 履歴・Host 同期（`input` イベント）に乗せる。
 
 #### ソースモードでの表編集・Tab 自動整列（AD-018）
 
-Source モード（`<textarea id="raw-editor">`）において、カーソルが Markdown 表（パイプ文字 `|` を含む連続行）内にある場合、以下のキー操作による編集支援を提供する。
+Source モード（`<textarea id="raw-editor">`）において、カーソルが Markdown 表（パイプ文字 `|` を含む連続行）内にある場合、以下のキー操作および切替 UI による編集支援を提供する。
 
 1. **Tab キー押下時の挙動:**
    - カーソル位置の前後の空行または非テーブル行までの範囲を「現在の表ブロック」として抽出・解析する。
-   - `tablePipeAlignment` が `aligned` の場合、全列の最大表示文字幅（全角文字=2幅、半角文字=1幅）を算出し、全行のセルを固定長空白でパディングして垂直パイプラインを整列させる（デリミタ行の `:---`, `:---:`, `---:` アライメント記号も保持する）。
-   - 整形後の表ブロックにおいて、カーソルを「次のセル」の入力開始位置（区切り `|` の直後の空白後）へ移動する。
-   - 行末のセルにいる場合は次行の先頭セルへ移動する。
-   - 表の最後の行・最後のセルで Tab を押下した場合は、**新しい行（`|   |   | ... |`）を自動的に挿入**し、新行の先頭セルへカーソルをフォーカスする。
-2. **Shift + Tab キー押下時の挙動:**
-   - 整形を保持しつつ、カーソルを「一つ前のセル」へ移動する。行頭セルの場合は前行の末尾セルへ移動する。
-3. **非テーブル行での挙動:**
+   - 現在の `tablePipeAlignment` 設定に従って表ブロックを整形し、カーソル位置はセル内に維持（`direction: 'stay'`、空セルでは `| ` 直後）する。整形前後でテキストに変化がない場合はカーソル更新のみ行い、不要な `updateRaw` 送信を行わない。
+     - `aligned`: 全列の最大表示文字幅（全角文字=2幅、半角文字=1幅）を算出し、全行のセルを固定長空白でパディングして垂直パイプラインを整列させる（デリミタ行の `:---`, `:---:`, `---:` アライメント記号も保持する）。
+     - `compact`: パイプ文字 `|` の前後に最小1文字の半角スペースのみを配置し（`| cell | cell |`）、余剰空白を排除する。
+2. **デフォルト設定のライブ反映:**
+   - VS Code 設定 `md-wysiwyg-editor.table.pipeAlignment`（`scope: "resource"`、既定 `'aligned'`）の変更を `onDidChangeConfiguration` で検知し、当該ドキュメントのセッション上書きを解除したうえで開いている全 Webview へ `tablePipeAlignmentUpdated` postMessage を送信してライブ反映する。
+3. **Source モード上部バー切替ボタンと `Alt+Shift+T` ショートカット（セッション内トグル）:**
+   - Source (`raw`) モード上部バー（`#mode-toolbar`）に現在の方式表示兼クリック切替ボタン（`data-action="toggle-table-pipe-alignment"`、`Table: Aligned` / `Table: Compact`）を配置する（Source モード時のみ表示、Visual/Preview 時は非表示、Readonly 時は無効）。
+   - Source モードにおいて `Alt+Shift+T`（Mac: `Option+Shift+T`、`event.code === 'KeyT'` 対応で macOS Option 記号入力でも動作、`event.repeat`・IME 変換中・Readonly・専用ポップオーバー `<input>`（`#find-widget`, `#link-input-bar`, `#image-popover`）内は除外）で `aligned` ⇄ `compact` をトグルする。
+   - 上記ボタンおよび `Alt+Shift+T` による切替は **モード状態のトグルのみ** を行い、既存表テキストは即時再整形せず非 dirty とする（次回の `Tab` 押下やスマートペースト等から新方式が適用される）。
+   - 切替の反映範囲は **現在のエディタ（セッション）内のみ**（`setTablePipeAlignment` に `persist: false` を送信し、VS Code 設定は書き換えない）。同一 URI に複数パネル（分割表示）が開かれている場合は送信元以外のパネルにも `tablePipeAlignmentUpdated` をブロードキャストし、新規に開く 2 枚目パネルの初期 HTML にもセッション状態を反映する。
+   - Visual モード Table メニューからの切替（`persist !== false`）は `config.inspect('table.pipeAlignment')` で `workspaceFolderValue` / `workspaceValue` が設定済みなら該当スコープ（`WorkspaceFolder` / `Workspace`）を更新し、未設定時のみ `Global` を更新する。
+4. **非テーブル行での挙動:**
    - 表以外の行で Tab / Shift+Tab を押下した場合は、通常のインデント（2スペース挿入または選択範囲のインデント/アウトデント）を実行する。
 
 #### 表の表示スタイル・レイアウト契約（Visual / Preview 共通 — `default-preview-style-alignment` AD-006, AD-007）
@@ -571,7 +576,7 @@ Source モード（`<textarea id="raw-editor">`）において、カーソルが
 6. **GFM→HTML** 変換は確認なしで即時実行する。**HTML→GFM** 変換は実行前に確認ダイアログを表示する（例: 「リスト・チェックボックス等はプレーンテキストに flatten されます。セル内改行は `<br />` として保持されます。続行しますか？」）。flatten はブロックリッチの除去を指し、セル内改行および列アライメント（`textAlign`）は上記契約に従い保持する。MVP に「今後表示しない」オプションは設けない
 7. 行数が 100 を超える、または列数が 20 を超える場合、エディタ内にソフト上限警告を表示する（保存は拒否しない）
 8. 表セル上で右クリックするとコンテキストメニューが表示され、選択した行列操作（追加・削除・移動・複製・列アライメント・表削除）が即座に対象セルに適用されてドキュメントが更新（dirty）される
-9. Source モードで表編集中に Tab キーを押下すると、設定が aligned の場合に列アライメント記号を保ったまま自動的にパイプ位置が揃えられ、次のセルまたは新行へカーソルがジャンプする
+9. Source モードで表編集中に Tab キーを押下すると、現在の `tablePipeAlignment`（`aligned` / `compact`）に応じて列アライメント記号を保ったまま表ブロック全体が自動整形され、カーソル位置はセル内に維持される。また `Alt+Shift+T` または上部バーボタンによりセッション内のみで方式をトグルできる
 10. Excel / スプレッドシート等からコピーした複数行・複数列の TSV または HTML `<table>` を Visual / Source モードにペーストすると、自動的に Markdown テーブルとして挿入・整形される
 
 #### 例外系
@@ -598,7 +603,8 @@ Source モード（`<textarea id="raw-editor">`）において、カーソルが
 
 ### Related Tests
 
-- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-016–024, TC-065（既存）。**要追記:** 挿入デフォルト GFM、HTML 挿入、HTML→GFM 確認付き変換・flatten、GFM→HTML 変換、メニュー行/列操作、ボタン色 / セッションデフォルト切替、Readonly 無効、GFM/HTML round-trip（`table-gfm-html-mode`）。**要追記（回帰）:** GFM セル内改行 ↔ Raw `<br />` 単一改行往復、連続 `<br />` の単一改行正規化（`gfm-table-linebreak-fix`）。**右クリックコンテキストメニュー:** TC-160–165（`table-context-menu`）。**要追記（新機能）:** 表フォーマット切替（Aligned vs Compact）、全角文字幅整列、Source モードでの Tab / Shift+Tab 表自動整列およびセル移動・新行挿入（`table-format-and-editor-assist`）
+- [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-016–024, TC-065（既存）。**要追記:** 挿入デフォルト GFM、HTML 挿入、HTML→GFM 確認付き変換・flatten、GFM→HTML 変換、メニュー行/列操作、ボタン色 / セッションデフォルト切替、Readonly 無効、GFM/HTML round-trip（`table-gfm-html-mode`）。**要追記（回帰）:** GFM セル内改行 ↔ Raw `<br />` 単一改行往復、連続 `<br />` の単一改行正規化（`gfm-table-linebreak-fix`）。**右クリックコンテキストメニュー:** TC-160–165（`table-context-menu`）
+- [doc/test/testspec-table-format-and-editor-assist.md](../test/testspec-table-format-and-editor-assist.md) — `TC-TAB-001`–`019`, `TC-AST-001`–`009`（Aligned/Compact 表フォーマット・全角文字幅・`md-wysiwyg-editor.table.pipeAlignment` ライブ反映・Source モード上部バー/`Alt+Shift+T` セッション内トグル・スコープ付き永続化・マルチパネル同期・空セル `direction: 'stay'`・入力支援）
 - [doc/test/testspec-table-rich-editing.md](../test/testspec-table-rich-editing.md) — 列アライメント（`left` \| `center` \| `right` \| `null`）の GFM/HTML 往復と CSP 安全描画、行/列移動と行複製（`moveRowUp` / `moveRowDown` / `duplicateRow` / `moveColumnLeft` / `moveColumnRight`）、Table メニュー・コンテキストメニュー・ショートカット統合、TSV / HTML `<table>` スマートペーストと誤変換防止ガード（`table-rich-editing`）
 - [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) — `TC-DPSA-019`–`023`（表の自然な幅 `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージンリセット・コンパクト余白 `6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景・`#hex` ゼロ TC-013 整合契約、`default-preview-style-alignment`）
 
@@ -1468,7 +1474,7 @@ Source モード（Raw エディタ）およびエディタ全般における Ma
 - **自動リスト継続**: 箇条書き（`- `, `* `, `+ `）または番号付きリスト（`1. `, `2. ` 等）の行で `Enter` を押下した際、次の行へ自動的に同一種別のリストマーカーを挿入する。番号付きリストの場合は番号を自動的にインクリメント（+1）する。
 - **リスト終了**: マーカーのみ（本文が空）の行で `Enter` を押下した場合、現在の行のマーカーを削除し、リストを終了して通常の空行とする。
 - **インデント・アウトデント**: リスト行で `Tab` を押下した場合は 2 スペース分のインデント（ネスト深化）を行い、`Shift + Tab` を押下した場合はインデントを解除（アウトデント）する。
-- **タスクリストのトグル**: ショートカットキー `Alt + C` を押下することで、カーソル行（または選択範囲内の全行）のタスクリストマーカー（`- [ ]` と `- [x]`）を相互にトグル切り替えする。
+- **タスクリストのトグル**: ショートカットキー `Alt + C` を押下することで、カーソル行のタスクリストマーカー（`- [ ]` と `- [x]`）を相互にトグル切り替えする。
 
 ### 2. 書式ショートカットキー（Formatting Shortcuts）
 
@@ -1477,18 +1483,18 @@ Source モード（`<textarea id="raw-editor">`）において、`<textarea id="
 - `Ctrl+I` / `Cmd+I`: 斜体（`*text*`）トグル
 - `Alt+S`: 取り消し線（`~~text~~`）トグル
 - `Ctrl+M` / `Cmd+M`: インライン数式（`$text$`）トグル
-- `Ctrl+K` / `Cmd+K`（`raw-editor` フォーカス時のみ）: リンク構文（`[text](url)`）挿入。クリップボードに URL 文字列が存在する場合は自動でリンク先として補完する
+- `Ctrl+K` / `Cmd+K`（`raw-editor` フォーカス時のみ）: リンク構文（`[text]()`）挿入。選択テキストをラベルにして `()` 内にカーソルを配置する（URL の自動リンク変換はスマート URL ペーストを使用）
 
 ### 3. スマート URL ペースト（Smart Link Paste）および表スマートペースト連携
 
 Source モードおよび Visual モードにおいて、文字列を選択した状態でクリップボードの URL（`http://` または `https://`）を貼り付け（Paste）した場合、選択テキストをそのまま置換するのではなく、選択テキストをラベルとして `[選択テキスト](URL)` に自動変換して挿入する。
 また、クリップボードから複数行・複数列の TSV または HTML `<table>` を貼り付けた場合は、§3 のスマートペースト契約（`table-rich-editing` AD-005）に従い、自動的に Markdown テーブルとして挿入・整形する（コードブロック / インラインコード内・Readonly 時は除外）。
 
-### 4. 目次（Table of Contents: TOC）生成・自動更新
+### 4. 目次（Table of Contents: TOC）生成・更新
 
-- **TOC 挿入**: コマンドまたはツールバーから、ドキュメント内の見出し（H1〜H6）を解析し、Markdown リンク形式の階層化目次ブロックを生成する。
+- **TOC 挿入・更新**: ツールバーの `TOC` ボタンまたは Visual スラッシュメニュー `/toc` から、ドキュメント内の見出し（H1〜H6）を解析し、Markdown リンク形式の階層化目次ブロックを生成・更新する。
 - **TOC コメントタグ管理**: 目次は `<!-- TOC -->` と `<!-- /TOC -->` のコメントブロック内に生成される。
-- **自動同期**: 保存時または TOC 更新コマンド実行時に、ドキュメント内の既存 TOC ブロックの内容を最新の見出し構造に同期する。
+- **既存 TOC の同期**: TOC 挿入／更新操作の実行時に、既存の `<!-- TOC -->` ブロックがあれば最新の見出し構造へ更新し、なければ新規挿入する（保存時の暗黙書き換えは行わない）。
 
 ---
 
@@ -1558,8 +1564,7 @@ Markdownファイル（`.md`）の編集体験を維持したまま、表計算�
 
 ### Behavior
 
-- テキストエディタのコンテキストメニュー（右クリック）に変換・コピー・ペースト項目を配置。
-- `pasteBacklogAsMarkdown` にショートカットキー（例: `Cmd+Alt+V` / `Ctrl+Alt+V`）を提供。
+- テキストエディタのコンテキストメニュー（右クリック）に変換・コピー・ペースト項目を配置（コマンドパレットからも実行可能）。
 - Custom Editor（`md-wysiwyg-editor.wysiwyg`）がアクティブな状態でコマンドパレット等から上記 5 コマンドが実行された場合は、無言で何もしない状態（silent no-op）を廃止し、Text Editor（または Reopen Editor With…）での利用を案内する通知を表示する（ただし `copyAsBacklog` は開いている `MarkdownDocument` 全体の Backlog 変換コピーへのフォールバックを許容する — `UD-001` Option A）。
 
 ### Non-Goals
@@ -1786,7 +1791,7 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | [doc/test/testspec-default-editor-mode-config.md](../test/testspec-default-editor-mode-config.md) | **作成済** — TC-MODE-001–011（`md-wysiwyg-editor.defaultMode` 初期モード設定・既定 `visual` → `markdown`） |
 | [doc/test/testspec-native-preview-side-and-default-raw.md](../test/testspec-native-preview-side-and-default-raw.md) | **作成済** — Default Preview・dirty ゲート・Pattern A 非干渉・三点往復・表示ラベル・同一グループ補償（`moveActiveEditor`）。初期モード表記を現行仕様（`DEFAULT_EDITOR_MODE = 'markdown'` / `defaultMode` 既定 `visual`）へ同期済（`issue-31-test-review` C-3, C-6） |
 | [doc/test/mermaid/testspec-mermaid.md](../test/mermaid/testspec-mermaid.md) | **作成済** — HIP 付き sanitize、kind→`redux`/`redux-dark` マップ、Host 同一 nonce presentation 再注入、`layout: elk` オプトイン／遅延ロード、グローバル強制 ELK なし、Visual 図下ソース併記・Preview `.mermaid-source` 非表示、`fontSize: '16px'`、ラベル `font-family` / `line-height: 1`、自然サイズ（scale 1）／Fit／ズーム／パン／タイトル全文可視 |
-| [doc/test/testspec-table-format-and-editor-assist.md](../test/testspec-table-format-and-editor-assist.md) | **作成済** — TC-TAB-001–012, TC-AST-001–009（Aligned/Compact 表フォーマット・Source モード Tab/リスト/ショートカット/スマート URL ペースト/TOC）。存在しないテストファイル参照を実在パス（`src/test/suite/unit/markdown-serializer.test.ts`）へ同期済（`issue-31-test-review` C-5） |
+| [doc/test/testspec-table-format-and-editor-assist.md](../test/testspec-table-format-and-editor-assist.md) | **作成済** — TC-TAB-001–019, TC-AST-001–009（Aligned/Compact 表フォーマット・`md-wysiwyg-editor.table.pipeAlignment` ライブ反映・Source モード上部バー/`Alt+Shift+T` セッション内トグル・スコープ付き永続化・マルチパネル同期・空セル `direction: 'stay'`・入力支援） |
 | [doc/test/testspec-table-csv-and-backlog-conversion.md](../test/testspec-table-csv-and-backlog-conversion.md) | **作成済** — CSV ⇄ Markdown 表相互変換・Backlog 形式コピー＆ペースト・Text Editor 専用 + Custom Editor 通知契約（§16 / `UD-001` Option A） |
 | [doc/test/testspec-table-rich-editing.md](../test/testspec-table-rich-editing.md) | **作成済** — TC-TRE-001–017 Green（`table-rich-editing`: 列アライメント・行/列移動と複製・Table メニュー/コンテキストメニュー/ショートカット・TSV/HTML `<table>` スマートペースト、§3, §8, §9, §15, §16） |
 | [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md) | **作成済** — TC-IRE-001〜（`image-rich-editing`: リサイズ・プリセット・配置・Alt 編集・`![alt](src)` ⇄ `<img />` 往復・Webview URI 非漏洩・画像 D&D・Lightbox、§7, §8, §9） |
@@ -1838,10 +1843,10 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | 表リッチ編集（列アライメント・行列移動と行複製・スマートペースト） | 列アライメント（`left` \| `center` \| `right` \| `null`）の CSP 安全描画（`data-align` / `align` 属性＋外部 CSS）および GFM（`:---`, `:---:`, `---:`）/ HTML（`<th/td align="...">`）往復シリアライズ・Table Formatter 統合。行・列移動（`moveRowUp` / `moveRowDown` / `moveColumnLeft` / `moveColumnRight`）および行複製（`duplicateRow`）の 1 トランザクション実行・ヘッダ境界正規化・端 no-op・Table メニュー / コンテキストメニュー / ショートカット（`Alt+矢印`, `Shift+Alt+ArrowDown`）統合。TSV（2行×2列以上・コードブロック等ガード）および HTML `<table>` の Visual / Source スマートペースト | [doc/test/testspec-table-rich-editing.md](../test/testspec-table-rich-editing.md)（`table-rich-editing`） |
 | リッチ画像編集（サイズ・配置・Alt・D&D・Lightbox） | 画像選択時のドラッグリサイズ（最小 `32px`・アスペクト比維持）およびサイズプリセット（`25%`/`50%`/`75%`/`100%`）・配置（`left`/`center`/`right`/`null`）・Alt 編集ミニポップオーバー UI。CSP 安全描画（HTML `width` / `align` / `data-align` 属性＋外部 CSS、インライン `style` 不使用）。`width`/`align` 未指定時は `![alt](src)`、指定時は `<img src="img/..." alt="..." width="..." align="..." />` で決定的に双方向往復し Webview URI 非漏洩を保証。OS / ファイルツリーからの画像 D&D 挿入（`webp` 追加・遷移抑止・未保存/RO ガード）。Preview シングルクリック / Visual ダブルクリックまたは Zoom ボタンによる Lightbox 拡大モーダル表示 | [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md)（`image-rich-editing`） |
 | CSV/TSV・Backlog 変換 5 コマンドの提供範囲 | **Text Editor フォーカス専用**とし、Custom Editor アクティブ時にコマンドパレット等から実行された場合は無言終了せず案内通知を表示（`copyAsBacklog` のみ `MarkdownDocument` 全体出力フォールバック許容、`UD-001` Option A）。Visual 表貼り付けはスマートペースト（§3 / §15）で対応 | [doc/test/testspec-table-csv-and-backlog-conversion.md](../test/testspec-table-csv-and-backlog-conversion.md) |
-| 誤 dirty 防止と外部ファイル変更自動同期（`auto-sync-dirty-fix`） | Host `MarkdownDocument.updateDoc` は変更前モデル `previous` の同一 `SerializeOptions` シリアライズ結果と比較して実質差分を判定（一致時は `_isDirty` / `_markdownText` / `_editStack` 不変）。Webview は `math`/`plantuml` NodeView に `ignoreMutation`/`stopEvent` 付与、`StarterKit` `link: false` で `Link` 重複排除、前回同期 `docJson` 一致時の `update` 送信抑止。外部変更はドキュメント単位 `FileSystemWatcher`（`file`/`vscode-remote`、`RelativePattern`、250ms デバウンス、自己保存後 500ms 抑止＋内容一致スキップ）で検知し、`!isDirty` 時のみ `reloadFromDisk()` で Undo スタックをリセットしつつ `_onDidContentChange` 経由で全表示面を同期し `isDirty === false` を維持 | [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md)（後続作成） |
+| 誤 dirty 防止と外部ファイル変更自動同期（`auto-sync-dirty-fix`） | Host `MarkdownDocument.updateDoc` は変更前モデル `previous` の同一 `SerializeOptions` シリアライズ結果と比較して実質差分を判定（一致時は `_isDirty` / `_markdownText` / `_editStack` 不変）。Webview は `math`/`plantuml` NodeView に `ignoreMutation`/`stopEvent` 付与、`StarterKit` `link: false` で `Link` 重複排除、前回同期 `docJson` 一致時の `update` 送信抑止。外部変更はドキュメント単位 `FileSystemWatcher`（`file`/`vscode-remote`、`RelativePattern`、250ms デバウンス、自己保存後 500ms 抑止＋内容一致スキップ）で検知し、`!isDirty` 時のみ `reloadFromDisk()` で Undo スタックをリセットしつつ `_onDidContentChange` 経由で全表示面を同期し `isDirty === false` を維持 | [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md) |
 | 単一正本 Undo / Redo（`undo-redo`） | `MarkdownDocument` を唯一の履歴正本（最大 100 段・保存地点復帰で `isDirty === false`）とし、TipTap `undoRedo: false`・Source 独自スタック廃止。`UndoGroupTracker` により英語単語/文節境界・800ms アイドル・削除種別・カーソル移動・IME `compositionend` 確定単位・構造コマンド単位で `undoGroupId` を発行し、`MarkdownDocument` で同一グループをインプレース結合。`Ctrl+Z`/`Cmd+Z` 両対応、最小差分適用＋カーソル復元 | [doc/test/testspec-undo-redo.md](../test/testspec-undo-redo.md) |
 | Default Preview 準拠タイポグラフィ・設定連動・ハイブリッド表スタイル（`default-preview-style-alignment`） | `#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` 余白・`code`/`pre`/`blockquote`/`a`/`hr` を Default Preview 基準に統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉）。`markdown.preview.fontFamily`（構文破壊トークン拒否・512文字上限）/ `fontSize`（`[8, 64]` px）/ `lineHeight`（`[1.0, 4.0]`）を Host で検証し nonce `<style id="md-preview-typography">` と `previewTypographyUpdated` で同期（`'unsafe-inline'`・`markdown.styles` 不使用）。表は `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージン 0・`6px 13px` 余白・縦横グリッド線＋強調 `th` 下線/薄背景とし、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークンで `#hex` ゼロ（TC-013）を厳守 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md)（`TC-DPSA-001`–`023`） |
-| 検索・置換の起動導線とライブ同期是正（`search-broken-fix`） | Custom Editor アクティブ時の Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）からアクティブパネルへ `openFind` `{ showReplace: boolean }` postMessage を送信（不在時 no-op、`#mode-toolbar` への検索ボタン追加は行わない）。Webview 内では旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を撤回し、専用ポップオーバー `<input>` を除く Webview 全体（`document.body` / `#mode-toolbar` / `#editor-workspace` / Preview / Readonly 等）で `Cmd/Ctrl+F`・`Opt+Cmd+F`（`code === 'KeyF'` 対応）・`Cmd/Ctrl+H` を有効化（`Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。併せて `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual `docChanged` 時のクエリ・`matchCase` 等保持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索を契約化 | [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md)（後続作成）、`TC-170`–`180`、`TC-I31-018`/`037`/`040` |
+| 検索・置換の起動導線とライブ同期是正（`search-broken-fix`） | Custom Editor アクティブ時の Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）からアクティブパネルへ `openFind` `{ showReplace: boolean }` postMessage を送信（不在時 no-op、`#mode-toolbar` への検索ボタン追加は行わない）。Webview 内では旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を撤回し、専用ポップオーバー `<input>` を除く Webview 全体（`document.body` / `#mode-toolbar` / `#editor-workspace` / Preview / Readonly 等）で `Cmd/Ctrl+F`・`Opt+Cmd+F`（`code === 'KeyF'` 対応）・`Cmd/Ctrl+H` を有効化（`Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。併せて `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual `docChanged` 時のクエリ・`matchCase` 等保持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索を契約化 | [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md)、`TC-170`–`180`、`TC-I31-018`/`037`/`040` |
 
 ---
 
@@ -1911,4 +1916,5 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | 2026-12-05 | §1, §2, §3, §9, RK-036–039, Related Tests, Spec Gaps, 改訂履歴 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: 旧「Markdown モードのスタイル不変」制約を更新し、`#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文タイポグラフィ・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` マージンリセット・`code`/`pre`/`blockquote`/`a`/`hr` を統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉、Preview RO 表示制御維持）。`markdown.preview.fontFamily` / `fontSize` / `lineHeight` の Host 側サニタイズ/クランプ（512文字上限、`[8, 64]` px、`[1.0, 4.0]`）＋CSP 同一 `nonce` `<style id="md-preview-typography">`＋`previewTypographyUpdated` postMessage ライブ同期を契約化（`'unsafe-inline'`・`markdown.styles` 不使用）。表の `width: 100%` 強制を廃止し `display: table; width: auto; max-width: 100%`・`th > p, td > p` マージン 0・`6px 13px` / `1.45`・縦横グリッド線＋強調 `th` 下線/薄背景へ改善。テーマ別 `rgba(...)` + `var(--vscode-*)` トークンで `media/editor.css` `#hex` ゼロ（TC-013）を継続。Requirements Brief `default-preview-style-alignment` AD-001–AD-008 / UD-001–UD-003 を反映 |
 | 2026-12-08 | §1, §2, §10, §11, RK-040, Related Tests, Spec Gaps, 改訂履歴 | 検索・置換機能不全の修正仕様化（`search-broken-fix` / AD-028）: (1) Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`、`activationEvents` 全 18 コマンド登録）と Host → アクティブ Webview `openFind` `{ showReplace: boolean }` postMessage（パネル不在時 no-op、`#mode-toolbar` 検索ボタン非追加）を定義。(2) 旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を是正し、Webview 内検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F` `code === 'KeyF'`, `Cmd/Ctrl+H`）を専用ポップオーバー `<input>` 以外の Webview ドキュメント全体（`document.body`, `#mode-toolbar`, `#editor-workspace`, Preview, Readonly 等）で有効化（§15 `Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。(3) `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual 編集中（`docChanged`）のクエリ・`matchCase` 等維持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）反映時の `SearchAdapter` 同期・再検索を明確化 |
 | 2026-12-20 | §21, Related Tests, 改訂履歴 | クリップボードコピー＆選択コンテキストメニュー（`clipboard-copy`）: `md-wysiwyg-editor.copy`（`ctrl+c`/`cmd+c`）/ `copyPlainText` コマンド登録（全 20 コマンド）、`requestCopy` / `copyText` postMessage ブリッジ、デフォルト書式付きコピー（`ClipboardItem` + 先頭行祖先タグ保持 + Host フォールバック）、右クリックメニュー（`#selection-context-menu` / `#table-context-menu` 統合・選択保持）、箇条書き plain text コピーの余分な空改行除去（ネスト・1行目途中開始対応）、Preview ガード `event.code` 補完を契約化 |
+| 2026-12-29 | §1, §3, §15, §16, Related Tests, Spec Gaps, 改訂履歴 | Source モード表パイプ整列（`tablePipeAlignment`）のライブ反映・上部バー切替・`Alt+Shift+T` トグル契約化（`event.repeat` ガード・無変更 `Tab` 抑止・空セル配置・マルチパネル同期・永続更新スコープ解決）。併せて実装と乖離していたドキュメント誤記・残骸を是正（§1 コマンド数 18→20、§3 `csv-converter.ts`・Related Tests リンク整備、§15 `Alt+C` 単一行・`Cmd+K` `[text]()`・TOC 保存時自動同期削除、§16 未実装ショートカット記述削除、Spec Gaps の「後続作成」削除） |
 

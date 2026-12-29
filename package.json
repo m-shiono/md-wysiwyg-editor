@@ -2,7 +2,7 @@
   "name": "vsc-md-editor",
   "displayName": "MD WYSIWYG Editor",
   "description": "WYSIWYG Markdown editor with tables, Mermaid, Marp preview, and image paste",
-  "version": "0.3.28",
+  "version": "0.3.29",
   "publisher": "mshiono",
   "author": "mshiono",
   "icon": "media/icon.png",
@@ -221,12 +221,13 @@
         },
         "md-wysiwyg-editor.table.pipeAlignment": {
           "type": "string",
+          "scope": "resource",
           "enum": [
             "aligned",
             "compact"
           ],
           "default": "aligned",
-          "description": "Pipe table delimiter alignment style: 'aligned' pads cells with spaces to keep column pipes vertically aligned, 'compact' uses minimal spaces."
+          "description": "Default pipe table formatting style for Source mode Tab formatting and Visual serialization: 'aligned' pads cells with spaces to keep column pipes vertically aligned, 'compact' uses minimal spaces."
         }
       }
     },

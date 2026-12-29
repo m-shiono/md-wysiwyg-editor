@@ -12,6 +12,7 @@ import {
 import { getDefaultPlantUmlRenderer } from '../utils/plantuml-renderer';
 import { isReadonly } from '../utils/readonly-state';
 import { checkTableLimits } from '../utils/table-limits';
+import { normalizeTablePipeAlignment, type TablePipeAlignment } from '../utils/table-formatter';
 import {
   formatImageFilename,
   getNextImageSequence,
@@ -149,6 +150,19 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               this.postPreviewTypographyUpdated(document.uri, panel.webview);
             }
           }
+          if (
+            event.affectsConfiguration('md-wysiwyg-editor.table.pipeAlignment', document.uri) ||
+            event.affectsConfiguration('md-wysiwyg-editor.table', document.uri)
+          ) {
+            document.clearTablePipeAlignmentOverride();
+            const alignment = this.readTablePipeAlignment(document.uri);
+            for (const panel of panelSet) {
+              this.postMessage(panel.webview, {
+                type: 'tablePipeAlignmentUpdated',
+                alignment,
+              });
+            }
+          }
         }
       }),
       {
@@ -221,6 +235,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       readonly,
       modeState.mode,
       document.uri,
+      document.getTablePipeAlignment(),
     );
     this._webviewHtml.set(key, html);
     webviewPanel.webview.html = html;
@@ -943,6 +958,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     });
   }
 
+  /** Read and normalize `md-wysiwyg-editor.table.pipeAlignment` setting for a document scope. */
+  private readTablePipeAlignment(documentUri?: vscode.Uri): TablePipeAlignment {
+    const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', documentUri);
+    return normalizeTablePipeAlignment(config.get<unknown>('table.pipeAlignment', 'aligned'));
+  }
+
   /** Host → Webview `previewTypographyUpdated` on `markdown.preview.*` change (AD-002). */
   private postPreviewTypographyUpdated(documentUri: vscode.Uri, webview: vscode.Webview): void {
     this.postMessage(
@@ -1077,6 +1098,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           readonly,
           uri: document.uri.toString(),
           editorMode: modeState.mode,
+          tablePipeAlignment: document.getTablePipeAlignment(),
         });
         this.postThemeUpdated(panel.webview);
         if (modeState.mode === 'preview') {
@@ -1404,11 +1426,31 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       case 'setTablePipeAlignment':
         if (message.alignment === 'aligned' || message.alignment === 'compact') {
           document.setTablePipeAlignment(message.alignment);
-          try {
-            const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor');
-            await config?.update?.('table.pipeAlignment', message.alignment, vscode.ConfigurationTarget.Global);
-          } catch {
-            // Ignore in mocked or test environment
+          const panelSet = this._panelsByUri.get(document.uri.toString());
+          if (panelSet) {
+            for (const otherPanel of panelSet) {
+              if (otherPanel !== panel) {
+                this.postMessage(otherPanel.webview, {
+                  type: 'tablePipeAlignmentUpdated',
+                  alignment: message.alignment,
+                });
+              }
+            }
+          }
+          if (message.persist !== false) {
+            try {
+              const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor', document.uri);
+              const inspected = config?.inspect?.<string>('table.pipeAlignment');
+              const target =
+                inspected?.workspaceFolderValue !== undefined
+                  ? vscode.ConfigurationTarget.WorkspaceFolder
+                  : inspected?.workspaceValue !== undefined
+                    ? vscode.ConfigurationTarget.Workspace
+                    : vscode.ConfigurationTarget.Global;
+              await config?.update?.('table.pipeAlignment', message.alignment, target);
+            } catch {
+              // Ignore in mocked or test environment
+            }
           }
         }
         break;
@@ -1533,6 +1575,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     readonly: boolean,
     initialMode: EditorMode = DEFAULT_EDITOR_MODE,
     documentUri?: vscode.Uri,
+    tablePipeAlignmentOverride?: TablePipeAlignment,
   ): string {
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js'),
@@ -1550,8 +1593,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       vscode.Uri.joinPath(this.context.extensionUri, 'media', 'katex.min.css'),
     );
     const nonce = getNonce();
-    const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', documentUri);
-    const tablePipeAlignment = config.get<string>('table.pipeAlignment', 'aligned');
+    const tablePipeAlignment = tablePipeAlignmentOverride ?? this.readTablePipeAlignment(documentUri);
     const previewTypographyStyle = buildPreviewTypographyStyleTag(
       this.readPreviewTypography(documentUri),
       nonce,
@@ -1585,6 +1627,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     </span>
     <button type="button" data-mode="preview"${initialMode === 'preview' ? ' class="active"' : ''} title="Editor Preview" aria-label="Editor Preview">Preview</button>
     <button type="button" data-action="toggle-outline" aria-pressed="false" title="Toggle Document Outline" aria-label="Toggle Document Outline">Outline</button>
+    <button type="button" data-action="toggle-table-pipe-alignment" data-alignment="${tablePipeAlignment}" aria-pressed="${tablePipeAlignment === 'aligned'}" title="Toggle Table Tab Format: Aligned / Compact (Alt+Shift+T)" aria-label="Toggle Table Tab Format (Alt+Shift+T)"${readonly ? ' disabled' : ''}>Table: ${tablePipeAlignment === 'compact' ? 'Compact' : 'Aligned'}</button>
     <button type="button" data-action="native-preview" title="Open Default Markdown Preview" aria-label="Open Default Markdown Preview">Default Preview</button>
   </div>
   <div id="toolbar" role="toolbar" aria-label="Formatting">

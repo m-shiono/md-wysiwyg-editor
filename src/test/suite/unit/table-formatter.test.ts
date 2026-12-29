@@ -194,6 +194,23 @@ Some footer text.
       const textAfter = result.updatedText.slice(result.newCursorOffset);
       assert.ok(textAfter.startsWith('ce'), `Text after cursor must start with 'ce'. Got: ${JSON.stringify(textAfter)}`);
     });
+
+    test('places cursor right after "| " in empty cell when direction is stay', () => {
+      const doc = `| Header | Age |\n| --- | --- |\n|        | 24  |`;
+      const rowStart = doc.indexOf('|        |');
+      const cursorOffset = rowStart + 2;
+      for (const alignment of ['aligned', 'compact'] as const) {
+        const result = navigateTable(doc, cursorOffset, 'stay', alignment);
+        assert.ok(result !== null);
+        const line = result.updatedText.split('\n')[2];
+        const lineStart = result.updatedText.indexOf(line);
+        assert.strictEqual(
+          result.newCursorOffset,
+          lineStart + 2,
+          `empty cell cursor must sit right after "| " (${alignment})`,
+        );
+      }
+    });
   });
 });
 

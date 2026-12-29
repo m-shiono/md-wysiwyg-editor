@@ -16,8 +16,9 @@ You can easily switch between modes from the top toolbar at any time.
 The initial mode when opening a file can be customized via the `md-wysiwyg-editor.defaultMode` setting (default: `visual`).
 
 - **Visual (Rich Editor)**: A visual WYSIWYG editor where you can format headings (H1–H6), bold, italics, strikethrough, bullet lists, task lists, blockquotes, inline code, code blocks, horizontal rules, tables, images, and math in real time.
-- **Source (Source Editor)**: A plain-text editor to view and edit raw Markdown source code directly. Features smart editing assists such as Tab cell navigation/alignment and list auto-continuation.
+- **Source (Source Editor)**: A plain-text editor to view and edit raw Markdown source code directly. Features a left line-number gutter, Tab table auto-formatting (`Aligned` / `Compact`, keeping cursor position), and list auto-continuation.
 - **Preview (Editor Preview)**: A read-only preview that renders your Markdown cleanly, including real-time Mermaid diagrams, PlantUML, KaTeX formulas, and Marp presentation slides.
+- **Document Outline**: Toggle the `Outline` button in the top toolbar to navigate headings (H1–H6) across Visual, Source, and Preview modes.
 - **Default Preview Integration**: Clicking the `Default Preview` button opens the built-in VS Code Markdown preview in the same tab group (prompts to save if there are unsaved changes).
 
 ---
@@ -28,7 +29,7 @@ Edit Markdown tables just like in a spreadsheet. Supports both GFM pipe tables a
 - **Context Menu & Toolbar Integration**: Right-click any table cell to quickly insert/delete rows and columns, or delete the table.
 - **Column Alignment**: Switch column alignment between Left (`:---`), Center (`:---:`), and Right (`---:`) with a single click. Changes render immediately in Visual / Preview modes and round-trip faithfully into Markdown delimiter rows.
 - **Row & Column Reordering and Duplication**: Move rows up/down (`Alt+↑`/`Alt+↓`), move columns left/right (`Alt+←`/`Alt+→`), and duplicate rows (`Shift+Alt+↓`) directly via keyboard shortcuts or menus.
-- **Pipe Alignment Styles**: Customize delimiter alignment via `md-wysiwyg-editor.table.pipeAlignment`: choose `aligned` (padded with spaces to keep column lines vertically aligned, supporting East Asian / CJK full-width characters) or `compact` (minimal padding). In Source mode, press `Tab` / `Shift+Tab` to navigate cells and auto-align the table block.
+- **Pipe Alignment Styles**: Customize default pipe alignment via `md-wysiwyg-editor.table.pipeAlignment` (supports workspace and user scopes; changes apply live to open editors): choose `aligned` (padded with spaces to keep column lines vertically aligned, supporting East Asian / CJK full-width characters) or `compact` (minimal padding). In Source mode, switch for the current session using the `Table: Aligned` / `Table: Compact` toolbar button or `Option+Shift+T` / `Alt+Shift+T`, then press `Tab` inside a table to auto-format the block while keeping cursor position.
 - **Smart Paste from Excel / Spreadsheets**: Directly paste TSV or HTML `<table>` data copied from Excel, Google Sheets, or web pages into the editor to automatically expand into a Markdown table.
 - **CSV/TSV Conversion & Backlog Support**: Convert selected text between CSV/TSV and Markdown tables, or copy/paste with Backlog Wiki/Issue markup (`|h`, `LEFT:`, `CENTER:`, `RIGHT:`, etc.).
 
@@ -68,10 +69,15 @@ Export your documents via the `Export Document...` command from the Command Pale
 
 ### 7. Smart Editor Assistance
 - **List Auto-Continuation**: Pressing `Enter` on a bullet (`-`, `*`, `+`) or numbered list (`1.`) automatically inserts the next list marker with automatic number incrementing. Press `Enter` on an empty item to terminate the list.
-- **Task List Toggle**: Press `Alt+C` to toggle task list checkboxes (`- [ ]` / `- [x]`) on the current or selected lines.
+- **Task List Toggle**: Press `Alt+C` (`Option+C` on Mac) to toggle task list checkboxes (`- [ ]` / `- [x]`) on the current line.
 - **Formatting Shortcuts**: Bold (`Cmd+B` / `Ctrl+B`), Italic (`Cmd+I` / `Ctrl+I`), Strikethrough (`Alt+S`), Inline Math (`Cmd+M` / `Ctrl+M`), and Link (`Cmd+K` / `Ctrl+K`).
 - **Smart URL Paste**: Pasting a URL while text is selected automatically creates a markdown link `[selected text](URL)`.
-- **Table of Contents (TOC) Generation**: Generates a hierarchical Markdown TOC from headings (H1–H6) that automatically syncs on save.
+- **Table of Contents (TOC) Generation**: Insert or update a hierarchical `<!-- TOC -->` block from headings (H1–H6) via the toolbar `TOC` button or `/toc` in Visual mode.
+- **Slash Command Menu (Visual)**: Type `/` in Visual mode to quickly insert 14 block types including headings, tables, Mermaid, PlantUML, KaTeX, and TOC.
+- **Link Navigation & Mini Popover**: Click links directly in Preview/Readonly mode, or `Cmd/Ctrl+Click` in Visual mode (normal click opens Open / Edit / Unlink popover).
+- **Line Numbers & Document Stats**: Shows a line-number gutter in Source mode and cursor line/column, character count, and word count (CJK + English, plus selection counts) in the status bar.
+- **Clipboard Copy & Context Menu**: `Cmd+C` / `Ctrl+C` performs rich copy; right-click menu and commands also provide `Copy as Plain Text`.
+- **Single-Source Undo/Redo & External Auto-Sync**: Unified Undo/Redo across modes and automatic reload on external file changes when there are no unsaved edits.
 
 ---
 
@@ -101,7 +107,7 @@ If you prefer to always open Markdown files with this editor by default, add the
 | Setting Key | Type | Default | Description |
 |---|---|---|---|
 | `md-wysiwyg-editor.defaultMode` | string | `"visual"` | Default editor mode when opening a file (`visual`, `source`, or `preview`). |
-| `md-wysiwyg-editor.table.pipeAlignment` | string | `"aligned"` | Pipe table alignment style: `aligned` (padded to align column lines) or `compact` (minimal spaces). |
+| `md-wysiwyg-editor.table.pipeAlignment` | string | `"aligned"` | Default pipe table formatting style for Source mode `Tab` formatting and Visual serialization: `aligned` (padded to align column lines) or `compact` (minimal spaces). Changes apply live to open editors. |
 | `md-wysiwyg-editor.plantuml.jarPath` | string | `""` | Path to local `plantuml.jar` (if empty, searches environment variables or PATH). |
 | `md-wysiwyg-editor.plantuml.command` | string | `""` | Custom command to run PlantUML (e.g. `'plantuml'` or `'java'`). |
 
@@ -116,8 +122,12 @@ If you prefer to always open Markdown files with this editor by default, add the
 | `Alt+↑` / `Alt+↓` | (In table) Move row up / down |
 | `Alt+←` / `Alt+→` | (In table) Move column left / right |
 | `Shift+Alt+↓` | (In table) Duplicate current row |
-| `Tab` / `Shift+Tab` | (In table) Move to next/previous cell & auto-align (adds row at last cell) |
-| `Alt+C` | Toggle task list checkbox |
+| `Tab` | (Source mode, in table) Auto-format table block with current Aligned/Compact style (keeps cursor position) |
+| `Option+Shift+T` / `Alt+Shift+T` | (Source mode) Toggle table format style (Aligned ⇄ Compact) for the current session |
+| `Alt+C` | Toggle task list checkbox on the current line |
+| `Cmd+C` / `Ctrl+C` | Copy selection (rich formatted) |
+| `Cmd+Z` / `Ctrl+Z` | Undo |
+| `Cmd+Shift+Z` / `Ctrl+Y` | Redo |
 | `Cmd+B` / `Ctrl+B` | Toggle bold |
 | `Cmd+I` / `Ctrl+I` | Toggle italic |
 | `Alt+S` | Toggle strikethrough |

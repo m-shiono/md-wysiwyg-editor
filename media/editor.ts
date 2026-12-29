@@ -77,6 +77,7 @@ import {
 } from "./find-widget";
 import {
   navigateTable,
+  normalizeTablePipeAlignment,
   type TablePipeAlignment,
 } from "../src/utils/table-formatter";
 import { TextSelection } from "@tiptap/pm/state";
@@ -464,9 +465,9 @@ interface TipTapDoc {
 
 let editor: Editor | undefined;
 let insertTableFormat: TableFormat = "gfm";
-let tablePipeAlignment: TablePipeAlignment =
-  (document.body?.dataset?.tablePipeAlignment as TablePipeAlignment) ||
-  "aligned";
+let tablePipeAlignment: TablePipeAlignment = normalizeTablePipeAlignment(
+  document.body?.dataset?.tablePipeAlignment,
+);
 let readonly = false;
 /** Must match Host DEFAULT_EDITOR_MODE / initial HTML body[data-mode] (AD-016). */
 let editorMode: EditorMode = "markdown";
@@ -2981,6 +2982,7 @@ function setModeUi(mode: EditorMode): void {
   }
 
   updateFindWidgetAdapter(mode);
+  updateTablePipeAlignmentUi();
 }
 
 let findWidget: FindWidget | undefined;
@@ -3426,6 +3428,9 @@ function attachClipboardShortcuts(): void {
   document.body.dataset.clipboardShortcutsBound = "1";
 
   document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.repeat) {
+      return;
+    }
     if (event.isComposing || event.keyCode === 229) {
       return;
     }
@@ -4693,8 +4698,112 @@ function attachModeToolbarHandlers(): void {
     });
   attachNativePreviewHandler();
   attachOutlineHandlers();
+  attachTablePipeAlignmentToggleHandler();
   attachLinkNavigationHandlers();
   attachSlashMenuHandlers();
+}
+
+function updateTablePipeAlignmentUi(): void {
+  if (document.body) {
+    document.body.dataset.tablePipeAlignment = tablePipeAlignment;
+  }
+  const btn = document.querySelector(
+    '#mode-toolbar button[data-action="toggle-table-pipe-alignment"]',
+  ) as HTMLButtonElement | null;
+  if (btn) {
+    btn.dataset.alignment = tablePipeAlignment;
+    btn.textContent =
+      tablePipeAlignment === "compact" ? "Table: Compact" : "Table: Aligned";
+    btn.setAttribute("aria-pressed", String(tablePipeAlignment === "aligned"));
+    btn.classList.toggle("hidden", editorMode !== "raw");
+    btn.disabled = readonly;
+  }
+  updateTableMenuState();
+}
+
+function setLocalTablePipeAlignment(
+  alignment: TablePipeAlignment,
+  options?: { notifyHost?: boolean; persist?: boolean },
+): void {
+  tablePipeAlignment = alignment;
+  updateTablePipeAlignmentUi();
+  if (options?.notifyHost) {
+    vscode.postMessage({
+      type: "setTablePipeAlignment",
+      alignment,
+      persist: options.persist ?? false,
+    });
+  }
+}
+
+function toggleSessionTablePipeAlignment(): void {
+  if (readonly) {
+    return;
+  }
+  const next: TablePipeAlignment =
+    tablePipeAlignment === "aligned" ? "compact" : "aligned";
+  setLocalTablePipeAlignment(next, { notifyHost: true, persist: false });
+}
+
+function attachTablePipeAlignmentToggleHandler(): void {
+  const btn = document.querySelector(
+    '#mode-toolbar button[data-action="toggle-table-pipe-alignment"]',
+  ) as HTMLButtonElement | null;
+  if (!btn || btn.dataset.bound === "1") {
+    return;
+  }
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", () => {
+    if (readonly || editorMode !== "raw") {
+      return;
+    }
+    toggleSessionTablePipeAlignment();
+    getRawEditor()?.focus();
+  });
+}
+
+function attachTablePipeAlignmentShortcut(): void {
+  if (document.body.dataset.tablePipeAlignmentShortcutBound === "1") {
+    return;
+  }
+  document.body.dataset.tablePipeAlignmentShortcutBound = "1";
+
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.repeat) {
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (readonly || editorMode !== "raw") {
+      return;
+    }
+    const isKeyT =
+      event.code === "KeyT" || event.key === "t" || event.key === "T";
+    if (
+      !event.altKey ||
+      !event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !isKeyT
+    ) {
+      return;
+    }
+    if (!isShortcutInEditorScope(event)) {
+      return;
+    }
+    const targetEl =
+      event.target instanceof Element
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+    if (targetEl?.closest("#find-widget input, #find-widget textarea")) {
+      return;
+    }
+    event.preventDefault();
+    toggleSessionTablePipeAlignment();
+  });
 }
 
 /** Non-mode Default Preview — must not call applyMode / change editorMode. */
@@ -4964,6 +5073,14 @@ function attachRawEditorHandlers(): void {
       );
       if (navResult) {
         e.preventDefault();
+        if (navResult.updatedText === raw.value) {
+          raw.setSelectionRange(
+            navResult.newCursorOffset,
+            navResult.newCursorOffset,
+          );
+          scheduleCursorStatusUpdate();
+          return;
+        }
         applyRawTextChange(
           navResult.updatedText,
           navResult.newCursorOffset,
@@ -5609,17 +5726,11 @@ function handleTableOperation(op: string): void {
   }
 
   if (op === "setPipeAligned") {
-    tablePipeAlignment = "aligned";
-    document.body.dataset.tablePipeAlignment = "aligned";
-    vscode.postMessage({ type: "setTablePipeAlignment", alignment: "aligned" });
-    updateTableMenuState();
+    setLocalTablePipeAlignment("aligned", { notifyHost: true, persist: true });
     return;
   }
   if (op === "setPipeCompact") {
-    tablePipeAlignment = "compact";
-    document.body.dataset.tablePipeAlignment = "compact";
-    vscode.postMessage({ type: "setTablePipeAlignment", alignment: "compact" });
-    updateTableMenuState();
+    setLocalTablePipeAlignment("compact", { notifyHost: true, persist: true });
     return;
   }
   if (op === "formatTable") {
@@ -6072,6 +6183,12 @@ window.addEventListener("message", (event) => {
     case "init": {
       readonly = message.readonly;
       document.body.setAttribute("data-readonly", String(readonly));
+      if (
+        message.tablePipeAlignment === "aligned" ||
+        message.tablePipeAlignment === "compact"
+      ) {
+        tablePipeAlignment = message.tablePipeAlignment;
+      }
       latestMarkdownText = message.markdownText ?? "";
       editorMode = (message.editorMode as EditorMode) ?? "markdown";
       const parsedDoc = JSON.parse(message.docJson) as TipTapDoc;
@@ -6263,6 +6380,11 @@ window.addEventListener("message", (event) => {
         lineHeight: message.lineHeight,
       });
       break;
+    case "tablePipeAlignmentUpdated":
+      if (message.alignment === "aligned" || message.alignment === "compact") {
+        setLocalTablePipeAlignment(message.alignment, { notifyHost: false });
+      }
+      break;
     case "plantUmlRendered": {
       if (typeof message.id === "string") {
         const cb = plantUmlCallbacks.get(message.id);
@@ -6312,6 +6434,7 @@ window.addEventListener("message", (event) => {
 attachCommonHandlers();
 attachClipboardShortcuts();
 attachFindWidgetShortcuts();
+attachTablePipeAlignmentShortcut();
 attachUndoRedoShortcuts();
 
 vscode.postMessage({ type: "ready" });

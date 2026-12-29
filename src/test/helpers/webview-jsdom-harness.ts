@@ -81,6 +81,7 @@ function defaultWebviewHtmlSkeleton(): string {
       <button type="button" data-mode="raw">Source</button>
     </span>
     <button type="button" data-mode="preview">Preview</button>
+    <button type="button" data-action="toggle-table-pipe-alignment" data-alignment="aligned" aria-pressed="true" title="Toggle Table Tab Format: Aligned / Compact (Alt+Shift+T)" aria-label="Toggle Table Tab Format (Alt+Shift+T)">Table: Aligned</button>
     <button type="button" data-action="native-preview" title="Open Default Markdown Preview" aria-label="Open Default Markdown Preview">Default Preview</button>
   </div>
   <div id="toolbar" role="toolbar" aria-label="Formatting">
@@ -238,6 +239,7 @@ export function bootEditorWebviewInJsdom(options?: {
     readonly?: boolean;
     uri?: string;
     editorMode?: 'preview' | 'markdown' | 'raw';
+    tablePipeAlignment?: 'aligned' | 'compact';
   };
 }): WebviewHarness {
   const { JSDOM } = require('jsdom') as {
@@ -293,6 +295,9 @@ export function bootEditorWebviewInJsdom(options?: {
       readonly: options.initMessage.readonly ?? false,
       uri: options.initMessage.uri ?? 'file:///tmp/test.md',
       editorMode: options.initMessage.editorMode ?? 'markdown',
+      ...(options.initMessage.tablePipeAlignment
+        ? { tablePipeAlignment: options.initMessage.tablePipeAlignment }
+        : {}),
     });
   }
 

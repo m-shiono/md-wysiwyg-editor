@@ -1,6 +1,7 @@
 import type { EditorMode } from '../utils/editor-mode';
+import type { TablePipeAlignment } from '../utils/table-formatter';
 
-export type { EditorMode };
+export type { EditorMode, TablePipeAlignment };
 
 export interface EditorSelectionSnapshot {
   visual?: { anchor: number; head: number };
@@ -15,6 +16,7 @@ export type WebviewOutboundMessage =
       readonly: boolean;
       uri: string;
       editorMode: EditorMode;
+      tablePipeAlignment?: TablePipeAlignment;
     }
   /** docJson omitted for Markdown-originated sync (markdownText only — TC-067). */
   | {
@@ -40,6 +42,7 @@ export type WebviewOutboundMessage =
       fontSize: number;
       lineHeight: number;
     }
+  | { type: 'tablePipeAlignmentUpdated'; alignment: TablePipeAlignment }
   | { type: 'plantUmlRendered'; id: string; svg: string; available: boolean }
   | { type: 'openFind'; showReplace: boolean }
   | { type: 'requestCopy'; plainTextOnly: boolean }
@@ -91,7 +94,7 @@ export type WebviewInboundMessage =
   | { type: 'pasteImage'; mime: string; dataBase64: string }
   | { type: 'mermaidError'; error: string }
   | { type: 'renderPlantUml'; id: string; source: string }
-  | { type: 'setTablePipeAlignment'; alignment: 'aligned' | 'compact' }
+  | { type: 'setTablePipeAlignment'; alignment: TablePipeAlignment; persist?: boolean }
   | { type: 'log'; message: string }
   | { type: 'openNativePreview' }
   | { type: 'openLink'; href: string }

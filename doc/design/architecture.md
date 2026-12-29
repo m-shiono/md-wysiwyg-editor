@@ -26,8 +26,8 @@
 | AD-014 | ビルトイン Markdown エディタとの共存（エディタ関連付けの切替可能） |
 | AD-015 | Output チャンネルで障害ログ。ユーザー向けはエディタ内インライン表示を優先 |
 | AD-016 | 同一 Custom Editor 内に **Preview / Markdown / Raw** 三点モード。初期モードは設定 `md-wysiwyg-editor.defaultMode`（未設定時は `DEFAULT_EDITOR_MODE = 'markdown'`、Visual）。モード切替 alone ではディスク書き込みしない。**Default Preview**（§1 / §10・表示ラベル）は mode-toolbar の非モード導線であり、4 つ目の `editorMode` ではない |
-| AD-017 | GFM パイプ表フォーマットは設定 `md-wysiwyg-editor.table.pipeAlignment`（`'aligned'` \| `'compact'`）に基づき、列幅に合わせた固定長空白パディングまたは最小空白パディングを選択可能とする。全角文字（East Asian Width）を半角2幅として計算し、視覚的な垂直整列を保持する（§3） |
-| AD-018 | Source モード（textarea）での編集支援パイプライン。表内 Tab / Shift+Tab による自動整列・セル間移動・新規行自動追加、リスト自動継続（Enter でマーカー継続・解除、Tab でインデント）、書式トグルショートカット、スマート URL ペースト、目次（TOC）自動生成・同期を提供する（§3, §15） |
+| AD-017 | GFM パイプ表フォーマットは設定 `md-wysiwyg-editor.table.pipeAlignment`（`scope: "resource"`、`'aligned'` \| `'compact'`）に基づき、列幅に合わせた固定長空白パディングまたは最小空白パディングを選択可能とする。設定変更は `onDidChangeConfiguration` → `tablePipeAlignmentUpdated` postMessage で開いている Webview へライブ反映する（セッション上書き解除）。Visual メニューからの永続更新（`persist !== false`）は `config.inspect` に基づき `WorkspaceFolder` / `Workspace` / `Global` スコープへ反映する。全角文字（East Asian Width）を半角2幅として計算し、視覚的な垂直整列を保持する（§3） |
+| AD-018 | Source モード（textarea）での編集支援パイプライン。表内 Tab によるカーソル位置維持の自動整列（`aligned` / `compact`、無変更時は不要 `updateRaw` 抑止）、Source モード上部バー切替ボタン（`data-action="toggle-table-pipe-alignment"`）および `Alt+Shift+T`（`event.repeat` 除外・`code: 'KeyT'` 対応）によるセッション内トグル（`persist: false`、マルチパネル同期、既存テキスト不変・次回 Tab から反映）、リスト自動継続（Enter でマーカー継続・解除、Tab でインデント）、書式トグルショートカット、スマート URL ペースト、目次（TOC）生成・更新を提供する（§3, §15） |
 | AD-019 | 表リッチ編集（`table-rich-editing`）: 列アライメントの一括更新・GFM/HTML 往復・Table Formatter 統合、行・列の入れ替え（`moveRowUp` / `moveRowDown` / `moveColumnLeft` / `moveColumnRight`）および行複製（`duplicateRow`）の 1 トランザクション実行（ヘッダ行 `th`/`td` 正規化・端 no-op・Table メニュー / コンテキストメニュー / `Alt+矢印` ショートカット統合）、ならびにクリップボード TSV（2行×2列以上・コードブロック等ガード）および HTML `<table>` の Visual / Source スマートペーストを提供する（§3, §8, §9, §15, §16） |
 | AD-020 | リッチ画像編集（`image-rich-editing`）: Visual モード画像選択時のドラッグリサイズ（最小 `32px`・アスペクト比維持）およびサイズプリセット（`25%`/`50%`/`75%`/`100%`）・配置切替（`left`/`center`/`right`/`null`）・Alt 編集ミニポップオーバー UI、CSP 安全描画（HTML `width` / `align` / `data-align` 属性＋外部 CSS、インライン `style` 禁止）、`width`/`align` 未指定時の `![alt](src)` と指定時の `<img src="img/..." alt="..." width="..." align="..." />` の決定的双方向往復シリアライズ（`originalSrc` / Host 逆変換による相対パス保護）、OS / ファイルツリーからの画像ファイル D&D 挿入（`webp` 対応・Webview 遷移抑止）、ならびに Preview シングルクリック / Visual ダブルクリックまたは Zoom ボタンによる Lightbox 拡大モーダル表示を提供する（§7, §8, §9） |
 | AD-021 | 誤 dirty 防止および外部ファイル変更自動同期（`auto-sync-dirty-fix`）: (1) Host `MarkdownDocument.updateDoc` は変更前モデル `previous` を同一 `SerializeOptions` でシリアライズした結果と比較して実質差分を判定し、一致時は `_isDirty` / `_markdownText` / `_editStack` を変更しない。(2) Webview（`media/editor.ts`）は `math` / `plantuml` NodeView への `ignoreMutation` / `stopEvent` ガード付与、`StarterKit` の `link: false` による `Link` 重複排除、および前回同期 `docJson` 一致時の `update` 送信抑止により誤発火を防ぐ。(3) 外部ファイル変更はドキュメント単位の `FileSystemWatcher`（`file` / `vscode-remote`、`RelativePattern`、250ms デバウンス、自己保存後 500ms 抑止ウィンドウ＋内容一致スキップ）で検知し、`!isDirty` 時に `reloadFromDisk()` で Undo スタックをリセットしつつ `_onDidContentChange` 経由で全表示面を同期し `isDirty === false` を維持する（§1, §8, §12, §14） |
@@ -52,7 +52,7 @@
 
 | レイヤ | 責務 | 備考 |
 |--------|------|------|
-| Extension Host | `MarkdownDocument` 正本、コマンド（`find` / `replace` アクティブパネル解決含む）、画像 URI rewrite、Marp Host HTML、CSP / nonce、永続化、外部変更監視（`FileSystemWatcher`）、`markdown.preview.*` 設定検証・同期 | AD-002, AD-009, AD-010, AD-015, AD-020, AD-021, AD-027, AD-028 |
+| Extension Host | `MarkdownDocument` 正本、コマンド（`find` / `replace` アクティブパネル解決含む）、画像 URI rewrite、Marp Host HTML、CSP / nonce、永続化、外部変更監視（`FileSystemWatcher`）、`markdown.preview.*` 設定検証・同期、`md-wysiwyg-editor.table.pipeAlignment` ライブ同期・スコープ解決・マルチパネル同期 | AD-002, AD-009, AD-010, AD-015, AD-017, AD-020, AD-021, AD-027, AD-028 |
 | Webview（Custom Editor） | TipTap / Preview / Raw UI、`FindWidget`（広範ショートカット・ライブ同期）、Mermaid / Math / PlantUML NodeView、表示層のみ（`#editor .ProseMirror` タイポグラフィ・ハイブリッド表・`#md-preview-typography` 更新） | AD-003, AD-007, AD-016, AD-019, AD-020, AD-021, AD-027, AD-028 |
 | Serialize pipeline | remark/unified 往復、決定的整形 | AD-004, AD-005, AD-013, AD-017, AD-019, AD-020 |
 | Bundles | Host と Webview を別バンドルし `media/` 配置 | AD-011 |
@@ -62,7 +62,7 @@
 
 ## Related requirements
 
-- [doc/requirements/systemspec.md](../requirements/systemspec.md) — §1–§20、共通 Non-Goals、RK-*、Spec Gaps
+- [doc/requirements/systemspec.md](../requirements/systemspec.md) — §1–§21、共通 Non-Goals、RK-*、Spec Gaps
 
 ## 改訂履歴
 
@@ -84,4 +84,5 @@
 | 2026-11-28 | AD-025 | リンク遷移とミニポップオーバー（`link-navigation-and-popover`）: `src/utils/link-navigation.ts`、`openLink` Host 検証、`#link-popover` UI を追加 |
 | 2026-11-28 | AD-026 | スラッシュコマンドメニュー（`slash-command-menu`）: `src/utils/slash-commands.ts`、`#slash-menu` ブロック挿入 UI を追加 |
 | 2026-12-05 | AD-027, HOW 境界 | Default Preview 準拠タイポグラフィ・`markdown.preview.*` 設定同期・ハイブリッド表スタイル（`default-preview-style-alignment`）: Host 側 `markdown.preview.*` サニタイズ/クランプ＋nonce `<style id="md-preview-typography">`＋`previewTypographyUpdated` 同期、`#editor .ProseMirror` 統一タイポグラフィ/見出し/余白、`width: auto` ハイブリッド表、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークン（`#hex` ゼロ・TC-013 準拠）を追加 |
+| 2026-12-29 | AD-017, AD-018, HOW 境界, Related | Source モード表パイプ整列のデフォルト設定ライブ反映（`tablePipeAlignmentUpdated`）、永続更新スコープ解決、上部バー切替ボタン（`data-action="toggle-table-pipe-alignment"`）、`Alt+Shift+T` セッション内トグル（`persist: false`・`event.repeat` 除外・マルチパネル同期・無変更 `Tab` 抑止）を追記し、§1–§21 参照および改訂履歴順序を修正 |
 | 2026-12-08 | AD-028, HOW 境界 | 検索・置換の Workbench 起動ブリッジおよびライブ同期（`search-broken-fix`）: `md-wysiwyg-editor.find` / `replace` コマンド＆キーバインド → `openFind` postMessage ブリッジ、Webview 全体ショートカットスコープ是正・`Opt+Cmd+F`（`code === 'KeyF'`）対応、置換後 `#find-count` 即時同期、Visual `docChanged` ハイライト再計算、Marp Preview 非同期 `previewSurface = "marp"` アダプタ同期の AD-028 を追加 |
