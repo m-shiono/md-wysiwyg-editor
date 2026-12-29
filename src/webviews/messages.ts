@@ -43,6 +43,7 @@ export type WebviewOutboundMessage =
   | { type: 'plantUmlRendered'; id: string; svg: string; available: boolean }
   | { type: 'openFind'; showReplace: boolean }
   | { type: 'requestCopy'; plainTextOnly: boolean }
+  | { type: 'flushBeforeSave'; requestId: string }
   | { type: 'testDiagnosticRequest'; requestId: string };
 
 export type WebviewDiagnosticSnapshot = {
@@ -107,6 +108,7 @@ export type WebviewInboundMessage =
       column?: number;
       selectedText?: string;
     }
+  | { type: 'flushComplete'; requestId: string }
   | ({ type: 'testDiagnosticResponse'; requestId: string } & WebviewDiagnosticSnapshot);
 
 export interface VsCodeApi {

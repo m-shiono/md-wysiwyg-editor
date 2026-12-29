@@ -28,6 +28,7 @@ interface DocumentSnapshot {
   doc: TipTapDoc;
   markdownText: string;
   isRawParseFailed: boolean;
+  preserveRawText: boolean;
   selection?: EditorSelectionSnapshot;
 }
 
@@ -53,7 +54,20 @@ export class MarkdownDocument implements vscode.CustomDocument {
     try {
       const source = backupId ? vscode.Uri.parse(backupId) : uri;
       const data = await vscode.workspace.fs.readFile(source);
-      return new MarkdownDocument(uri, data);
+      let savedMarkdownOverride: string | undefined;
+      if (backupId) {
+        if (uri.scheme === 'untitled') {
+          savedMarkdownOverride = '';
+        } else {
+          try {
+            const diskData = await vscode.workspace.fs.readFile(uri);
+            savedMarkdownOverride = Buffer.from(diskData).toString('utf8');
+          } catch {
+            savedMarkdownOverride = '';
+          }
+        }
+      }
+      return new MarkdownDocument(uri, data, savedMarkdownOverride);
     } catch (error) {
       logError('Failed to read document', error);
       void vscode.window.showErrorMessage(`Failed to open ${uri.fsPath || uri.toString()}`);
@@ -69,6 +83,8 @@ export class MarkdownDocument implements vscode.CustomDocument {
   private _markdownText: string;
   private _doc: TipTapDoc;
   private _isRawParseFailed = false;
+  /** True when `_markdownText` holds an exact raw source buffer (open/raw edit/revert/reload). */
+  private _preserveRawText = true;
   /** Host-side dirty for Side Preview gate — VS Code also tracks via edit events. */
   private _isDirty = false;
   private readonly _onDidChange = new vscode.EventEmitter<
@@ -92,10 +108,17 @@ export class MarkdownDocument implements vscode.CustomDocument {
   private _historyRevision = 0;
   private _activeUndoRedoContext: UndoRedoContext | undefined;
 
-  private constructor(uri: vscode.Uri, initialData: Uint8Array) {
+  private constructor(
+    uri: vscode.Uri,
+    initialData: Uint8Array,
+    savedMarkdownOverride?: string,
+  ) {
     this._uri = uri;
     this._markdownText = Buffer.from(initialData).toString('utf8');
-    this._savedMarkdownText = this._markdownText;
+    this._savedMarkdownText =
+      savedMarkdownOverride !== undefined ? savedMarkdownOverride : this._markdownText;
+    this._preserveRawText = true;
+    this._isDirty = savedMarkdownOverride !== undefined ? this.computeIsDirty() : false;
     if (isLargeFile(this._markdownText)) {
       logWarn(`Large file detected (${this._uri.fsPath}): editing continues with performance warning`);
     }
@@ -185,10 +208,11 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
     try {
       const serialized = serializeMarkdown(this._doc, this.getSerializeOptions());
-      this._markdownText = serialized;
-      await vscode.workspace.fs.writeFile(targetResource, Buffer.from(serialized, 'utf8'));
+      const output = this._preserveRawText ? this._markdownText : serialized;
+      this._markdownText = output;
+      await vscode.workspace.fs.writeFile(targetResource, Buffer.from(output, 'utf8'));
       this._isDirty = false;
-      this._savedMarkdownText = serialized;
+      this._savedMarkdownText = output;
       this._savedSerializedMarkdownText = undefined;
       this._savedEditIndex = this._editIndex;
     } catch (error) {
@@ -229,6 +253,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._markdownText = diskText;
     this._doc = newDoc;
     this._isRawParseFailed = false;
+    this._preserveRawText = true;
     this._isDirty = false;
     this._editStack = [];
     this._editIndex = -1;
@@ -244,6 +269,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._markdownText = Buffer.from(data).toString('utf8');
     this._doc = parseMarkdown(this._markdownText);
     this._isRawParseFailed = false;
+    this._preserveRawText = true;
     this._isDirty = false;
     this._editStack = [];
     this._editIndex = -1;
@@ -258,8 +284,9 @@ export class MarkdownDocument implements vscode.CustomDocument {
       throw new Error('Cannot backup: Raw Markdown parse failed');
     }
     const serialized = serializeMarkdown(this._doc, this.getSerializeOptions());
-    this._markdownText = serialized;
-    await vscode.workspace.fs.writeFile(destination, Buffer.from(serialized, 'utf8'));
+    const output = this._preserveRawText ? this._markdownText : serialized;
+    this._markdownText = output;
+    await vscode.workspace.fs.writeFile(destination, Buffer.from(output, 'utf8'));
   }
 
   private _tablePipeAlignmentOverride?: 'aligned' | 'compact';
@@ -328,21 +355,25 @@ export class MarkdownDocument implements vscode.CustomDocument {
       const previousDoc = this._doc;
       const previousText = this._markdownText;
       const previousFailed = this._isRawParseFailed;
+      const previousPreserveRaw = this._preserveRawText;
       this._doc = newDoc;
       this._markdownText = markdown;
       this._isRawParseFailed = false;
+      this._preserveRawText = true;
       this.commitHistoryEdit(
         label,
         {
           doc: previousDoc,
           markdownText: previousText,
           isRawParseFailed: previousFailed,
+          preserveRawText: previousPreserveRaw,
           selection: options?.selectionBefore,
         },
         {
           doc: newDoc,
           markdownText: markdown,
           isRawParseFailed: false,
+          preserveRawText: true,
           selection: options?.selectionAfter,
         },
         options,
@@ -373,6 +404,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     const previous = this._doc;
     const previousText = this._markdownText;
     const previousFailed = this._isRawParseFailed;
+    const previousPreserveRaw = this._preserveRawText;
     this._doc = newDoc;
     this._isRawParseFailed = false;
     const opts = this.getSerializeOptions();
@@ -406,18 +438,21 @@ export class MarkdownDocument implements vscode.CustomDocument {
         : serialized;
 
     this._markdownText = effectiveMarkdownText;
+    this._preserveRawText = false;
     this.commitHistoryEdit(
       label,
       {
         doc: previous,
         markdownText: previousText,
         isRawParseFailed: previousFailed,
+        preserveRawText: previousPreserveRaw,
         selection: options?.selectionBefore,
       },
       {
         doc: newDoc,
         markdownText: effectiveMarkdownText,
         isRawParseFailed: false,
+        preserveRawText: false,
         selection: options?.selectionAfter,
       },
       options,
@@ -450,6 +485,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._doc = entry.before.doc;
     this._markdownText = entry.before.markdownText;
     this._isRawParseFailed = entry.before.isRawParseFailed;
+    this._preserveRawText = entry.before.preserveRawText;
     this._isDirty = this.computeIsDirty();
     this._activeUndoRedoContext = {
       selection: entry.before.selection,
@@ -494,6 +530,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._doc = entry.after.doc;
     this._markdownText = entry.after.markdownText;
     this._isRawParseFailed = entry.after.isRawParseFailed;
+    this._preserveRawText = entry.after.preserveRawText;
     this._isDirty = this.computeIsDirty();
     this._activeUndoRedoContext = {
       selection: entry.after.selection,

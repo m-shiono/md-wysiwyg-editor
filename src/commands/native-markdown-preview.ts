@@ -170,7 +170,12 @@ export function registerNativeMarkdownPreviewCommand(
       isDirty: document?.isDirty === true,
       isRawParseFailed: document?.isRawParseFailed === true,
       save: document
-        ? () => document.save({ isCancellationRequested: false } as vscode.CancellationToken)
+        ? () =>
+            typeof provider.saveCustomDocument === 'function'
+              ? provider.saveCustomDocument(document, {
+                  isCancellationRequested: false,
+                } as vscode.CancellationToken)
+              : document.save({ isCancellationRequested: false } as vscode.CancellationToken)
         : undefined,
     });
   };

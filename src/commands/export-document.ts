@@ -389,7 +389,11 @@ async function ensureCleanForExport(
     if (customDoc?.isDirty) {
       const cts = new vscode.CancellationTokenSource();
       try {
-        await customDoc.save(cts.token);
+        if (typeof provider.saveCustomDocument === 'function') {
+          await provider.saveCustomDocument(customDoc, cts.token);
+        } else {
+          await customDoc.save(cts.token);
+        }
       } finally {
         cts.dispose();
       }

@@ -538,6 +538,8 @@ let pendingRawSelectionBefore: EditorSelectionSnapshot | undefined;
 let lastCommittedRawSelection: EditorSelectionSnapshot | undefined;
 let lastSyncedRawText = "";
 let rawLineEnding: "\r\n" | "\n" = "\n";
+let awaitingRawModeSync = false;
+let rawEditedSinceModeSwitch = false;
 
 function normalizeRawForTextarea(text: string): string {
   return text.replace(/\r\n/g, "\n");
@@ -2930,8 +2932,9 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
 function setModeUi(mode: EditorMode): void {
   const previousMode = editorMode;
   if (previousMode === "markdown" && mode !== "markdown") {
+    isVisualComposing = false;
     flushFrontmatterEditsBeforeModeLeave();
-    flushPendingVisualUpdate();
+    flushPendingVisualUpdate(true);
   }
   if (previousMode !== mode) {
     visualUndoTracker.reset();
@@ -3650,10 +3653,12 @@ function attachUndoRedoShortcuts(): void {
       event.preventDefault();
       event.stopPropagation();
       if (editorMode === "markdown") {
+        isVisualComposing = false;
         flushFrontmatterEditsBeforeModeLeave();
-        flushPendingVisualUpdate();
+        flushPendingVisualUpdate(true);
       } else if (editorMode === "raw") {
-        flushPendingRawUpdate();
+        isRawComposing = false;
+        flushPendingRawUpdate(true);
       }
       visualUndoTracker.reset();
       rawUndoTracker.reset();
@@ -3668,13 +3673,16 @@ function attachUndoRedoShortcuts(): void {
   );
 }
 
-/** Flush pending Raw debounce before leaving Raw or performing undo/redo. */
-function flushPendingRawUpdate(): void {
-  if (!rawUpdateTimer) {
+/** Flush pending Raw debounce before leaving Raw, saving, or performing undo/redo. */
+function flushPendingRawUpdate(forceCheckUnsynced = false): void {
+  const hadTimer = !!rawUpdateTimer;
+  if (rawUpdateTimer) {
+    clearTimeout(rawUpdateTimer);
+    rawUpdateTimer = undefined;
+  }
+  if (!hadTimer && !forceCheckUnsynced) {
     return;
   }
-  clearTimeout(rawUpdateTimer);
-  rawUpdateTimer = undefined;
   if (readonly) {
     pendingRawGroupId = undefined;
     pendingRawSelectionBefore = undefined;
@@ -3775,13 +3783,39 @@ function sendPendingVisualUpdate(forceCommandGroup = false): void {
   checkTableLimitsFromEditor(editor, json);
 }
 
-function flushPendingVisualUpdate(): void {
-  if (!visualUpdateTimer) {
+function flushPendingVisualUpdate(forceCheckUnsynced = false): void {
+  const hadTimer = !!visualUpdateTimer;
+  if (visualUpdateTimer) {
+    clearTimeout(visualUpdateTimer);
+    visualUpdateTimer = undefined;
+  }
+  if (!hadTimer && !forceCheckUnsynced) {
     return;
   }
-  clearTimeout(visualUpdateTimer);
-  visualUpdateTimer = undefined;
   sendPendingVisualUpdate(false);
+}
+
+/** Flush active editor edits (Raw or Visual) before save/blur/visibility change. */
+function flushActiveEditorEdits(resetComposing = false): void {
+  if (readonly) {
+    return;
+  }
+  if (editorMode === "raw") {
+    if (resetComposing) {
+      isRawComposing = false;
+    }
+    if (!isRawComposing) {
+      flushPendingRawUpdate(true);
+    }
+  } else if (editorMode === "markdown") {
+    if (resetComposing) {
+      isVisualComposing = false;
+    }
+    if (!isVisualComposing) {
+      flushFrontmatterEditsBeforeModeLeave();
+      flushPendingVisualUpdate(true);
+    }
+  }
 }
 
 function resolveVisualInputMeta(
@@ -3950,6 +3984,19 @@ function attachVisualInputHandlers(): void {
     },
     true,
   );
+
+  editorEl.addEventListener("focusout", (event: FocusEvent) => {
+    if (readonly || editorMode !== "markdown") {
+      return;
+    }
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && editorEl.contains(nextTarget)) {
+      return;
+    }
+    isVisualComposing = false;
+    flushFrontmatterEditsBeforeModeLeave();
+    flushPendingVisualUpdate(true);
+  });
 
   editorEl.addEventListener(
     "beforeinput",
@@ -4286,6 +4333,31 @@ function attachCommonHandlers(): void {
   attachRawEditorHandlers();
   attachPreviewGuard();
   attachImageEditingHandlers();
+  if (document.body.dataset.saveFlushBound !== "1") {
+    document.body.dataset.saveFlushBound = "1";
+    document.addEventListener(
+      "keydown",
+      (event: KeyboardEvent) => {
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          event.key.toLowerCase() === "s"
+        ) {
+          // Do not preventDefault — VS Code must still perform Save.
+          flushActiveEditorEdits(true);
+        }
+      },
+      true,
+    );
+    window.addEventListener("blur", () => {
+      flushActiveEditorEdits(true);
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        flushActiveEditorEdits(true);
+      }
+    });
+  }
 }
 
 function ensureTipTapInitialized(): void {
@@ -4299,8 +4371,12 @@ function ensureTipTapInitialized(): void {
 }
 
 function applyMode(mode: EditorMode, notifyHost: boolean): void {
-  if (editorMode === "raw" && mode !== "raw") {
-    flushPendingRawUpdate();
+  const previousMode = editorMode;
+  if (previousMode === "raw" && mode !== "raw") {
+    isRawComposing = false;
+    awaitingRawModeSync = false;
+    rawEditedSinceModeSwitch = false;
+    flushPendingRawUpdate(true);
   }
   if (
     (mode === "markdown" || mode === "preview") &&
@@ -4312,8 +4388,15 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
   hideLinkPopover();
   hideSlashMenu();
   if (mode === "raw") {
+    const enteringRawFromOtherMode = notifyHost && previousMode !== "raw";
+    if (enteringRawFromOtherMode) {
+      awaitingRawModeSync = true;
+      rawEditedSinceModeSwitch = false;
+    }
+    const skipOverwrite =
+      !notifyHost && previousMode === "raw" && rawEditedSinceModeSwitch;
     const raw = getRawEditor();
-    if (raw) {
+    if (raw && !skipOverwrite) {
       rawLineEnding = latestMarkdownText.includes("\r\n") ? "\r\n" : "\n";
       const normalized = normalizeRawForTextarea(latestMarkdownText);
       suppressRawUpdate = true;
@@ -4747,6 +4830,8 @@ function attachRawEditorHandlers(): void {
     raw.value = updatedText;
     raw.setSelectionRange(newCursorStart, newCursorEnd);
     suppressRawUpdate = false;
+    rawEditedSinceModeSwitch = true;
+    awaitingRawModeSync = false;
     lastSyncedRawText = updatedText;
     lastCommittedRawSelection = selectionAfter;
     pendingRawGroupId = undefined;
@@ -4798,6 +4883,15 @@ function attachRawEditorHandlers(): void {
     }
   });
 
+  raw.addEventListener("blur", () => {
+    if (readonly || editorMode !== "raw") {
+      isRawComposing = false;
+      return;
+    }
+    isRawComposing = false;
+    flushPendingRawUpdate(true);
+  });
+
   raw.addEventListener("compositionstart", () => {
     if (readonly || editorMode !== "raw") {
       return;
@@ -4839,6 +4933,21 @@ function attachRawEditorHandlers(): void {
     if (ie.isComposing) {
       return;
     }
+    if (ie.inputType === "historyUndo" || ie.inputType === "historyRedo") {
+      ie.preventDefault();
+      flushPendingRawUpdate(true);
+      visualUndoTracker.reset();
+      rawUndoTracker.reset();
+      nextVisualInputMeta = null;
+      pendingVisualGroupId = undefined;
+      pendingVisualSelectionBefore = undefined;
+      pendingRawGroupId = undefined;
+      pendingRawSelectionBefore = undefined;
+      vscode.postMessage({
+        type: ie.inputType === "historyRedo" ? "requestRedo" : "requestUndo",
+      });
+      return;
+    }
     const meta = resolveRawInputMeta(ie, raw);
     const nextGroupId = rawUndoTracker.nextGroupId(meta);
     if (
@@ -4865,6 +4974,8 @@ function attachRawEditorHandlers(): void {
     ) {
       return;
     }
+    rawEditedSinceModeSwitch = true;
+    awaitingRawModeSync = false;
     if (!pendingRawGroupId) {
       const inferred = inferRawInputMetaFromDiff(lastSyncedRawText, raw.value);
       pendingRawGroupId = rawUndoTracker.nextGroupId(inferred);
@@ -6060,7 +6171,16 @@ window.addEventListener("message", (event) => {
       }
       if (typeof message.docJson !== "string") {
         // Markdown-originated sync (TC-067): markdownText only.
-        scheduleRawTextUpdate(latestMarkdownText);
+        if (
+          editorMode === "raw" &&
+          awaitingRawModeSync &&
+          !rawEditedSinceModeSwitch
+        ) {
+          syncRawTextFromHost(latestMarkdownText, true);
+          awaitingRawModeSync = false;
+        } else {
+          scheduleRawTextUpdate(latestMarkdownText);
+        }
         scheduleCursorStatusUpdate();
         renderOutline();
         break;
@@ -6132,6 +6252,15 @@ window.addEventListener("message", (event) => {
       break;
     case "requestCopy":
       void copySelectionToClipboard(!!message.plainTextOnly);
+      break;
+    case "flushBeforeSave":
+      flushActiveEditorEdits(true);
+      if (typeof message.requestId === "string") {
+        vscode.postMessage({
+          type: "flushComplete",
+          requestId: message.requestId,
+        });
+      }
       break;
     case "tableLimitWarning": {
       const el = document.getElementById("table-warning");

@@ -92,7 +92,7 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
         'markdown-editor-provider must not re-sync open tabs on config change',
       );
       assert.ok(
-        providerSrc.includes('this.modeStateFor(document, true)'),
+        providerSrc.includes('this.modeStateForPanel(document, webviewPanel, true)'),
         'resolveCustomEditor must still read defaultMode when opening a new editor',
       );
     });
