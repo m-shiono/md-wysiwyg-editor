@@ -342,9 +342,6 @@ body[data-readonly='true'] #link-input-bar {
   border-bottom-color: var(--vscode-inputValidation-errorBorder);
 }
 
-#link-input-bar.hidden,
-#table-warning.hidden,
-#raw-parse-banner.hidden,
 .hidden {
   display: none !important;
 }
@@ -375,10 +372,6 @@ body[data-readonly='true'] #link-input-bar {
   background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background));
   overflow: hidden;
   pointer-events: auto;
-}
-
-#outline-panel.hidden {
-  display: none !important;
 }
 
 .outline-header {
@@ -466,10 +459,6 @@ body[data-readonly='true'] #link-input-bar {
   width: 100%;
   display: flex;
   overflow: hidden;
-}
-
-#raw-editor-container.hidden {
-  display: none !important;
 }
 
 #raw-line-numbers {
@@ -883,10 +872,6 @@ img[data-align="right"] {
   font-size: 12px;
 }
 
-.image-popover.hidden {
-  display: none;
-}
-
 .image-popover button {
   background: var(--vscode-button-secondaryBackground);
   color: var(--vscode-button-secondaryForeground);
@@ -899,6 +884,21 @@ img[data-align="right"] {
 
 .image-popover button:hover {
   background: var(--vscode-button-secondaryHoverBackground);
+}
+
+.image-popover button.active {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.image-popover input[type="text"] {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border));
+  border-radius: 2px;
+  padding: 2px 4px;
+  font-size: 11px;
+  width: 90px;
 }
 
 .link-popover {
@@ -914,10 +914,6 @@ img[data-align="right"] {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-}
-
-.link-popover.hidden {
-  display: none !important;
 }
 
 .link-popover-url {
@@ -962,10 +958,6 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
-.slash-menu.hidden {
-  display: none !important;
-}
-
 .slash-menu-item {
   display: flex;
   flex-direction: column;
@@ -1000,21 +992,6 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
   line-height: 1.3;
 }
 
-.image-popover button.active {
-  background: var(--vscode-button-background);
-  color: var(--vscode-button-foreground);
-}
-
-.image-popover input[type="text"] {
-  background: var(--vscode-input-background);
-  color: var(--vscode-input-foreground);
-  border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border));
-  border-radius: 2px;
-  padding: 2px 4px;
-  font-size: 11px;
-  width: 90px;
-}
-
 #image-lightbox {
   position: fixed;
   inset: 0;
@@ -1022,10 +999,6 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-#image-lightbox.hidden {
-  display: none;
 }
 
 .lightbox-backdrop {
@@ -1183,7 +1156,9 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
   fill: none;
 }
 
-.mermaid-error {
+.mermaid-error,
+.plantuml-error,
+.katex-error {
   color: var(--vscode-errorForeground);
   background: var(--vscode-inputValidation-errorBackground);
   font-size: 0.9em;
@@ -1191,7 +1166,9 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
   border-radius: 4px;
 }
 
-.mermaid-source {
+.mermaid-source,
+.plantuml-source,
+.math-source {
   font-family: var(--vscode-editor-font-family);
   font-size: 0.85em;
   white-space: pre-wrap;
@@ -1201,6 +1178,8 @@ body[data-readonly='true'] .link-popover button[data-link-action="unlink"] {
 }
 
 .mermaid-source .ProseMirror-trailingBreak,
+.plantuml-source .ProseMirror-trailingBreak,
+.math-source .ProseMirror-trailingBreak,
 .ProseMirror pre .ProseMirror-trailingBreak {
   display: none;
 }
@@ -1209,7 +1188,8 @@ body[data-mode='preview'] .mermaid-source {
   display: none;
 }
 
-.plantuml-block {
+.plantuml-block,
+.math-block {
   margin: 1rem 0;
 }
 
@@ -1227,33 +1207,8 @@ body[data-mode='preview'] .mermaid-source {
   height: auto;
 }
 
-.plantuml-error {
-  color: var(--vscode-errorForeground);
-  background: var(--vscode-inputValidation-errorBackground);
-  font-size: 0.9em;
-  padding: 8px;
-  border-radius: 4px;
-}
-
-.plantuml-source {
-  font-family: var(--vscode-editor-font-family);
-  font-size: 0.85em;
-  white-space: pre-wrap;
-  background: var(--vscode-textCodeBlock-background);
-  padding: 8px;
-  margin-top: 8px;
-}
-
-.plantuml-source .ProseMirror-trailingBreak {
-  display: none;
-}
-
 body[data-mode='preview'] .plantuml-source {
   display: none;
-}
-
-.math-block {
-  margin: 1rem 0;
 }
 
 .math-preview {
@@ -1264,27 +1219,6 @@ body[data-mode='preview'] .plantuml-source {
   padding: 12px;
   background: var(--vscode-editor-background);
   font-size: 1.1em;
-}
-
-.katex-error {
-  color: var(--vscode-errorForeground);
-  background: var(--vscode-inputValidation-errorBackground);
-  font-size: 0.9em;
-  padding: 8px;
-  border-radius: 4px;
-}
-
-.math-source {
-  font-family: var(--vscode-editor-font-family);
-  font-size: 0.85em;
-  white-space: pre-wrap;
-  background: var(--vscode-textCodeBlock-background);
-  padding: 8px;
-  margin-top: 8px;
-}
-
-.math-source .ProseMirror-trailingBreak {
-  display: none;
 }
 
 body[data-mode='preview'] .math-source {
@@ -1304,6 +1238,7 @@ body[data-mode='preview'] .math-source {
 /* Preview RO styling — typography lives on #editor .ProseMirror so UI chrome is unaffected */
 body[data-mode='preview'] #editor .ProseMirror {
   opacity: 1;
+  caret-color: transparent;
 }
 
 .ProseMirror[contenteditable='false'] {
@@ -1313,10 +1248,6 @@ body[data-mode='preview'] #editor .ProseMirror {
 /* Preview: strict RO — allow text selection for copying; scroll remains on #editor (overflow: auto) */
 body[data-mode='preview'] #editor {
   user-select: text;
-}
-
-body[data-mode='preview'] #editor .ProseMirror {
-  caret-color: transparent;
 }
 
 body[data-mode='preview'] #toolbar,
@@ -1346,10 +1277,6 @@ body[data-mode='preview'] .frontmatter-block {
   border-radius: 3px;
   font-family: var(--vscode-font-family);
   font-size: 12px;
-}
-
-#find-widget.hidden {
-  display: none !important;
 }
 
 .find-widget-row {

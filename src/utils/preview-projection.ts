@@ -9,16 +9,7 @@ import { renderMarpPreviewFragment, type MarpRenderOptions } from './marp-render
 import { isMarpDocument } from './is-marp-document';
 import type { WebviewOutboundMessage } from '../webviews/messages';
 
-export type PreviewSurface = 'tiptap' | 'marp';
-
-/** Host → Webview docJson projection with image URI rewrite (display only). */
-export function projectDocJsonForDisplay(
-  docJson: string,
-  mdUri: MdFileUri,
-  webview: WebviewUriResolver,
-): string {
-  return rewriteImageUrisInDocJson(docJson, mdUri, webview);
-}
+type PreviewSurface = 'tiptap' | 'marp';
 
 /** Apply display-only image URI rewrite to outbound Host → Webview messages. */
 export function applyDisplayUriRewrite(
@@ -30,13 +21,13 @@ export function applyDisplayUriRewrite(
     case 'init':
       return {
         ...message,
-        docJson: projectDocJsonForDisplay(message.docJson, mdUri, webview),
+        docJson: rewriteImageUrisInDocJson(message.docJson, mdUri, webview),
       };
     case 'docUpdated':
       if (typeof message.docJson === 'string') {
         return {
           ...message,
-          docJson: projectDocJsonForDisplay(message.docJson, mdUri, webview),
+          docJson: rewriteImageUrisInDocJson(message.docJson, mdUri, webview),
         };
       }
       return message;

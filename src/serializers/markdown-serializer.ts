@@ -8,25 +8,13 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
 import { gfmTaskListItemFromMarkdown, gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { gfmTableToMarkdown } from 'mdast-util-gfm-table';
-import { sanitizeHtml } from '../utils/sanitize';
+import { sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
 import {
   convertTableToGfmAtIndex,
+  extractAlignFromAttrString,
   flattenTipTapNodesToText,
-  setColumnAlignment,
-  moveTableRow,
-  moveTableColumn,
-  duplicateTableRow,
-  normalizeTableRowCellTypes,
-  type ColumnAlignment,
+  mapTableAtIndex,
 } from '../utils/table-convert';
-export {
-  setColumnAlignment,
-  moveTableRow,
-  moveTableColumn,
-  duplicateTableRow,
-  normalizeTableRowCellTypes,
-  type ColumnAlignment,
-};
 export * from '../utils/image-operations';
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
@@ -54,7 +42,7 @@ export interface SerializeOptions {
   tablePipeAlignment?: TablePipeAlignment;
 }
 
-export interface CreateInsertTableDocOptions {
+interface CreateInsertTableDocOptions {
   insertTableFormat: TableFormat;
   rows?: number;
   cols?: number;
@@ -168,8 +156,26 @@ export function roundTrip(markdown: string): string {
 
 function normalizeGfmTableDelimiters(markdown: string): string {
   const lines = markdown.split('\n');
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const char = fenceMatch[1][0] as '`' | '~';
+      const len = fenceMatch[1].length;
+      if (fenceChar === null) {
+        fenceChar = char;
+        fenceLen = len;
+      } else if (char === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    if (fenceChar !== null) {
+      continue;
+    }
     if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) {
       continue;
     }
@@ -313,7 +319,7 @@ function mdastToTipTap(
       };
     }
     case 'table': {
-      const tableNode = gfmTableToHtmlTable(node, context);
+      const tableNode = gfmTableToHtmlTable(node);
       const source = isTopLevel
         ? extractTopLevelGfmTableSource(context.parseSource, node)
         : undefined;
@@ -596,7 +602,7 @@ function inferTableFormat(attrs?: Record<string, unknown>): TableFormat {
   return 'gfm';
 }
 
-function gfmTableToHtmlTable(table: Table, _context: MdastToTipTapContext): TipTapNode {
+function gfmTableToHtmlTable(table: Table): TipTapNode {
   const rows = table.children.map((row: TableRow, rowIndex: number) => {
     const cells = row.children.map((cell: TableCell, colIndex: number) => {
       const colAlign = table.align?.[colIndex] ?? null;
@@ -621,25 +627,6 @@ function gfmTableToHtmlTable(table: Table, _context: MdastToTipTapContext): TipT
     attrs: { tableFormat: 'gfm', gfmSource: true, converted: false },
     content: rows,
   };
-}
-
-function extractCellAlignFromAttrs(attrStr: string): 'left' | 'center' | 'right' | null {
-  const alignMatch = attrStr.match(/\b(?:data-)?align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if (alignMatch) {
-    const val = (alignMatch[1] ?? alignMatch[2] ?? alignMatch[3] ?? '').trim().toLowerCase();
-    if (val === 'left' || val === 'center' || val === 'right') {
-      return val;
-    }
-  }
-  const styleMatch = attrStr.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if (styleMatch) {
-    const styleVal = styleMatch[1] ?? styleMatch[2] ?? styleMatch[3] ?? '';
-    const textAlignMatch = styleVal.match(/text-align\s*:\s*(left|center|right)\b/i);
-    if (textAlignMatch) {
-      return textAlignMatch[1].toLowerCase() as 'left' | 'center' | 'right';
-    }
-  }
-  return null;
 }
 
 function htmlToTipTap(node: Html): TipTapNode {
@@ -676,10 +663,7 @@ function htmlToTipTap(node: Html): TipTapNode {
  * Parse HTML `<table>` into an editable TipTap table model (AD-005).
  * Prefer structured rows/cells over atom htmlBlock so WYSIWYG edits persist.
  */
-export function parseHtmlTableToTipTap(
-  rawHtml: string,
-  tableFormat: TableFormat = 'html',
-): TipTapNode | null {
+function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
   // Strip dangerous scripts/handlers first, then extract alignment (including style="text-align:...") before sanitizeHtml strips style
   const withoutScripts = rawHtml
     .replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
@@ -702,11 +686,11 @@ export function parseHtmlTableToTipTap(
       const attrStr = cellMatch[2] ?? '';
       const rawInner = cellMatch[3] ?? '';
       const sanitizedInner = sanitizeHtml(rawInner);
-      const cellAlign = extractCellAlignFromAttrs(attrStr) ?? colAlignments[colIndex] ?? null;
+      const cellAlign = extractAlignFromAttrString(attrStr) ?? colAlignments[colIndex] ?? null;
       if (cellAlign && !colAlignments[colIndex]) {
         colAlignments[colIndex] = cellAlign;
       }
-      const isHeader = rows.length === 0 ? tag === 'th' || tableFormat === 'gfm' : tag === 'th' && tableFormat === 'html';
+      const isHeader = tag === 'th';
       const cellType = isHeader ? 'tableHeader' : 'tableCell';
       return {
         type: cellType,
@@ -734,9 +718,9 @@ export function parseHtmlTableToTipTap(
   return {
     type: 'table',
     attrs: {
-      tableFormat,
-      gfmSource: tableFormat === 'gfm',
-      converted: tableFormat === 'html',
+      tableFormat: 'html',
+      gfmSource: false,
+      converted: true,
     },
     content: rows,
   };
@@ -747,7 +731,7 @@ function htmlCellInnerToTipTap(inner: string): TipTapNode[] {
   if (listMatch) {
     const items = [...listMatch[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => {
       const checked = /type\s*=\s*["']?checkbox/i.test(m[1]) && /\bchecked\b/i.test(m[1]);
-      const text = stripHtmlTags(m[1]).trim();
+      const text = stripHtmlTagsToText(m[1]).trim();
       if (/type\s*=\s*["']?checkbox/i.test(m[1])) {
         return {
           type: 'taskItem',
@@ -769,7 +753,7 @@ function htmlCellInnerToTipTap(inner: string): TipTapNode[] {
     ];
   }
   const withBreaks = inner.replace(/<br\s*\/?>/gi, '\n');
-  const text = stripHtmlTags(withBreaks);
+  const text = stripHtmlTagsToText(withBreaks);
   const lines = text.split('\n');
   if (lines.length <= 1) {
     return [
@@ -783,10 +767,6 @@ function htmlCellInnerToTipTap(inner: string): TipTapNode[] {
     type: 'paragraph',
     content: line ? [{ type: 'text', text: line }] : [],
   }));
-}
-
-function stripHtmlTags(html: string): string {
-  return html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
 }
 
 function extractRawText(node: Content): string {
@@ -866,25 +846,13 @@ function tipTapNodeToMdast(node: TipTapNode): Content | undefined {
     case 'horizontalRule':
       return { type: 'thematicBreak' };
     case 'image': {
-      const cleanSrc = cleanImageSrc(node.attrs?.src as string, node.attrs?.originalSrc as string);
-      const width = typeof node.attrs?.width === 'string' && node.attrs.width.trim() ? node.attrs.width.trim() : null;
-      const align = (node.attrs?.align === 'left' || node.attrs?.align === 'center' || node.attrs?.align === 'right') ? node.attrs.align : null;
-      if (width || align) {
-        return {
-          type: 'html',
-          value: serializeHtmlImageTag(node.attrs, cleanSrc),
-        };
+      const phrasing = tipTapImageToMdastPhrasing(node);
+      if (phrasing.type === 'html') {
+        return phrasing;
       }
       return {
         type: 'paragraph',
-        children: [
-          {
-            type: 'image',
-            url: cleanSrc,
-            alt: (node.attrs?.alt as string) ?? '',
-            title: (node.attrs?.title as string | null | undefined) ?? null,
-          },
-        ],
+        children: [phrasing],
       };
     }
     case 'taskList':
@@ -920,26 +888,37 @@ function pushGfmCellBreak(result: PhrasingContent[]): void {
   result.push({ type: 'html', value: GFM_CELL_BREAK_HTML });
 }
 
+function tipTapImageToMdastPhrasing(node: TipTapNode): PhrasingContent {
+  const cleanSrc = cleanImageSrc(node.attrs?.src as string, node.attrs?.originalSrc as string);
+  const width =
+    typeof node.attrs?.width === 'string' && node.attrs.width.trim()
+      ? node.attrs.width.trim()
+      : null;
+  const align =
+    node.attrs?.align === 'left' ||
+    node.attrs?.align === 'center' ||
+    node.attrs?.align === 'right'
+      ? node.attrs.align
+      : null;
+  if (width || align) {
+    return {
+      type: 'html',
+      value: serializeHtmlImageTag(node.attrs, cleanSrc),
+    };
+  }
+  return {
+    type: 'image',
+    url: cleanSrc,
+    alt: (node.attrs?.alt as string) ?? '',
+    title: (node.attrs?.title as string | null | undefined) ?? null,
+  };
+}
+
 function tipTapPhrasingToMdast(nodes: TipTapNode[]): PhrasingContent[] {
   const result: PhrasingContent[] = [];
   for (const node of nodes) {
     if (node.type === 'image') {
-      const cleanSrc = cleanImageSrc(node.attrs?.src as string, node.attrs?.originalSrc as string);
-      const width = typeof node.attrs?.width === 'string' && node.attrs.width.trim() ? node.attrs.width.trim() : null;
-      const align = (node.attrs?.align === 'left' || node.attrs?.align === 'center' || node.attrs?.align === 'right') ? node.attrs.align : null;
-      if (width || align) {
-        result.push({
-          type: 'html',
-          value: serializeHtmlImageTag(node.attrs, cleanSrc),
-        });
-      } else {
-        result.push({
-          type: 'image',
-          url: cleanSrc,
-          alt: (node.attrs?.alt as string) ?? '',
-          title: (node.attrs?.title as string | null | undefined) ?? null,
-        });
-      }
+      result.push(tipTapImageToMdastPhrasing(node));
       continue;
     }
     if (node.type === 'hardBreak') {
@@ -1044,37 +1023,24 @@ function cellToPhrasing(nodes: TipTapNode[]): PhrasingContent[] {
   return text ? [{ type: 'text', value: text }] : [];
 }
 
-function mapTableAtIndex(
-  doc: TipTapDoc,
-  tableIndex: number,
-  transform: (table: TipTapNode) => TipTapNode,
-): TipTapDoc {
-  let index = 0;
-  const content = doc.content.map((node) => {
-    if (node.type !== 'table') {
-      return node;
-    }
-    if (index === tableIndex) {
-      index += 1;
-      return transform(node);
-    }
-    index += 1;
-    return node;
-  });
-  return { type: 'doc', content };
-}
-
 function tableToHtmlBlock(node: TipTapNode): Html {
   // Prefer live TipTap table content so WYSIWYG edits are persisted (AD-005).
-  if (node.content && node.content.length > 0) {
-    const html = tipTapTableToHtml(node);
-    return { type: 'html', value: '\n' + html + '\n' };
-  }
-  if (node.attrs?.html && typeof node.attrs.html === 'string') {
+  if (
+    (!node.content || node.content.length === 0) &&
+    typeof node.attrs?.html === 'string' &&
+    node.attrs.html
+  ) {
     return { type: 'html', value: '\n' + node.attrs.html + '\n' };
   }
   const html = tipTapTableToHtml(node);
   return { type: 'html', value: '\n' + html + '\n' };
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function tipTapTableToHtml(node: TipTapNode): string {
@@ -1095,11 +1061,14 @@ function tipTapTableToHtml(node: TipTapNode): string {
       const inner = (cell.content ?? [])
         .map((c) => {
           if (c.type === 'paragraph') {
-            return (c.content ?? []).map((t) => t.text ?? '').join('');
+            return (c.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('');
           }
           if (c.type === 'bulletList') {
             const items = (c.content ?? [])
-              .map((li) => `<li>${(li.content ?? []).map((p) => (p.content ?? []).map((t) => t.text ?? '').join('')).join('')}</li>`)
+              .map(
+                (li) =>
+                  `<li>${(li.content ?? []).map((p) => (p.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('')).join('')}</li>`,
+              )
               .join('');
             return `<ul>${items}</ul>`;
           }
@@ -1107,7 +1076,7 @@ function tipTapTableToHtml(node: TipTapNode): string {
             const items = (c.content ?? [])
               .map(
                 (li) =>
-                  `<li><input type="checkbox"${li.attrs?.checked ? ' checked' : ''} disabled /> ${(li.content ?? []).map((p) => (p.content ?? []).map((t) => t.text ?? '').join('')).join('')}</li>`,
+                  `<li><input type="checkbox"${li.attrs?.checked ? ' checked' : ''} disabled /> ${(li.content ?? []).map((p) => (p.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('')).join('')}</li>`,
               )
               .join('');
             return `<ul>${items}</ul>`;
@@ -1115,7 +1084,7 @@ function tipTapTableToHtml(node: TipTapNode): string {
           return '';
         })
         .join('<br/>');
-      html += `    <${tag}${alignAttr}>${sanitizeHtml(inner)}</${tag}>\n`;
+      html += `    <${tag}${alignAttr}>${inner}</${tag}>\n`;
     }
     html += '  </tr>\n';
   }
@@ -1175,13 +1144,8 @@ export function jsonToDoc(json: string): TipTapDoc {
   return JSON.parse(json) as TipTapDoc;
 }
 
-/** Check if document contains parseable content. */
-export function canSerialize(doc: TipTapDoc): boolean {
-  return doc.type === 'doc' && Array.isArray(doc.content);
-}
-
 /** Large file threshold (RK-004). */
-export const LARGE_FILE_THRESHOLD_BYTES = 500 * 1024;
+const LARGE_FILE_THRESHOLD_BYTES = 500 * 1024;
 
 export function isLargeFile(content: string): boolean {
   return Buffer.byteLength(content, 'utf8') > LARGE_FILE_THRESHOLD_BYTES;

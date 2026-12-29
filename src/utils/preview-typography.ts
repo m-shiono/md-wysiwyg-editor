@@ -1,12 +1,12 @@
-export const DEFAULT_PREVIEW_FONT_FAMILY =
+const DEFAULT_PREVIEW_FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif';
-export const DEFAULT_PREVIEW_FONT_SIZE = 14;
-export const MIN_PREVIEW_FONT_SIZE = 8;
-export const MAX_PREVIEW_FONT_SIZE = 64;
-export const DEFAULT_PREVIEW_LINE_HEIGHT = 1.6;
-export const MIN_PREVIEW_LINE_HEIGHT = 1.0;
-export const MAX_PREVIEW_LINE_HEIGHT = 4.0;
-export const MAX_PREVIEW_FONT_FAMILY_LENGTH = 512;
+const DEFAULT_PREVIEW_FONT_SIZE = 14;
+const MIN_PREVIEW_FONT_SIZE = 8;
+const MAX_PREVIEW_FONT_SIZE = 64;
+const DEFAULT_PREVIEW_LINE_HEIGHT = 1.6;
+const MIN_PREVIEW_LINE_HEIGHT = 1.0;
+const MAX_PREVIEW_LINE_HEIGHT = 4.0;
+const MAX_PREVIEW_FONT_FAMILY_LENGTH = 512;
 export const PREVIEW_TYPOGRAPHY_STYLE_ID = 'md-preview-typography';
 
 export interface PreviewTypographyConfig {
@@ -15,13 +15,13 @@ export interface PreviewTypographyConfig {
   lineHeight: number;
 }
 
-export interface RawPreviewTypographyInput {
+interface RawPreviewTypographyInput {
   fontFamily?: unknown;
   fontSize?: unknown;
   lineHeight?: unknown;
 }
 
-export interface PreviewTypographyUpdatedMessage {
+interface PreviewTypographyUpdatedMessage {
   type: 'previewTypographyUpdated';
   fontFamily: string;
   fontSize: number;

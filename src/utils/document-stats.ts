@@ -1,6 +1,6 @@
 import type { EditorMode } from './editor-mode';
 
-export interface DocumentStats {
+interface DocumentStats {
   charCount: number;
   wordCount: number;
   lineCount: number;

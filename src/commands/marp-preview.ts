@@ -2,16 +2,10 @@ import * as vscode from 'vscode';
 import { sanitizeHtml } from '../utils/sanitize';
 import { logError } from '../utils/logger';
 import { NO_MARP_MESSAGE } from '../utils/marp-constants';
-import { isMarpDocument } from '../utils/is-marp-document';
 import { renderMarpPreviewFragment } from '../utils/marp-render';
 import { getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
 import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
-
-export { NO_MARP_MESSAGE, isMarpDocument };
-
-function getMarpImgRoots(uri: vscode.Uri): vscode.Uri[] {
-  return getAllowedImageRoots(uri);
-}
+import { getDocumentText } from './export-document';
 
 export class MarpPreviewManager {
   private panel: vscode.WebviewPanel | undefined;
@@ -23,7 +17,7 @@ export class MarpPreviewManager {
   async show(uri: vscode.Uri, content: string): Promise<void> {
     const localResourceRoots = [
       vscode.Uri.joinPath(this.context.extensionUri, 'media'),
-      ...getMarpImgRoots(uri),
+      ...getAllowedImageRoots(uri),
     ];
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel(
@@ -45,10 +39,11 @@ export class MarpPreviewManager {
         enableScripts: false,
         localResourceRoots,
       };
+      this.panel.reveal?.(vscode.ViewColumn.Beside);
     }
     this.currentUri = uri;
     this.lastRenderedContent = content;
-    this.panel.title = `Marp Preview — ${uri.path.split('/').pop() ?? 'document'}`;
+    this.panel.title = `Marp Preview — ${uri.path.split('/').pop() || 'document'}`;
     this.panel.webview.html = this.renderHtml(uri, content);
   }
 
@@ -64,11 +59,6 @@ export class MarpPreviewManager {
 
   private renderHtml(uri: vscode.Uri, content: string): string {
     try {
-      if (!isMarpDocument(content)) {
-        return wrapPreviewHtml(
-          `<div class="guidance"><h2>${NO_MARP_MESSAGE}</h2><p>Add Marp front matter to enable slide preview:</p><pre>---\nmarp: true\n---</pre></div>`,
-        );
-      }
       const fragment = renderMarpPreviewFragment(content, {
         katexFontPath: this.panel!.webview
           .asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'fonts'))
@@ -113,34 +103,27 @@ pre { background: var(--vscode-textBlockQuote-background); padding: 0.5rem; }
 </style></head><body>${body}</body></html>`;
 }
 
-async function resolveMarpSourceContent(uri: vscode.Uri): Promise<string> {
-  const openCustomDoc = getMarkdownEditorProvider()?.getOpenDocument(uri);
-  if (openCustomDoc) {
-    return openCustomDoc.markdownText;
-  }
-  const openTextDoc = vscode.workspace.textDocuments.find(
-    (doc) => doc.uri.toString() === uri.toString(),
-  );
-  if (openTextDoc) {
-    return openTextDoc.getText();
-  }
-  const data = await vscode.workspace.fs.readFile(uri);
-  return Buffer.from(data).toString('utf8');
-}
-
 export function registerMarpPreviewCommand(
   _context: vscode.ExtensionContext,
   manager: MarpPreviewManager,
 ): vscode.Disposable {
+  const showForUri = async (uri: vscode.Uri): Promise<void> => {
+    try {
+      const content = await getDocumentText(uri);
+      await manager.show(uri, content);
+    } catch (error) {
+      logError('Failed to open Marp preview', error);
+      void vscode.window.showErrorMessage(`Failed to open Marp preview: ${uri.fsPath || uri.toString()}`);
+    }
+  };
+
   return vscode.commands.registerCommand('md-wysiwyg-editor.showMarpPreview', async () => {
     const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (
       activeTab?.input instanceof vscode.TabInputCustom &&
       activeTab.input.uri.path.toLowerCase().endsWith('.md')
     ) {
-      const uri = activeTab.input.uri;
-      const content = await resolveMarpSourceContent(uri);
-      await manager.show(uri, content);
+      await showForUri(activeTab.input.uri);
       return;
     }
 
@@ -152,8 +135,7 @@ export function registerMarpPreviewCommand(
 
     const activeCustomUri = getMarkdownEditorProvider()?.getActiveUri();
     if (activeCustomUri && activeCustomUri.path.toLowerCase().endsWith('.md')) {
-      const content = await resolveMarpSourceContent(activeCustomUri);
-      await manager.show(activeCustomUri, content);
+      await showForUri(activeCustomUri);
       return;
     }
 
@@ -163,9 +145,7 @@ export function registerMarpPreviewCommand(
         tab.input instanceof vscode.TabInputCustom &&
         tab.input.uri.path.toLowerCase().endsWith('.md')
       ) {
-        const uri = tab.input.uri;
-        const content = await resolveMarpSourceContent(uri);
-        await manager.show(uri, content);
+        await showForUri(tab.input.uri);
         return;
       }
     }

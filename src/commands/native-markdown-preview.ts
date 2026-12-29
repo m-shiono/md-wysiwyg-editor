@@ -14,9 +14,6 @@ export interface ShowNativeMarkdownPreviewArgs {
   save?: () => Promise<void>;
 }
 
-/** @deprecated Use ShowNativeMarkdownPreviewArgs — kept for call-site compatibility. */
-export type ShowNativeMarkdownPreviewToSideArgs = ShowNativeMarkdownPreviewArgs;
-
 /** Dirty gate — Save / Cancel only (two choices). First showWarningMessage in this module for TC-019. */
 async function promptSaveOrCancelBeforePreview(): Promise<string | undefined> {
   return vscode.window.showWarningMessage(DIRTY_WARNING, 'Save', 'Cancel');
@@ -150,9 +147,6 @@ export async function showNativeMarkdownPreview(
 
   await movePreviewIntoSameGroup(targetGroup, activeIndex);
 }
-
-/** @deprecated Alias of showNativeMarkdownPreview — legacy name for older call sites. */
-export const showNativeMarkdownPreviewToSide = showNativeMarkdownPreview;
 
 export function registerNativeMarkdownPreviewCommand(
   _context: vscode.ExtensionContext,

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { isReadonly, toggleReadonly } from '../utils/readonly-state';
+import { toggleReadonly } from '../utils/readonly-state';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 
 export function registerToggleReadonlyCommand(
@@ -19,11 +19,4 @@ export function registerToggleReadonlyCommand(
       3000,
     );
   });
-}
-
-export function getReadonlyState(
-  context: vscode.ExtensionContext,
-  uri: vscode.Uri,
-): boolean {
-  return isReadonly(context, uri);
 }

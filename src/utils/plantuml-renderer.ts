@@ -2,12 +2,12 @@ import * as child_process from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 
-export interface PlantUmlConfig {
+interface PlantUmlConfig {
   jarPath?: string;
   command?: string;
 }
 
-export interface PlantUmlExecutionOptions {
+interface PlantUmlExecutionOptions {
   timeoutMs?: number;
   config?: PlantUmlConfig;
 }
@@ -33,10 +33,9 @@ export class PlantUmlRenderer {
    * 2. PLANTUML_JAR environment variable (if file exists)
    * 3. Explicit command in config
    * 4. System 'plantuml' command
-   * 5. Fallback 'java' if a standard plantuml.jar is found
    */
-  public resolveExecution(): { command: string; args: string[] } | null {
-    const config = this.configGetter();
+  public resolveExecution(overrideConfig?: PlantUmlConfig): { command: string; args: string[] } {
+    const config = overrideConfig ?? this.configGetter();
 
     // 1. Explicit jarPath
     if (config.jarPath && config.jarPath.trim() !== '') {
@@ -74,10 +73,6 @@ export class PlantUmlRenderer {
     }
 
     const execInfo = this.resolveExecution();
-    if (!execInfo) {
-      this.availabilityCache = false;
-      return false;
-    }
 
     // Test run with -version
     return new Promise<boolean>((resolve) => {
@@ -87,7 +82,7 @@ export class PlantUmlRenderer {
           : ['-version'];
 
         const proc = child_process.spawn(execInfo.command, testArgs, {
-          stdio: ['ignore', 'pipe', 'pipe'],
+          stdio: ['ignore', 'ignore', 'ignore'],
           timeout: 2000,
         });
 
@@ -97,7 +92,7 @@ export class PlantUmlRenderer {
         });
 
         proc.on('close', (code) => {
-          const available = code === 0 || code === null;
+          const available = code === 0;
           this.availabilityCache = available;
           resolve(available);
         });
@@ -123,19 +118,16 @@ export class PlantUmlRenderer {
       normalizedSource = `@startuml\n${normalizedSource}\n@enduml`;
     }
 
-    // Check cache
-    const hash = crypto.createHash('sha256').update(normalizedSource).digest('hex');
+    const execInfo = this.resolveExecution(options?.config);
+
+    // Include resolved command/args in cache key when an explicit config override is supplied
+    const cacheKeyInput = options?.config
+      ? `${execInfo.command}\0${execInfo.args.join('\0')}\0${normalizedSource}`
+      : normalizedSource;
+    const hash = crypto.createHash('sha256').update(cacheKeyInput).digest('hex');
     const cached = this.cache.get(hash);
     if (cached) {
       return cached;
-    }
-
-    const execInfo = options?.config 
-      ? new PlantUmlRenderer(() => options.config!).resolveExecution()
-      : this.resolveExecution();
-
-    if (!execInfo) {
-      return '';
     }
 
     const timeoutMs = options?.timeoutMs ?? 5000;
@@ -162,7 +154,7 @@ export class PlantUmlRenderer {
       let timer: ReturnType<typeof setTimeout>;
       try {
         proc = child_process.spawn(execInfo.command, execInfo.args, {
-          stdio: ['pipe', 'pipe', 'pipe'],
+          stdio: ['pipe', 'pipe', 'ignore'],
         });
       } catch {
         return resolve('');

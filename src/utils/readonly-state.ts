@@ -26,12 +26,3 @@ export async function toggleReadonly(
   await setReadonly(context, uri, next);
   return next;
 }
-
-/** Untitled workspace: RO state is session-only (workspaceState may not persist). */
-export function isPersistableWorkspace(): boolean {
-  const folders = vscode.workspace.workspaceFolders;
-  if (!folders || folders.length === 0) {
-    return false;
-  }
-  return vscode.workspace.name !== undefined;
-}

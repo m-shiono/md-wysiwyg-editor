@@ -1,7 +1,7 @@
 /** Matches a leading YAML front matter fence (`---` … `---`). */
-export const YAML_FRONTMATTER_FENCE_RE = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
+const YAML_FRONTMATTER_FENCE_RE = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
 
-export interface SplitYamlFrontmatterResult {
+interface SplitYamlFrontmatterResult {
   frontmatterBody: string | null;
   body: string;
 }
@@ -27,11 +27,15 @@ export function splitYamlFrontmatter(markdown: string): SplitYamlFrontmatterResu
 }
 
 /** Rejoins front matter inner text and body into a Markdown document string. */
-export function joinYamlFrontmatter(frontmatterBody: string, body: string): string {
+export function joinYamlFrontmatter(
+  frontmatterBody: string,
+  body: string,
+  eol: '\n' | '\r\n' = '\n',
+): string {
   const trimmedBody = body.replace(/^\uFEFF/, '');
-  const prefix = `---\n${frontmatterBody}\n---\n\n`;
+  const prefix = `---${eol}${frontmatterBody}${eol}---${eol}${eol}`;
   if (trimmedBody.length === 0) {
-    return prefix.replace(/\n\n$/, '\n');
+    return `---${eol}${frontmatterBody}${eol}---${eol}`;
   }
   return prefix + trimmedBody;
 }

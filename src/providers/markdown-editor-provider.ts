@@ -1,17 +1,17 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
+import * as crypto from 'crypto';
 import { MarkdownDocument } from './markdown-document';
 import { MarpPreviewManager } from '../commands/marp-preview';
 import {
   convertTableToGfm,
   convertTableToHtml,
   jsonToDoc,
-  serializeMarkdown,
   type TipTapDoc,
 } from '../serializers/markdown-serializer';
 import { getDefaultPlantUmlRenderer } from '../utils/plantuml-renderer';
 import { isReadonly } from '../utils/readonly-state';
-import { checkTableLimits, countTableDimensions } from '../utils/table-limits';
+import { checkTableLimits } from '../utils/table-limits';
 import {
   formatImageFilename,
   getNextImageSequence,
@@ -685,20 +685,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   }
 
   async revertCustomDocument(document: MarkdownDocument): Promise<void> {
-    await document.revert();
     const key = document.uri.toString();
+    await document.revert();
     this._vscodeEditStates.set(key, { undoDepth: 0, saveDepth: 0 });
     this._pendingCleanSync.delete(key);
-    const panels = this._panelsByUri.get(key);
-    if (panels) {
-      for (const panel of panels) {
-        this.postDisplayMessage(document, panel.webview, {
-          type: 'docUpdated',
-          docJson: document.docJson,
-          markdownText: document.markdownText,
-        });
-      }
-    }
   }
 
   private async syncCleanStateWithVsCode(
@@ -918,10 +908,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
   }
 
-  private async updateReadonlyBadge(
+  private updateReadonlyBadge(
     panel: vscode.WebviewPanel,
     readonly: boolean,
-  ): Promise<void> {
+  ): void {
     const rawTitle = panel.title || 'document.md';
     const baseTitle = path.posix.basename(rawTitle).replace(/(?: \(Readonly\))+$/, '');
     panel.title = readonly ? `${baseTitle} (Readonly)` : baseTitle;
@@ -1600,7 +1590,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   <div id="toolbar" role="toolbar" aria-label="Formatting">
     <button type="button" data-cmd="bold" title="Bold" aria-pressed="false"><b>B</b></button>
     <button type="button" data-cmd="italic" title="Italic" aria-pressed="false"><i>I</i></button>
-    <button type="button" data-cmd="strike" title="Strikethrough" aria-pressed="false"><span style="text-decoration:line-through">S</span></button>
+    <button type="button" data-cmd="strike" title="Strikethrough" aria-pressed="false"><s>S</s></button>
     <button type="button" data-cmd="inlineCode" title="Inline Code" aria-pressed="false">\`</button>
     <span class="toolbar-sep" role="separator" aria-hidden="true"></span>
     <button type="button" data-cmd="heading" data-level="1" title="Heading 1" aria-pressed="false">H1</button>
@@ -1767,18 +1757,5 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
 }
 
 function getNonce(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let text = '';
-  for (let i = 0; i < 32; i++) {
-    text += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return text;
+  return crypto.randomBytes(16).toString('hex');
 }
-
-export function countTablesInDoc(docJson: string): number {
-  const doc = JSON.parse(docJson) as TipTapDoc;
-  return doc.content.filter((n) => n.type === 'table').length;
-}
-
-export { countTableDimensions, checkTableLimits, serializeMarkdown };
-export { getWebviewCspContent } from '../utils/csp';

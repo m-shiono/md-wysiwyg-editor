@@ -1,5 +1,8 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { hasAllowedDisplayImageExtension } from './image-numbering';
+
+export { hasAllowedDisplayImageExtension };
 
 export type MdFileUri = {
   fsPath: string;
@@ -11,18 +14,6 @@ export type MdFileUri = {
 export type WebviewUriResolver = {
   asWebviewUri: (uri: MdFileUri) => { toString(): string };
 };
-
-const ALLOWED_DISPLAY_IMAGE_EXTENSIONS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.svg',
-  '.webp',
-  '.avif',
-  '.bmp',
-  '.ico',
-]);
 
 function normalizePosixDirPath(p: string): string {
   const normalized = path.posix.normalize(p.replace(/\\/g, '/'));
@@ -116,24 +107,6 @@ function splitPathAndSuffix(src: string): { pathPart: string; suffix: string } {
   return { pathPart: src.slice(0, splitIdx), suffix: src.slice(splitIdx) };
 }
 
-/** Check whether a decoded image path has an allowed image extension. */
-export function hasAllowedDisplayImageExtension(decodedPath: string): boolean {
-  const extMatch = /\.[a-z0-9]+$/i.exec(decodedPath);
-  if (!extMatch) {
-    return false;
-  }
-  return ALLOWED_DISPLAY_IMAGE_EXTENSIONS.has(extMatch[0].toLowerCase());
-}
-
-/** Validate a local display image src against document/workspace boundary and image extension allowlist. */
-export function isAllowedDisplayImagePath(
-  src: string,
-  mdUri: MdFileUri,
-  rootUri?: MdFileUri,
-): boolean {
-  return resolveDisplayImageTarget(src, mdUri, rootUri) !== undefined;
-}
-
 function resolveDisplayImageTarget(
   src: string,
   mdUri: MdFileUri,
@@ -142,12 +115,8 @@ function resolveDisplayImageTarget(
   if (!shouldRewriteImageSrc(src)) {
     return undefined;
   }
-  // Reject non-http(s)/data schemes, protocol-relative URLs, and Windows drive paths
-  if (
-    /^[a-z][a-z0-9+.-]*:/i.test(src) ||
-    src.startsWith('//') ||
-    /^[a-z]:[/\\]/i.test(src)
-  ) {
+  // Reject non-http(s)/data schemes (incl. Windows drive letters like C:\) and protocol-relative URLs
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) {
     return undefined;
   }
   if (src.includes('\0') || src.includes('\\')) {
@@ -206,7 +175,8 @@ function resolveDisplayImageTarget(
   return { targetUri: vscode.Uri.file(resolvedFsPath), suffix };
 }
 
-function resolveWebviewImageUri(
+/** Rewrite a single image src for Webview display; Document source stays relative. */
+export function rewriteImageSrcForDisplay(
   src: string,
   mdUri: MdFileUri,
   webview: WebviewUriResolver,
@@ -233,7 +203,7 @@ function rewriteImagesInDocNode(
 ): void {
   if (node.type === 'image' && node.attrs && typeof node.attrs.src === 'string') {
     const original = node.attrs.src;
-    const rewritten = resolveWebviewImageUri(original, mdUri, webview, rootUri);
+    const rewritten = rewriteImageSrcForDisplay(original, mdUri, webview, rootUri);
     if (rewritten !== original) {
       if (typeof node.attrs.originalSrc !== 'string' || node.attrs.originalSrc.length === 0) {
         node.attrs.originalSrc = original;
@@ -244,16 +214,6 @@ function rewriteImagesInDocNode(
   for (const child of node.content ?? []) {
     rewriteImagesInDocNode(child, mdUri, webview, rootUri);
   }
-}
-
-/** Rewrite a single image src for Webview display; Document source stays relative. */
-export function rewriteImageSrcForDisplay(
-  src: string,
-  mdUri: MdFileUri,
-  webview: WebviewUriResolver,
-  rootUri?: MdFileUri,
-): string {
-  return resolveWebviewImageUri(src, mdUri, webview, rootUri);
 }
 
 /** Rewrite allowed local image paths in docJson for Webview display; Document source stays relative. */
@@ -278,7 +238,7 @@ export function rewriteImageUrisInHtml(
   return html.replace(
     /(<img\b[^>]*\ssrc=)(["'])([^"']+)\2/gi,
     (_match, prefix: string, quote: string, src: string) => {
-      const rewritten = resolveWebviewImageUri(src, mdUri, webview, rootUri);
+      const rewritten = rewriteImageSrcForDisplay(src, mdUri, webview, rootUri);
       return `${prefix}${quote}${rewritten}${quote}`;
     },
   );

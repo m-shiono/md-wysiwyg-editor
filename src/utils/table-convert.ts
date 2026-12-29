@@ -7,7 +7,7 @@ export interface TipTapNodeLike {
   text?: string;
 }
 
-export interface TipTapDocLike {
+interface TipTapDocLike {
   type: string;
   content?: TipTapNodeLike[];
 }
@@ -43,7 +43,7 @@ export function flattenTipTapNodesToText(nodes: TipTapNodeLike[]): string {
   return parts.join(' ');
 }
 
-export function flattenCellContent(nodes: TipTapNodeLike[]): TipTapNodeLike[] {
+function flattenCellContent(nodes: TipTapNodeLike[]): TipTapNodeLike[] {
   const paragraphs: TipTapNodeLike[] = [];
   const pushParagraph = (text: string): void => {
     if (!text) {
@@ -78,7 +78,28 @@ export function flattenCellContent(nodes: TipTapNodeLike[]): TipTapNodeLike[] {
   return paragraphs.length > 0 ? paragraphs : [{ type: 'paragraph', content: [] }];
 }
 
-function mapTableAtIndex<T extends TipTapDocLike>(
+export function extractAlignFromAttrString(
+  attrStr: string,
+): 'left' | 'center' | 'right' | null {
+  const alignMatch = attrStr.match(/\b(?:data-)?align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  if (alignMatch) {
+    const val = (alignMatch[1] ?? alignMatch[2] ?? alignMatch[3] ?? '').trim().toLowerCase();
+    if (val === 'left' || val === 'center' || val === 'right') {
+      return val;
+    }
+  }
+  const styleMatch = attrStr.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  if (styleMatch) {
+    const styleVal = styleMatch[1] ?? styleMatch[2] ?? styleMatch[3] ?? '';
+    const textAlignMatch = styleVal.match(/text-align\s*:\s*(left|center|right)\b/i);
+    if (textAlignMatch) {
+      return textAlignMatch[1].toLowerCase() as 'left' | 'center' | 'right';
+    }
+  }
+  return null;
+}
+
+export function mapTableAtIndex<T extends TipTapDocLike>(
   doc: T,
   tableIndex: number,
   transform: (table: TipTapNodeLike) => TipTapNodeLike,
@@ -132,7 +153,7 @@ export type ColumnAlignment = 'left' | 'center' | 'right' | null;
 /**
  * Normalize row cell types so that row 0 uses `tableHeader` (th) and rows >= 1 use `tableCell` (td).
  */
-export function normalizeTableRowCellTypes<T extends TipTapNodeLike>(rows: T[]): T[] {
+function normalizeTableRowCellTypes<T extends TipTapNodeLike>(rows: T[]): T[] {
   return rows.map((row, rIdx) => {
     const expectedType = rIdx === 0 ? 'tableHeader' : 'tableCell';
     const cells = (row.content ?? []).map((cell) => ({
@@ -161,9 +182,10 @@ export function setColumnAlignment<T extends TipTapNodeLike>(
   }
 
   // Check if all existing cells in colIndex already have `align`
-  const currentAlign = (rows[0]?.content?.[colIndex]?.attrs?.textAlign as ColumnAlignment) ?? null;
-  const nextAlign: ColumnAlignment =
-    align !== null && currentAlign === align ? null : align;
+  const allAligned = rows.every(
+    (row) => ((row.content?.[colIndex]?.attrs?.textAlign as ColumnAlignment) ?? null) === align,
+  );
+  const nextAlign: ColumnAlignment = align !== null && allAligned ? null : align;
 
   const updatedRows = rows.map((row) => {
     const cells = (row.content ?? []).map((cell, cIdx) => {
@@ -285,10 +307,6 @@ export function duplicateTableRow<T extends TipTapNodeLike>(
 
   const sourceRow = rows[rowIndex];
   const clonedRow: TipTapNodeLike = JSON.parse(JSON.stringify(sourceRow));
-  clonedRow.content = (clonedRow.content ?? []).map((cell) => ({
-    ...cell,
-    type: 'tableCell',
-  }));
 
   const targetRowIndex = rowIndex + 1;
   rows.splice(targetRowIndex, 0, clonedRow);

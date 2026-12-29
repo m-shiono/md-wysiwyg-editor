@@ -89,10 +89,6 @@ export function calculateStringWidth(str: string): number {
   return width;
 }
 
-export interface TableCellAlignment {
-  align: 'left' | 'center' | 'right' | 'none';
-}
-
 /**
  * Detect delimiter alignment pattern: :---:, :---, ---:, or ---
  */
@@ -134,7 +130,7 @@ export function formatDelimiterCell(align: 'left' | 'center' | 'right' | 'none',
 /**
  * Pad a cell string to the target width based on alignment.
  */
-export function padCell(content: string, targetWidth: number, align: 'left' | 'center' | 'right' | 'none'): string {
+function padCell(content: string, targetWidth: number, align: 'left' | 'center' | 'right' | 'none'): string {
   const currentWidth = calculateStringWidth(content);
   const paddingNeeded = Math.max(0, targetWidth - currentWidth);
   if (paddingNeeded === 0) {
@@ -157,8 +153,17 @@ export function padCell(content: string, targetWidth: number, align: 'left' | 'c
  */
 export function isDelimiterRow(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed.startsWith('|') && !trimmed.endsWith('|')) {
+  if (!trimmed.includes('|')) {
     return false;
+  }
+  const hasLeadingPipe = trimmed.startsWith('|');
+  const hasTrailingPipe = trimmed.endsWith('|');
+  // Reject broken single-sided delimiter lines like "| ---" or "--- |" with no internal separator
+  if (hasLeadingPipe !== hasTrailingPipe) {
+    const inner = hasLeadingPipe ? trimmed.slice(1) : trimmed.slice(0, -1);
+    if (!inner.includes('|')) {
+      return false;
+    }
   }
   const cells = trimmed
     .replace(/^\|/, '')
@@ -171,9 +176,21 @@ export function isDelimiterRow(line: string): boolean {
 /**
  * Check if a single line looks like a markdown table row (contains pipe)
  */
-export function isTableRow(line: string): boolean {
+function isTableRow(line: string): boolean {
   const trimmed = line.trim();
   return trimmed.includes('|');
+}
+
+/** Return true when `line[idx]` is an unescaped pipe (even number of preceding backslashes). */
+function isUnescapedPipeAt(line: string, idx: number): boolean {
+  if (line[idx] !== '|') {
+    return false;
+  }
+  let backslashCount = 0;
+  for (let j = idx - 1; j >= 0 && line[j] === '\\'; j--) {
+    backslashCount++;
+  }
+  return backslashCount % 2 === 0;
 }
 
 /**
@@ -186,7 +203,7 @@ export function splitRowCells(row: string): string[] {
   if (inner.startsWith('|')) {
     inner = inner.slice(1);
   }
-  if (inner.endsWith('|') && !inner.endsWith('\\|')) {
+  if (isUnescapedPipeAt(inner, inner.length - 1)) {
     inner = inner.slice(0, -1);
   }
 
@@ -308,7 +325,7 @@ export function formatMarkdownTable(
     .join('\n');
 }
 
-export interface TableBlockRange {
+interface TableBlockRange {
   startOffset: number;
   endOffset: number;
   tableText: string;
@@ -391,7 +408,7 @@ export function findTableBlockAtCursor(text: string, cursorOffset: number): Tabl
   };
 }
 
-export interface TableNavigationResult {
+interface TableNavigationResult {
   updatedText: string;
   newCursorOffset: number;
   tableRange?: {
@@ -419,7 +436,9 @@ export function navigateTable(
   const tableLines = block.tableText.split('\n');
 
   if (direction === 'stay') {
-    const formatted = formatMarkdownTable(block.tableText, alignment);
+    const eol = block.tableText.includes('\r\n') ? '\r\n' : '\n';
+    const rawFormatted = formatMarkdownTable(block.tableText, alignment);
+    const formatted = eol === '\r\n' ? rawFormatted.replace(/\n/g, '\r\n') : rawFormatted;
     const formattedLines = formatted.split('\n');
     const targetRow = Math.min(block.cursorRow, formattedLines.length - 1);
 
@@ -429,13 +448,13 @@ export function navigateTable(
       lineStartOffsetInDoc += tableLines[i].length + 1;
     }
     const cursorInRawLine = Math.max(0, cursorOffset - lineStartOffsetInDoc);
-    const rawLine = tableLines[targetRow];
+    const rawLine = tableLines[targetRow].replace(/\r$/, '');
 
     // Count pipes before cursor in rawLine to identify cell
     let pipesFound = 0;
     let lastPipeIdx = -1;
     for (let i = 0; i < cursorInRawLine && i < rawLine.length; i++) {
-      if (rawLine[i] === '|' && (i === 0 || rawLine[i - 1] !== '\\')) {
+      if (isUnescapedPipeAt(rawLine, i)) {
         pipesFound++;
         lastPipeIdx = i;
       }
@@ -451,11 +470,11 @@ export function navigateTable(
     }
 
     // Find corresponding cell in formattedLine
-    const formattedLine = formattedLines[targetRow];
+    const formattedLine = formattedLines[targetRow].replace(/\r$/, '');
     let newPipeCount = 0;
     let targetPipeIdx = -1;
     for (let i = 0; i < formattedLine.length; i++) {
-      if (formattedLine[i] === '|' && (i === 0 || formattedLine[i - 1] !== '\\')) {
+      if (isUnescapedPipeAt(formattedLine, i)) {
         newPipeCount++;
         if (newPipeCount === colIdx + 1) {
           targetPipeIdx = i;
@@ -467,7 +486,7 @@ export function navigateTable(
     let cellOffsetInFormattedLine: number;
     if (targetPipeIdx !== -1) {
       let targetNextPipeIdx = formattedLine.indexOf('|', targetPipeIdx + 1);
-      while (targetNextPipeIdx > 0 && formattedLine[targetNextPipeIdx - 1] === '\\') {
+      while (targetNextPipeIdx > 0 && !isUnescapedPipeAt(formattedLine, targetNextPipeIdx)) {
         targetNextPipeIdx = formattedLine.indexOf('|', targetNextPipeIdx + 1);
       }
       if (targetNextPipeIdx === -1) {
@@ -519,7 +538,9 @@ export function navigateTable(
     };
   }
 
-  const formatted = formatMarkdownTable(block.tableText, alignment);
+  const eol = block.tableText.includes('\r\n') ? '\r\n' : '\n';
+  const rawFormatted = formatMarkdownTable(block.tableText, alignment);
+  const formatted = eol === '\r\n' ? rawFormatted.replace(/\n/g, '\r\n') : rawFormatted;
   const formattedLines = formatted.split('\n');
 
   let targetRow = block.cursorRow;
@@ -560,19 +581,20 @@ export function navigateTable(
   }
 
   // Re-format if a row was appended
-  const finalTable = formatMarkdownTable(formattedLines.join('\n'), alignment);
+  const rawFinalTable = formatMarkdownTable(formattedLines.join('\n'), alignment);
+  const finalTable = eol === '\r\n' ? rawFinalTable.replace(/\n/g, '\r\n') : rawFinalTable;
   const finalLines = finalTable.split('\n');
 
   // Clamp targetRow
   targetRow = Math.min(Math.max(0, targetRow), finalLines.length - 1);
 
   // Find cursor offset for target cell: right after the (targetCol + 1)-th pipe + 1 space
-  const targetLine = finalLines[targetRow];
+  const targetLine = finalLines[targetRow].replace(/\r$/, '');
   let pipesFound = 0;
   let cellOffsetInLine = 0;
 
   for (let i = 0; i < targetLine.length; i++) {
-    if (targetLine[i] === '|' && (i === 0 || targetLine[i - 1] !== '\\')) {
+    if (isUnescapedPipeAt(targetLine, i)) {
       pipesFound++;
       if (pipesFound === targetCol + 1) {
         cellOffsetInLine = i + 2; // after '| '

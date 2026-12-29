@@ -8,47 +8,41 @@ export interface SearchMatch {
   to: number;
 }
 
-export interface SearchOptions {
-  searchTerm: string;
-  replaceTerm: string;
-  matchCase: boolean;
-  matchWholeWord: boolean;
-  useRegex: boolean;
-  results: SearchMatch[];
-  currentIndex: number;
-}
-
-export interface SearchPluginQuery {
+export interface SearchQuery {
   term: string;
   matchCase: boolean;
   matchWholeWord: boolean;
   useRegex: boolean;
 }
 
-export const searchPluginKey = new PluginKey<{
+export interface SearchOptions {
+  searchTerm: string;
+  matchCase: boolean;
+  matchWholeWord: boolean;
+  useRegex: boolean;
+}
+
+export interface SearchPluginState {
   results: SearchMatch[];
   currentIndex: number;
   decorations: DecorationSet;
-  query: SearchPluginQuery | null;
-}>("searchAndReplace");
+  query: SearchQuery | null;
+}
 
-function buildRegex(
-  searchTerm: string,
-  matchCase: boolean,
-  matchWholeWord: boolean,
-  useRegex: boolean,
-): RegExp | null {
-  if (!searchTerm) {
+export const searchPluginKey = new PluginKey<SearchPluginState>("searchAndReplace");
+
+export function compileRegex(query: SearchQuery): RegExp | null {
+  if (!query.term) {
     return null;
   }
-  let pattern = searchTerm;
-  if (!useRegex) {
+  let pattern = query.term;
+  if (!query.useRegex) {
     pattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
-  if (matchWholeWord) {
-    pattern = `\\b${pattern}\\b`;
+  if (query.matchWholeWord) {
+    pattern = `\\b(?:${pattern})\\b`;
   }
-  const flags = matchCase ? "gu" : "gui";
+  const flags = query.matchCase ? "gu" : "gui";
   try {
     return new RegExp(pattern, flags);
   } catch {
@@ -56,7 +50,7 @@ function buildRegex(
   }
 }
 
-function findMatchesInDoc(
+export function findMatchesInDoc(
   doc: ProsemirrorNode,
   regex: RegExp | null,
 ): SearchMatch[] {
@@ -82,7 +76,7 @@ function findMatchesInDoc(
   return matches;
 }
 
-function createDecorations(
+export function createDecorations(
   doc: ProsemirrorNode,
   matches: SearchMatch[],
   currentIndex: number,
@@ -105,19 +99,9 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
   addOptions() {
     return {
       searchTerm: "",
-      replaceTerm: "",
       matchCase: false,
       matchWholeWord: false,
       useRegex: false,
-      results: [],
-      currentIndex: -1,
-    };
-  },
-
-  addStorage() {
-    return {
-      results: [] as SearchMatch[],
-      currentIndex: -1,
     };
   },
 
@@ -126,7 +110,7 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
     const extension = this;
 
     return [
-      new Plugin({
+      new Plugin<SearchPluginState>({
         key: searchPluginKey,
         state: {
           init: () => ({
@@ -136,19 +120,20 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
             query: null,
           }),
           apply: (tr, prevValue, _oldState, newState) => {
-            const meta = tr.getMeta(searchPluginKey);
+            const meta = tr.getMeta(searchPluginKey) as SearchPluginState | undefined;
             if (meta) {
               return meta;
             }
             const activeQuery = prevValue.query;
             const searchTerm = activeQuery?.term ?? extension.options.searchTerm;
             if (tr.docChanged && searchTerm) {
-              const regex = buildRegex(
-                searchTerm,
-                activeQuery?.matchCase ?? extension.options.matchCase,
-                activeQuery?.matchWholeWord ?? extension.options.matchWholeWord,
-                activeQuery?.useRegex ?? extension.options.useRegex,
-              );
+              const regex = compileRegex({
+                term: searchTerm,
+                matchCase: activeQuery?.matchCase ?? extension.options.matchCase,
+                matchWholeWord:
+                  activeQuery?.matchWholeWord ?? extension.options.matchWholeWord,
+                useRegex: activeQuery?.useRegex ?? extension.options.useRegex,
+              });
               const results = findMatchesInDoc(newState.doc, regex);
               let currentIndex = prevValue.currentIndex;
               if (results.length === 0) {
@@ -158,8 +143,6 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
               } else if (currentIndex >= results.length) {
                 currentIndex = results.length - 1;
               }
-              extension.storage.results = results;
-              extension.storage.currentIndex = currentIndex;
               return {
                 results,
                 currentIndex,

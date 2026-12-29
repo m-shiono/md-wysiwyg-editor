@@ -22,6 +22,28 @@ function notifyIfCustomEditorActive(): void {
   }
 }
 
+function resolveTableSelectionOrBlock(
+  editor: vscode.TextEditor,
+): { tableText: string; range: vscode.Range } | undefined {
+  const { document, selection } = editor;
+  if (!selection.isEmpty) {
+    return { tableText: document.getText(selection), range: selection };
+  }
+  const offset = document.offsetAt(selection.active);
+  const block = findTableBlockAtCursor(document.getText(), offset);
+  if (!block) {
+    void vscode.window.showWarningMessage('No Markdown table found at cursor position.');
+    return undefined;
+  }
+  return {
+    tableText: block.tableText,
+    range: new vscode.Range(
+      document.positionAt(block.startOffset),
+      document.positionAt(block.endOffset),
+    ),
+  };
+}
+
 /**
  * Register CSV / Backlog format conversion commands.
  */
@@ -44,7 +66,7 @@ export function registerTableCsvBacklogCommands(
         const selection = editor.selection;
         const text = editor.document.getText(selection);
         if (!text || text.trim().length === 0) {
-          vscode.window.showWarningMessage(
+          void vscode.window.showWarningMessage(
             'Please select CSV or TSV text to convert into a Markdown table.'
           );
           return;
@@ -52,7 +74,7 @@ export function registerTableCsvBacklogCommands(
 
         const mdTable = csvToMarkdownTable(text);
         if (!mdTable) {
-          vscode.window.showErrorMessage('Failed to convert CSV/TSV to Markdown table.');
+          void vscode.window.showErrorMessage('Failed to convert CSV/TSV to Markdown table.');
           return;
         }
 
@@ -74,34 +96,14 @@ export function registerTableCsvBacklogCommands(
           return;
         }
 
-        const document = editor.document;
-        const selection = editor.selection;
-
-        let tableText: string;
-        let targetRange: vscode.Range;
-
-        if (!selection.isEmpty) {
-          tableText = document.getText(selection);
-          targetRange = selection;
-        } else {
-          const offset = document.offsetAt(selection.active);
-          const block = findTableBlockAtCursor(document.getText(), offset);
-          if (!block) {
-            vscode.window.showWarningMessage(
-              'No Markdown table found at cursor position.'
-            );
-            return;
-          }
-          tableText = block.tableText;
-          targetRange = new vscode.Range(
-            document.positionAt(block.startOffset),
-            document.positionAt(block.endOffset)
-          );
+        const resolved = resolveTableSelectionOrBlock(editor);
+        if (!resolved) {
+          return;
         }
 
-        const csvText = markdownTableToCsv(tableText);
+        const csvText = markdownTableToCsv(resolved.tableText);
         await editor.edit((editBuilder) => {
-          editBuilder.replace(targetRange, csvText);
+          editBuilder.replace(resolved.range, csvText);
         });
       }
     )
@@ -118,27 +120,14 @@ export function registerTableCsvBacklogCommands(
           return;
         }
 
-        const document = editor.document;
-        const selection = editor.selection;
-
-        let tableText: string;
-        if (!selection.isEmpty) {
-          tableText = document.getText(selection);
-        } else {
-          const offset = document.offsetAt(selection.active);
-          const block = findTableBlockAtCursor(document.getText(), offset);
-          if (!block) {
-            vscode.window.showWarningMessage(
-              'No Markdown table found at cursor position.'
-            );
-            return;
-          }
-          tableText = block.tableText;
+        const resolved = resolveTableSelectionOrBlock(editor);
+        if (!resolved) {
+          return;
         }
 
-        const csvText = markdownTableToCsv(tableText);
+        const csvText = markdownTableToCsv(resolved.tableText);
         await vscode.env.clipboard.writeText(csvText);
-        vscode.window.showInformationMessage('Table copied as CSV');
+        void vscode.window.showInformationMessage('Table copied as CSV');
       }
     )
   );
@@ -182,7 +171,7 @@ export function registerTableCsvBacklogCommands(
         }
 
         await vscode.env.clipboard.writeText(backlogText);
-        vscode.window.showInformationMessage('Copied as Backlog format');
+        void vscode.window.showInformationMessage('Copied as Backlog format');
       }
     )
   );
@@ -200,7 +189,7 @@ export function registerTableCsvBacklogCommands(
 
         const clipText = await vscode.env.clipboard.readText();
         if (!clipText || clipText.trim().length === 0) {
-          vscode.window.showWarningMessage('Clipboard is empty.');
+          void vscode.window.showWarningMessage('Clipboard is empty.');
           return;
         }
 

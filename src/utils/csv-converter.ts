@@ -9,8 +9,8 @@ import {
   isDelimiterRow,
   type TablePipeAlignment,
 } from './table-formatter';
-import { sanitizeHtml } from './sanitize';
-import type { TipTapNodeLike } from './table-convert';
+import { sanitizeHtml, stripHtmlTagsToText } from './sanitize';
+import { extractAlignFromAttrString, type TipTapNodeLike } from './table-convert';
 
 /**
  * Automatically detect whether delimiter is tab or comma.
@@ -37,6 +37,85 @@ export function detectDelimiter(text: string): ',' | '\t' {
 }
 
 /**
+ * Parse RFC 4180 delimited text into unpadded rows.
+ */
+function parseDelimitedRows(
+  text: string,
+  delimiter: ',' | '\t',
+  newlineReplacement?: string,
+): string[][] {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = '';
+  let inQuotes = false;
+
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i];
+
+    if (inQuotes) {
+      if (char === '"') {
+        if (i + 1 < text.length && text[i + 1] === '"') {
+          currentCell += '"';
+          i += 2;
+          continue;
+        }
+        inQuotes = false;
+        i++;
+        continue;
+      }
+      if (newlineReplacement !== undefined && (char === '\r' || char === '\n')) {
+        if (char === '\r' && i + 1 < text.length && text[i + 1] === '\n') {
+          i++;
+        }
+        currentCell += newlineReplacement;
+        i++;
+        continue;
+      }
+      currentCell += char;
+      i++;
+      continue;
+    }
+
+    if (char === '"') {
+      inQuotes = true;
+      i++;
+    } else if (char === delimiter) {
+      currentRow.push(currentCell.trim());
+      currentCell = '';
+      i++;
+    } else if (char === '\r' || char === '\n') {
+      if (char === '\r' && i + 1 < text.length && text[i + 1] === '\n') {
+        i++;
+      }
+      currentRow.push(currentCell.trim());
+      currentCell = '';
+      if (currentRow.some((c) => c.length > 0)) {
+        rows.push(currentRow);
+      }
+      currentRow = [];
+      i++;
+    } else {
+      currentCell += char;
+      i++;
+    }
+  }
+
+  if (currentCell.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentCell.trim());
+    if (currentRow.some((c) => c.length > 0)) {
+      rows.push(currentRow);
+    }
+  }
+
+  return rows;
+}
+
+function escapePipeCell(cell: string): string {
+  return cell.replace(/(\\*)(\|)/g, (_m, slashes: string) => `${slashes}${slashes}\\|`);
+}
+
+/**
  * Parse CSV or TSV string into 2D string matrix according to RFC 4180.
  * In-cell newlines are normalized to '<br />'.
  */
@@ -45,83 +124,7 @@ export function parseCsvToMatrix(
   delimiter?: ',' | '\t'
 ): string[][] {
   const delim = delimiter || detectDelimiter(csvText);
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentCell = '';
-  let inQuotes = false;
-
-  let i = 0;
-  while (i < csvText.length) {
-    const char = csvText[i];
-
-    if (inQuotes) {
-      if (char === '"') {
-        if (i + 1 < csvText.length && csvText[i + 1] === '"') {
-          // Escaped quote "" -> "
-          currentCell += '"';
-          i += 2;
-          continue;
-        } else {
-          // End of quoted string
-          inQuotes = false;
-          i++;
-          continue;
-        }
-      } else if (char === '\r') {
-        if (i + 1 < csvText.length && csvText[i + 1] === '\n') {
-          i++;
-        }
-        currentCell += '<br />';
-        i++;
-        continue;
-      } else if (char === '\n') {
-        currentCell += '<br />';
-        i++;
-        continue;
-      } else {
-        currentCell += char;
-        i++;
-        continue;
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-        i++;
-        continue;
-      } else if (char === delim) {
-        currentRow.push(currentCell.trim());
-        currentCell = '';
-        i++;
-        continue;
-      } else if (char === '\r' || char === '\n') {
-        if (char === '\r' && i + 1 < csvText.length && csvText[i + 1] === '\n') {
-          i++;
-        }
-        currentRow.push(currentCell.trim());
-        currentCell = '';
-        // Ignore trailing empty lines
-        if (currentRow.some((c) => c.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        i++;
-        continue;
-      } else {
-        currentCell += char;
-        i++;
-        continue;
-      }
-    }
-  }
-
-  // Push final cell and row
-  if (currentCell.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentCell.trim());
-    if (currentRow.some((c) => c.length > 0)) {
-      rows.push(currentRow);
-    }
-  }
-
+  const rows = parseDelimitedRows(csvText, delim, '<br />');
   if (rows.length === 0) {
     return [];
   }
@@ -185,9 +188,9 @@ export function csvToMarkdownTable(csvText: string): string {
   }
 
   const rawTable = [
-    `| ${headerRow.join(' | ')} |`,
+    `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
     `| ${delimiterRow.join(' | ')} |`,
-    ...dataRows.map((row) => `| ${row.join(' | ')} |`),
+    ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
   ].join('\n');
 
   return formatMarkdownTable(rawTable, 'aligned');
@@ -260,59 +263,7 @@ export function isSmartPasteTsv(text: string): boolean {
   }
 
   // Quoted RFC 4180 TSV check: parse rows without padding first to verify column consistency
-  const rows: string[][] = [];
-  let currentRow: string[] = [];
-  let currentCell = '';
-  let inQuotes = false;
-
-  let i = 0;
-  while (i < text.length) {
-    const char = text[i];
-    if (inQuotes) {
-      if (char === '"') {
-        if (i + 1 < text.length && text[i + 1] === '"') {
-          currentCell += '"';
-          i += 2;
-          continue;
-        }
-        inQuotes = false;
-        i++;
-        continue;
-      }
-      currentCell += char;
-      i++;
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-        i++;
-      } else if (char === '\t') {
-        currentRow.push(currentCell.trim());
-        currentCell = '';
-        i++;
-      } else if (char === '\r' || char === '\n') {
-        if (char === '\r' && i + 1 < text.length && text[i + 1] === '\n') {
-          i++;
-        }
-        currentRow.push(currentCell.trim());
-        currentCell = '';
-        if (currentRow.some((c) => c.length > 0)) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        i++;
-      } else {
-        currentCell += char;
-        i++;
-      }
-    }
-  }
-  if (currentCell.length > 0 || currentRow.length > 0) {
-    currentRow.push(currentCell.trim());
-    if (currentRow.some((c) => c.length > 0)) {
-      rows.push(currentRow);
-    }
-  }
-
+  const rows = parseDelimitedRows(text, '\t');
   if (rows.length < 2) {
     return false;
   }
@@ -320,39 +271,14 @@ export function isSmartPasteTsv(text: string): boolean {
   if (expectedCols < 2) {
     return false;
   }
+  // Reject tab-indented code containing quotes (e.g. "\tconst a = \"x\";\n\tconst b = \"y\";")
+  if (rows.every((r) => r.slice(0, -1).every((c) => c === ''))) {
+    return false;
+  }
   if (!rows.every((r) => r.length === expectedCols)) {
     return false;
   }
   return true;
-}
-
-function extractAlignFromAttrString(attrStr: string): 'left' | 'center' | 'right' | null {
-  const alignMatch = attrStr.match(/\b(?:data-)?align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if (alignMatch) {
-    const val = (alignMatch[1] ?? alignMatch[2] ?? alignMatch[3] ?? '').trim().toLowerCase();
-    if (val === 'left' || val === 'center' || val === 'right') {
-      return val;
-    }
-  }
-  const styleMatch = attrStr.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-  if (styleMatch) {
-    const styleVal = styleMatch[1] ?? styleMatch[2] ?? styleMatch[3] ?? '';
-    const textAlignMatch = styleVal.match(/text-align\s*:\s*(left|center|right)\b/i);
-    if (textAlignMatch) {
-      return textAlignMatch[1].toLowerCase() as 'left' | 'center' | 'right';
-    }
-  }
-  return null;
-}
-
-function stripTagsToPlainText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"');
 }
 
 interface ParsedClipboardHtmlTable {
@@ -398,7 +324,7 @@ function parseClipboardHtmlTable(rawHtml: string): ParsedClipboardHtmlTable | nu
       const normalizedBreaks = sanitizedInner
         .replace(/<\/p>\s*<p[^>]*>/gi, '<br />')
         .replace(/<br\s*\/?>/gi, '\n');
-      const plain = stripTagsToPlainText(normalizedBreaks)
+      const plain = stripHtmlTagsToText(normalizedBreaks)
         .split('\n')
         .map((s) => s.trim())
         .filter((s, _idx, arr) => s.length > 0 || arr.length === 1)
@@ -426,7 +352,7 @@ function parseClipboardHtmlTable(rawHtml: string): ParsedClipboardHtmlTable | nu
   return { matrix: normalizedMatrix, alignments };
 }
 
-export interface SmartPasteContext {
+interface SmartPasteContext {
   plainText?: string;
   htmlText?: string;
   inCodeBlock?: boolean;
@@ -478,9 +404,9 @@ export function convertSmartPasteToMarkdown(
       });
       const dataRows = matrix.length > 1 ? matrix.slice(1) : [new Array(colCount).fill('')];
       const rawTable = [
-        `| ${headerRow.join(' | ')} |`,
+        `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
         `| ${delimiterRow.join(' | ')} |`,
-        ...dataRows.map((row) => `| ${row.join(' | ')} |`),
+        ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
       ].join('\n');
       return formatMarkdownTable(rawTable, alignment);
     }
@@ -496,9 +422,9 @@ export function convertSmartPasteToMarkdown(
     const delimiterRow = new Array(colCount).fill('---');
     const dataRows = matrix.slice(1);
     const rawTable = [
-      `| ${headerRow.join(' | ')} |`,
+      `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
       `| ${delimiterRow.join(' | ')} |`,
-      ...dataRows.map((row) => `| ${row.join(' | ')} |`),
+      ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
     ].join('\n');
     return formatMarkdownTable(rawTable, alignment);
   }

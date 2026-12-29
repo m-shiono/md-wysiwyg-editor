@@ -1,4 +1,4 @@
-import { Editor, Extension, Node, type JSONContent } from "@tiptap/core";
+import { Editor, Extension, Node as TipTapNode, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import { Table } from "@tiptap/extension-table";
@@ -22,6 +22,11 @@ import {
 import {
   extractOutlineHeadings,
   findLineStartOffset,
+  handleListAutoContinue,
+  handleListIndent,
+  toggleTaskList,
+  toggleFormatting,
+  handleSmartUrlPaste,
   type OutlineHeadingItem,
 } from "../src/utils/editor-assist";
 import { classifyLinkHref } from "../src/utils/link-navigation";
@@ -33,9 +38,7 @@ import {
 import type { EditorSelectionSnapshot } from "../src/webviews/messages";
 import {
   applyImageSizePreset,
-  normalizeImageDragWidth,
   toggleImageAlign,
-  updateImageAlt,
   isImageFileDrag,
   shouldOpenLightbox,
   shouldCloseLightbox,
@@ -55,7 +58,6 @@ import {
   registerMermaidThemeRuntime,
   type MermaidThemeConfig,
 } from "../src/utils/mermaid-theme";
-import type { ThemeKind } from "../src/utils/theme-sync";
 import {
   buildPreviewTypographyCssText,
   PREVIEW_TYPOGRAPHY_STYLE_ID,
@@ -75,18 +77,8 @@ import {
 } from "./find-widget";
 import {
   navigateTable,
-  formatMarkdownTable,
-  findTableBlockAtCursor,
   type TablePipeAlignment,
 } from "../src/utils/table-formatter";
-import {
-  handleListAutoContinue,
-  handleListIndent,
-  toggleTaskList,
-  toggleFormatting,
-  handleSmartUrlPaste,
-  updateOrInsertTableOfContents,
-} from "../src/utils/editor-assist";
 import { TextSelection } from "@tiptap/pm/state";
 import { fixTables } from "@tiptap/pm/tables";
 import {
@@ -209,21 +201,24 @@ function getHostCspNonce(): string {
   return document.body?.getAttribute("data-csp-nonce") ?? "";
 }
 
-/** Update `#md-preview-typography` textContent with CSP nonce; never set inline style attrs. */
-function applyPreviewTypography(config: PreviewTypographyConfig): void {
-  const safe = resolvePreviewTypography(config);
-  let styleEl = document.getElementById(
-    PREVIEW_TYPOGRAPHY_STYLE_ID,
-  ) as HTMLStyleElement | null;
+function getOrCreateNonceStyle(id: string): HTMLStyleElement {
+  let styleEl = document.getElementById(id) as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = document.createElement("style");
-    styleEl.id = PREVIEW_TYPOGRAPHY_STYLE_ID;
+    styleEl.id = id;
     const nonce = getHostCspNonce();
     if (nonce) {
       styleEl.setAttribute("nonce", nonce);
     }
     document.head.appendChild(styleEl);
   }
+  return styleEl;
+}
+
+/** Update `#md-preview-typography` textContent with CSP nonce; never set inline style attrs. */
+function applyPreviewTypography(config: PreviewTypographyConfig): void {
+  const safe = resolvePreviewTypography(config);
+  const styleEl = getOrCreateNonceStyle(PREVIEW_TYPOGRAPHY_STYLE_ID);
   styleEl.textContent = buildPreviewTypographyCssText(safe);
 }
 
@@ -233,18 +228,7 @@ function applyPreviewTypography(config: PreviewTypographyConfig): void {
  * Prefer Host nonce stylesheet; never loosen CSP for inline styles.
  */
 function ensureMermaidMeasureFontCss(): void {
-  let styleEl = document.getElementById(
-    MERMAID_MEASURE_FONT_STYLE_ID,
-  ) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = MERMAID_MEASURE_FONT_STYLE_ID;
-    const nonce = getHostCspNonce();
-    if (nonce) {
-      styleEl.setAttribute("nonce", nonce);
-    }
-    document.head.appendChild(styleEl);
-  }
+  const styleEl = getOrCreateNonceStyle(MERMAID_MEASURE_FONT_STYLE_ID);
   styleEl.textContent = [
     `.nodeLabel, .edgeLabel, .label, .labelBkg, foreignObject div, foreignObject span, foreignObject p, .nodeLabel p {`,
     `  font-size: ${MERMAID_DENSITY_FONT_SIZE};`,
@@ -267,8 +251,7 @@ function sourceRequestsElkLayout(source: string): boolean {
 
 let mermaidInstance: MermaidApi | undefined;
 let mermaidLoadPromise: Promise<MermaidApi> | undefined;
-let currentMermaidThemeKind: ThemeKind = "dark";
-let latestMermaidThemeConfig: MermaidThemeConfig | undefined;
+let latestMermaidThemeConfig: MermaidThemeConfig = buildMermaidThemeConfig("dark");
 
 /**
  * Global sequential queue for mermaid.render calls.
@@ -331,10 +314,7 @@ async function getMermaid(): Promise<MermaidApi> {
         const m =
           (mod as { default?: MermaidApi }).default ?? (mod as MermaidApi);
         mermaidInstance = m;
-        const config =
-          latestMermaidThemeConfig ??
-          buildMermaidThemeConfig(currentMermaidThemeKind);
-        applyMermaidThemeToInstance(m, config);
+        applyMermaidThemeToInstance(m, latestMermaidThemeConfig);
         return m;
       } catch (err) {
         mermaidLoadPromise = undefined;
@@ -404,17 +384,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
     },
   );
 
-  const styleId = `mermaid-presentation-${viewId}`;
-  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement("style");
-    styleEl.id = styleId;
-    const nonce = getHostCspNonce();
-    if (nonce) {
-      styleEl.setAttribute("nonce", nonce);
-    }
-    document.head.appendChild(styleEl);
-  }
+  const styleEl = getOrCreateNonceStyle(`mermaid-presentation-${viewId}`);
 
   // Scope reinjected rules under .mermaid-preview; keep fill:none safety for edge paths
   const scopedChunks = styleChunks.map((css) =>
@@ -445,17 +415,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
   return svgWithoutStyles;
 }
 
-function initializeMermaidTheme(kind: ThemeKind): void {
-  currentMermaidThemeKind = kind;
-  const config = buildMermaidThemeConfig(kind);
-  latestMermaidThemeConfig = config;
-  if (mermaidInstance) {
-    applyMermaidThemeToInstance(mermaidInstance, config);
-  }
-}
-
 ensureMermaidMeasureFontCss();
-initializeMermaidTheme("dark");
 
 function scheduleMermaidThemeRerender(): void {
   if (mermaidThemeRerenderTimer) {
@@ -548,9 +508,6 @@ function normalizeRawForTextarea(text: string): string {
 function encodeRawForHost(text: string): string {
   return rawLineEnding === "\r\n" ? text.replace(/\n/g, "\r\n") : text;
 }
-let applyRawTextChangeFn:
-  | ((updatedText: string, newCursorStart: number, newCursorEnd: number) => void)
-  | undefined;
 
 const HtmlTableExtension = Extension.create({
   name: "htmlTable",
@@ -646,7 +603,7 @@ const HtmlTableExtension = Extension.create({
   },
 });
 
-const FrontmatterNode = Node.create({
+const FrontmatterNode = TipTapNode.create({
   name: "frontmatter",
   group: "block",
   atom: true,
@@ -746,10 +703,6 @@ const FrontmatterNode = Node.create({
             return false;
           }
           const text = (updatedNode.attrs.text as string) ?? "";
-          if (document.activeElement === code && code.textContent === text) {
-            refreshEditable();
-            return true;
-          }
           if (code.textContent !== text) {
             code.textContent = text;
           }
@@ -770,7 +723,7 @@ const FrontmatterNode = Node.create({
   },
 });
 
-const HtmlBlockNode = Node.create({
+const HtmlBlockNode = TipTapNode.create({
   name: "htmlBlock",
   group: "block",
   atom: true,
@@ -828,6 +781,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         pre.appendChild(code);
         dom.appendChild(pre);
 
+        let lastSource = node.textContent;
         const renderPreview = (source: string) => {
           if (!source.trim()) {
             preview.innerHTML = "";
@@ -846,10 +800,6 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           }
         };
 
-        code.addEventListener("input", () => {
-          renderPreview(code.textContent ?? "");
-        });
-
         renderPreview(node.textContent);
 
         return {
@@ -865,7 +815,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             if (lang !== "math" && lang !== "latex") {
               return false;
             }
-            renderPreview(updatedNode.textContent);
+            if (updatedNode.textContent !== lastSource) {
+              lastSource = updatedNode.textContent;
+              renderPreview(lastSource);
+            }
             return true;
           },
           ignoreMutation: (mutation) => {
@@ -912,6 +865,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           }
         });
 
+        let lastSource = node.textContent;
         const renderPreview = (source: string) => {
           const existing = plantUmlTimers.get(viewId);
           if (existing) {
@@ -934,10 +888,6 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           );
         };
 
-        code.addEventListener("input", () => {
-          renderPreview(code.textContent ?? "");
-        });
-
         renderPreview(node.textContent);
 
         return {
@@ -953,7 +903,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             ) {
               return false;
             }
-            renderPreview(updatedNode.textContent);
+            if (updatedNode.textContent !== lastSource) {
+              lastSource = updatedNode.textContent;
+              renderPreview(lastSource);
+            }
             return true;
           },
           ignoreMutation: (mutation) => {
@@ -990,7 +943,6 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
 
       const { toolbar, zoomInBtn, zoomOutBtn, fitBtn } =
         createMermaidViewportToolbar();
-      toolbar.setAttribute("contenteditable", "false");
       dom.appendChild(toolbar);
 
       const viewport = document.createElement("div");
@@ -1121,8 +1073,6 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         panX = 0;
         panY = 0;
         fit();
-        // Fit clears pan offset via fitToViewport → centerOnSmallerAxes (AD-007/008)
-        viewportScale = fitToViewport(viewport, canvas, preview);
       });
 
       const renderPreview = (source: string): void => {
@@ -1175,6 +1125,8 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 ensureTitleVisible(svgEl as SVGSVGElement);
               }
               setViewportUiEnabled(true);
+              panX = 0;
+              panY = 0;
               // Contain into the frame, including scale > 1 so a small diagram fills the viewport.
               viewportScale = fitToViewport(viewport, canvas, preview);
               requestAnimationFrame(() => {
@@ -1197,13 +1149,12 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         );
       };
 
+      let lastSource = node.textContent;
       const rerenderFromDom = (): void => {
-        renderPreview(code.textContent ?? "");
+        lastSource = code.textContent ?? "";
+        renderPreview(lastSource);
       };
-
-      const onSourceInput = (): void => {
-        renderPreview(code.textContent ?? "");
-      };
+      const onSourceInput = rerenderFromDom;
       code.addEventListener("input", onSourceInput);
 
       mermaidRerenderCallbacks.add(rerenderFromDom);
@@ -1217,10 +1168,13 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           if (updatedNode.type.name !== "codeBlock") {
             return false;
           }
-          if ((updatedNode.attrs.language as string) !== "mermaid") {
+          if (((updatedNode.attrs.language as string) ?? "").toLowerCase() !== "mermaid") {
             return false;
           }
-          renderPreview(updatedNode.textContent);
+          if (updatedNode.textContent !== lastSource) {
+            lastSource = updatedNode.textContent;
+            renderPreview(updatedNode.textContent);
+          }
           return true;
         },
         ignoreMutation: (mutation) => {
@@ -1548,14 +1502,14 @@ function shiftSvgTextByX(el: SVGGraphicsElement, deltaX: number): void {
  * If title hangs left of diagram content, shift it right so title left >= diagram left.
  * Prefer position shift over only growing left viewBox pad (zoom clip of leading glyphs).
  */
-function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): void {
+function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): SVGGraphicsElement[] {
   const titles = findMermaidTitleElements(svgRoot);
   if (titles.length === 0) {
-    return;
+    return titles;
   }
   const content = computeDiagramContentBounds(svgRoot, titles);
   if (!content || !Number.isFinite(content.minX)) {
-    return;
+    return titles;
   }
 
   for (const title of titles) {
@@ -1568,6 +1522,7 @@ function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): void {
       shiftSvgTextByX(title, deltaX);
     }
   }
+  return titles;
 }
 
 /**
@@ -1576,9 +1531,12 @@ function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): void {
  * Display-layer only — does not touch Document / serialize.
  */
 function ensureTitleVisible(svgRoot: SVGSVGElement): void {
+  if (svgRoot.getAttribute("data-viewbox-adjusted") === "true") {
+    return;
+  }
   try {
     svgRoot.style.overflow = "visible";
-    alignMermaidTitleToDiagram(svgRoot);
+    const titles = alignMermaidTitleToDiagram(svgRoot);
 
     const bbox = svgRoot.getBBox();
     if (
@@ -1595,7 +1553,6 @@ function ensureTitleVisible(svgRoot: SVGSVGElement): void {
       maxY: bbox.y + bbox.height,
     };
     // Include title / titleText nodes that may sit above the diagram bbox
-    const titles = findMermaidTitleElements(svgRoot);
     if (titles.length > 0) {
       titles.forEach((node) => expandBoundsForSvgText(node, bounds));
     } else {
@@ -1654,6 +1611,7 @@ function ensureTitleVisible(svgRoot: SVGSVGElement): void {
     const vbW = Math.max(1, bounds.maxX - bounds.minX + padX * 2);
     const vbH = Math.max(1, bounds.maxY - bounds.minY + padY * 2);
     svgRoot.setAttribute("viewBox", `${vbX} ${vbY} ${vbW} ${vbH}`);
+    svgRoot.setAttribute("data-viewbox-adjusted", "true");
     // Keep width/height consistent with padded viewBox so fit math stays correct
     if (
       !svgRoot.getAttribute("width") ||
@@ -1796,17 +1754,7 @@ function fitToViewport(
   applyViewportZoom(canvas, 1);
   const frameW = Math.max(1, viewport.clientWidth - 8);
   const frameH = Math.max(1, viewport.clientHeight - 8);
-  const vb = (svg as SVGSVGElement).viewBox?.baseVal;
-  const naturalW =
-    (vb && vb.width > 0 ? vb.width : 0) ||
-    (svg as SVGSVGElement).width?.baseVal?.value ||
-    svg.getBoundingClientRect().width ||
-    1;
-  const naturalH =
-    (vb && vb.height > 0 ? vb.height : 0) ||
-    (svg as SVGSVGElement).height?.baseVal?.value ||
-    svg.getBoundingClientRect().height ||
-    1;
+  const { naturalW, naturalH } = getDiagramNaturalDimensions(preview);
   const scale = clampMermaidViewportScale(
     Math.min(frameW / Math.max(1, naturalW), frameH / Math.max(1, naturalH)),
   );
@@ -1846,15 +1794,11 @@ function createMermaidViewportToolbar(): {
  */
 function attachMermaidViewportPan(
   viewport: HTMLElement,
-  onPan?: (dx: number, dy: number) => void,
+  onPan: (dx: number, dy: number) => void,
 ): () => void {
   let isPanning = false;
-  let startX = 0;
-  let startY = 0;
   let lastX = 0;
   let lastY = 0;
-  let originScrollLeft = 0;
-  let originScrollTop = 0;
   let activePointerId: number | null = null;
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -1867,12 +1811,8 @@ function attachMermaidViewportPan(
     }
     isPanning = true;
     activePointerId = event.pointerId;
-    startX = event.clientX;
-    startY = event.clientY;
     lastX = event.clientX;
     lastY = event.clientY;
-    originScrollLeft = viewport.scrollLeft;
-    originScrollTop = viewport.scrollTop;
     viewport.classList.add("is-panning");
     viewport.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -1886,12 +1826,7 @@ function attachMermaidViewportPan(
     const dy = event.clientY - lastY;
     lastX = event.clientX;
     lastY = event.clientY;
-    if (onPan) {
-      onPan(dx, dy);
-    } else {
-      viewport.scrollLeft = originScrollLeft - (event.clientX - startX);
-      viewport.scrollTop = originScrollTop - (event.clientY - startY);
-    }
+    onPan(dx, dy);
   };
 
   const endPan = (event: PointerEvent): void => {
@@ -2286,21 +2221,24 @@ function attachOutlineHandlers(): void {
   }
 
   let outlineScrollTimer: ReturnType<typeof setTimeout> | undefined;
-  const editorEl = document.getElementById("editor");
-  if (editorEl && editorEl.dataset.outlineScrollBound !== "1") {
-    editorEl.dataset.outlineScrollBound = "1";
-    editorEl.addEventListener("scroll", () => {
-      if (!isOutlineOpen) {
-        return;
-      }
-      if (outlineScrollTimer) {
-        clearTimeout(outlineScrollTimer);
-      }
-      outlineScrollTimer = setTimeout(() => {
-        outlineScrollTimer = undefined;
-        updateActiveOutlineFromPosition();
-      }, 100);
-    });
+  const onOutlineScroll = (): void => {
+    if (!isOutlineOpen) {
+      return;
+    }
+    if (outlineScrollTimer) {
+      clearTimeout(outlineScrollTimer);
+    }
+    outlineScrollTimer = setTimeout(() => {
+      outlineScrollTimer = undefined;
+      updateActiveOutlineFromPosition();
+    }, 100);
+  };
+  for (const scrollId of ["editor", "preview-marp-root"]) {
+    const el = document.getElementById(scrollId);
+    if (el && el.dataset.outlineScrollBound !== "1") {
+      el.dataset.outlineScrollBound = "1";
+      el.addEventListener("scroll", onOutlineScroll);
+    }
   }
 }
 
@@ -2340,11 +2278,18 @@ function selectActiveLinkInEditor(): void {
     return;
   }
   try {
-    const pos = editor.view.posAtDOM(activeLinkElement, 0);
+    const startPos = editor.view.posAtDOM(activeLinkElement, 0);
+    const endPos = editor.view.posAtDOM(
+      activeLinkElement,
+      activeLinkElement.childNodes.length,
+    );
     const maxPos = editor.state.doc.content.size;
-    if (pos >= 0 && pos <= maxPos) {
-      const targetPos = pos + 1 <= maxPos ? pos + 1 : pos;
-      editor.chain().focus().setTextSelection(targetPos).extendMarkRange("link").run();
+    if (startPos >= 0 && startPos <= maxPos) {
+      if (endPos > startPos && endPos <= maxPos) {
+        editor.chain().focus().setTextSelection({ from: startPos, to: endPos }).run();
+      } else {
+        editor.chain().focus().setTextSelection(startPos).extendMarkRange("link").run();
+      }
     }
   } catch {
     // Fallback to current selection if DOM node is detached
@@ -2643,11 +2588,17 @@ function executeSlashCommand(item: SlashCommandItem): void {
       break;
     case "toc": {
       const beforeSel = getCurrentVisualSelectionSnapshot();
+      const groupId = visualUndoTracker.nextGroupId({
+        kind: "command",
+        timestamp: Date.now(),
+      });
+      pendingVisualGroupId = groupId;
+      pendingVisualSelectionBefore = beforeSel;
       editor.chain().focus().deleteRange(range).run();
-      flushPendingVisualUpdate();
+      flushPendingVisualUpdate(true);
       vscode.postMessage({
         type: "insertToc",
-        undoGroupId: visualUndoTracker.nextGroupId({ kind: "command" }),
+        undoGroupId: groupId,
         selectionBefore: beforeSel,
       });
       return;
@@ -2855,12 +2806,8 @@ function syncRawTextFromHost(
   rawSyncTimer = setTimeout(apply, RAW_SYNC_DEBOUNCE_MS);
 }
 
-function scheduleRawTextUpdate(text: string): void {
-  syncRawTextFromHost(text, false);
-}
-
 function getEditorRoot(): HTMLElement | null {
-  return document.querySelector("#editor");
+  return document.getElementById("editor");
 }
 
 function applyPreviewMarpHtml(html: string): void {
@@ -2929,6 +2876,16 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
   }
 }
 
+function resetUndoTrackingState(): void {
+  visualUndoTracker.reset();
+  rawUndoTracker.reset();
+  nextVisualInputMeta = null;
+  pendingVisualGroupId = undefined;
+  pendingVisualSelectionBefore = undefined;
+  pendingRawGroupId = undefined;
+  pendingRawSelectionBefore = undefined;
+}
+
 function setModeUi(mode: EditorMode): void {
   const previousMode = editorMode;
   if (previousMode === "markdown" && mode !== "markdown") {
@@ -2937,13 +2894,7 @@ function setModeUi(mode: EditorMode): void {
     flushPendingVisualUpdate(true);
   }
   if (previousMode !== mode) {
-    visualUndoTracker.reset();
-    rawUndoTracker.reset();
-    nextVisualInputMeta = null;
-    pendingVisualGroupId = undefined;
-    pendingVisualSelectionBefore = undefined;
-    pendingRawGroupId = undefined;
-    pendingRawSelectionBefore = undefined;
+    resetUndoTrackingState();
   }
   editorMode = mode;
   document.body.setAttribute("data-mode", mode);
@@ -2995,13 +2946,17 @@ function setModeUi(mode: EditorMode): void {
   if (mode !== "markdown" || readonly) {
     hideLinkInputBar();
     closeTableContextMenu();
+    hideLinkPopover();
+    hideSlashMenu();
+    hideImagePopover();
+    closeTableMenuPanel();
+    closeSelectionContextMenu();
   }
 
   const canEdit = !readonly && (mode === "markdown" || mode === "raw");
   // emitUpdate=false — UI-only; must not post Host update / dirty on open or mode switch.
   editor?.setEditable(mode === "markdown" && canEdit, false);
   if (mode === "preview") {
-    editor?.setEditable(false, false);
     editor?.commands.blur();
   }
   editor?.view?.dom
@@ -3660,13 +3615,7 @@ function attachUndoRedoShortcuts(): void {
         isRawComposing = false;
         flushPendingRawUpdate(true);
       }
-      visualUndoTracker.reset();
-      rawUndoTracker.reset();
-      nextVisualInputMeta = null;
-      pendingVisualGroupId = undefined;
-      pendingVisualSelectionBefore = undefined;
-      pendingRawGroupId = undefined;
-      pendingRawSelectionBefore = undefined;
+      resetUndoTrackingState();
       vscode.postMessage({ type: isRedo ? "requestRedo" : "requestUndo" });
     },
     true,
@@ -3729,7 +3678,6 @@ function getCurrentVisualSelectionSnapshot(): EditorSelectionSnapshot | undefine
 }
 
 function emitVisualUpdatePayload(
-  json: JSONContent,
   docJson: string,
   forceCommandGroup = false,
 ): void {
@@ -3779,7 +3727,7 @@ function sendPendingVisualUpdate(forceCommandGroup = false): void {
     nextVisualInputMeta = null;
     return;
   }
-  emitVisualUpdatePayload(json, docJson, forceCommandGroup);
+  emitVisualUpdatePayload(docJson, forceCommandGroup);
   checkTableLimitsFromEditor(editor, json);
 }
 
@@ -3818,9 +3766,10 @@ function flushActiveEditorEdits(resetComposing = false): void {
   }
 }
 
-function resolveVisualInputMeta(
+function resolveUndoInputMeta(
   event: InputEvent,
   selectionReplaced: boolean,
+  ignoreHistory: boolean,
 ): UndoInputEvent | null {
   const timestamp = Date.now();
   const inputType = event.inputType || "";
@@ -3851,56 +3800,28 @@ function resolveVisualInputMeta(
       selectionReplaced,
     };
   }
-  if (
-    inputType === "insertFromPaste" ||
-    inputType === "insertFromDrop" ||
-    inputType === "deleteByCut" ||
-    inputType === "deleteByDrag" ||
-    inputType === "insertReplacementText"
-  ) {
-    return { kind: "command", timestamp, selectionReplaced };
-  }
-  if (inputType.startsWith("history")) {
+  if (ignoreHistory && inputType.startsWith("history")) {
     return null;
   }
   return { kind: "command", timestamp, selectionReplaced };
+}
+
+function resolveVisualInputMeta(
+  event: InputEvent,
+  selectionReplaced: boolean,
+): UndoInputEvent | null {
+  return resolveUndoInputMeta(event, selectionReplaced, true);
 }
 
 function resolveRawInputMeta(
   event: InputEvent,
   raw: HTMLTextAreaElement,
 ): UndoInputEvent {
-  const timestamp = Date.now();
-  const selectionReplaced = raw.selectionStart !== raw.selectionEnd;
-  const inputType = event.inputType || "";
-  if (
-    inputType === "deleteContentBackward" ||
-    inputType === "deleteWordBackward" ||
-    inputType === "deleteSoftLineBackward" ||
-    inputType === "deleteHardLineBackward"
-  ) {
-    return { kind: "deleteBackward", timestamp, selectionReplaced };
-  }
-  if (
-    inputType === "deleteContentForward" ||
-    inputType === "deleteWordForward" ||
-    inputType === "deleteSoftLineForward" ||
-    inputType === "deleteHardLineForward"
-  ) {
-    return { kind: "deleteForward", timestamp, selectionReplaced };
-  }
-  if (inputType === "insertLineBreak" || inputType === "insertParagraph") {
-    return { kind: "insertLineBreak", timestamp, selectionReplaced };
-  }
-  if (inputType === "insertText") {
-    return {
-      kind: "insertText",
-      insertedText: typeof event.data === "string" ? event.data : "",
-      timestamp,
-      selectionReplaced,
-    };
-  }
-  return { kind: "command", timestamp, selectionReplaced };
+  return resolveUndoInputMeta(
+    event,
+    raw.selectionStart !== raw.selectionEnd,
+    false,
+  )!;
 }
 
 function inferRawInputMetaFromDiff(prev: string, next: string): UndoInputEvent {
@@ -4110,7 +4031,8 @@ function showImagePopover(img: HTMLImageElement): void {
   const currentWidth = img.getAttribute("width") || img.getAttribute("data-width") || "";
   for (const btn of popover.querySelectorAll<HTMLButtonElement>("button[data-preset]")) {
     const preset = btn.getAttribute("data-preset");
-    btn.classList.toggle("active", preset === currentWidth);
+    const isActive = preset === currentWidth || (preset === "100%" && !currentWidth);
+    btn.classList.toggle("active", isActive);
   }
 
   const currentAlign = img.getAttribute("align") || img.getAttribute("data-align") || "";
@@ -4128,14 +4050,22 @@ function updateActiveImageAttributes(attrs: { width?: string | null; align?: Ima
   }
   try {
     flushPendingVisualUpdate();
-    const pos = editor.view.posAtDOM(activeImageElement, 0);
-    if (typeof pos !== "number" || pos < 0) {
+    const rawPos = editor.view.posAtDOM(activeImageElement, 0);
+    if (typeof rawPos !== "number" || rawPos < 0) {
       return;
     }
-    const resolved = editor.state.doc.resolve(pos);
-    const node = resolved.nodeAfter || resolved.parent;
+    let targetPos = rawPos;
+    let node = editor.state.doc.nodeAt(targetPos);
     if (!node || node.type.name !== "image") {
-      return;
+      const resolved = editor.state.doc.resolve(rawPos);
+      if (resolved.nodeBefore && resolved.nodeBefore.type.name === "image") {
+        targetPos = rawPos - resolved.nodeBefore.nodeSize;
+        node = resolved.nodeBefore;
+      } else if (resolved.nodeAfter && resolved.nodeAfter.type.name === "image") {
+        node = resolved.nodeAfter;
+      } else {
+        return;
+      }
     }
     const updatedAttrs: Record<string, unknown> = {
       ...node.attrs,
@@ -4150,13 +4080,18 @@ function updateActiveImageAttributes(attrs: { width?: string | null; align?: Ima
       updatedAttrs.alt = attrs.alt;
     }
 
-    const tr = editor.state.tr.setNodeMarkup(pos, undefined, updatedAttrs);
+    const tr = editor.state.tr.setNodeMarkup(targetPos, undefined, updatedAttrs);
     editor.view.dispatch(tr);
     postDocUpdate();
 
     setTimeout(() => {
-      const srcVal = String(node.attrs.src ?? "");
-      const newImg = editor?.view.dom.querySelector(`img[src="${CSS.escape(srcVal)}"]`) as HTMLImageElement | null;
+      const domNode = editor?.view.nodeDOM(targetPos);
+      const newImg =
+        domNode instanceof HTMLImageElement
+          ? domNode
+          : domNode instanceof HTMLElement
+            ? domNode.querySelector("img")
+            : null;
       if (newImg) {
         showImagePopover(newImg);
       }
@@ -4200,13 +4135,17 @@ function attachImageEditingHandlers(): void {
         if (e.key === "Enter") {
           e.preventDefault();
           updateActiveImageAttributes({ alt: altInput.value });
+          altInput.blur();
         } else if (e.key === "Escape") {
           e.preventDefault();
           hideImagePopover();
         }
       });
       altInput.addEventListener("change", () => {
-        updateActiveImageAttributes({ alt: altInput.value });
+        const currentAlt = activeImageElement?.getAttribute("alt") ?? "";
+        if (altInput.value !== currentAlt) {
+          updateActiveImageAttributes({ alt: altInput.value });
+        }
       });
     }
 
@@ -4241,8 +4180,7 @@ function attachImageEditingHandlers(): void {
     "keydown",
     (e) => {
       if (e.key === "Escape") {
-        const lb = getImageLightbox();
-        if (lb && !lb.classList.contains("hidden")) {
+        if (isImageLightboxOpen()) {
           if (shouldCloseLightbox({ key: "Escape", target: "none" })) {
             e.preventDefault();
             e.stopPropagation();
@@ -4283,6 +4221,22 @@ function attachImageEditingHandlers(): void {
       }
     }
   });
+}
+
+function inferImageMimeFromName(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "image/png";
+}
+
+function attachImageDragDropHandlers(): void {
+  if (document.body.dataset.imageDropBound === "1") {
+    return;
+  }
+  document.body.dataset.imageDropBound = "1";
 
   window.addEventListener("dragover", (event) => {
     const types = Array.from(event.dataTransfer?.types ?? []);
@@ -4298,25 +4252,34 @@ function attachImageEditingHandlers(): void {
       if (readonly || editorMode === "preview") {
         return;
       }
-      const files = event.dataTransfer?.files;
-      if (files && files.length > 0) {
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          if (file.type.startsWith("image/") || /\.(png|jpe?g|gif|svg|webp)$/i.test(file.name)) {
+      const files = Array.from(event.dataTransfer?.files ?? []).filter(
+        (file) =>
+          file.type.startsWith("image/") ||
+          /\.(png|jpe?g|gif|svg|webp)$/i.test(file.name),
+      );
+      if (files.length === 0) {
+        return;
+      }
+      void (async () => {
+        for (const file of files) {
+          const base64 = await new Promise<string>((resolve) => {
             const reader = new FileReader();
             reader.onload = () => {
-              const result = reader.result as string;
-              const base64 = result.split(",")[1] ?? "";
-              vscode.postMessage({
-                type: "pasteImage",
-                mime: file.type || "image/png",
-                dataBase64: base64,
-              });
+              const result = typeof reader.result === "string" ? reader.result : "";
+              resolve(result.split(",")[1] ?? "");
             };
+            reader.onerror = () => resolve("");
             reader.readAsDataURL(file);
+          });
+          if (base64) {
+            vscode.postMessage({
+              type: "pasteImage",
+              mime: file.type || inferImageMimeFromName(file.name),
+              dataBase64: base64,
+            });
           }
         }
-      }
+      })();
     }
   });
 }
@@ -4333,31 +4296,29 @@ function attachCommonHandlers(): void {
   attachRawEditorHandlers();
   attachPreviewGuard();
   attachImageEditingHandlers();
-  if (document.body.dataset.saveFlushBound !== "1") {
-    document.body.dataset.saveFlushBound = "1";
-    document.addEventListener(
-      "keydown",
-      (event: KeyboardEvent) => {
-        if (
-          (event.metaKey || event.ctrlKey) &&
-          !event.altKey &&
-          event.key.toLowerCase() === "s"
-        ) {
-          // Do not preventDefault — VS Code must still perform Save.
-          flushActiveEditorEdits(true);
-        }
-      },
-      true,
-    );
-    window.addEventListener("blur", () => {
-      flushActiveEditorEdits(true);
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
+  attachImageDragDropHandlers();
+  document.addEventListener(
+    "keydown",
+    (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.altKey &&
+        event.key.toLowerCase() === "s"
+      ) {
+        // Do not preventDefault — VS Code must still perform Save.
         flushActiveEditorEdits(true);
       }
-    });
-  }
+    },
+    true,
+  );
+  window.addEventListener("blur", () => {
+    flushActiveEditorEdits(true);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      flushActiveEditorEdits(true);
+    }
+  });
 }
 
 function ensureTipTapInitialized(): void {
@@ -4385,8 +4346,6 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
     ensureTipTapInitialized();
   }
   setModeUi(mode);
-  hideLinkPopover();
-  hideSlashMenu();
   if (mode === "raw") {
     const enteringRawFromOtherMode = notifyHost && previousMode !== "raw";
     if (enteringRawFromOtherMode) {
@@ -4395,18 +4354,8 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
     }
     const skipOverwrite =
       !notifyHost && previousMode === "raw" && rawEditedSinceModeSwitch;
-    const raw = getRawEditor();
-    if (raw && !skipOverwrite) {
-      rawLineEnding = latestMarkdownText.includes("\r\n") ? "\r\n" : "\n";
-      const normalized = normalizeRawForTextarea(latestMarkdownText);
-      suppressRawUpdate = true;
-      raw.value = normalized;
-      suppressRawUpdate = false;
-      lastSyncedRawText = normalized;
-      lastCommittedRawSelection = {
-        raw: { start: raw.selectionStart, end: raw.selectionEnd },
-      };
-      updateRawLineNumbers();
+    if (!skipOverwrite) {
+      syncRawTextFromHost(latestMarkdownText, true);
       if (findWidget?.isOpen()) {
         updateFindWidgetAdapter("raw");
       }
@@ -4422,10 +4371,14 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
 function initEditor(initialDoc: TipTapDoc): void {
   // Guard against double init without destroy (ready + duplicate init).
   if (editor) {
+    tipTapSearchAdapter?.destroy();
+    tipTapSearchAdapter = null;
     editor.destroy();
     editor = undefined;
+  } else {
+    tipTapSearchAdapter?.destroy();
+    tipTapSearchAdapter = null;
   }
-  tipTapSearchAdapter = null;
 
   suppressUpdate = true;
   try {
@@ -4480,7 +4433,7 @@ function initEditor(initialDoc: TipTapDoc): void {
             nextVisualInputMeta = null;
             return;
           }
-          emitVisualUpdatePayload(json, docJson, false);
+          emitVisualUpdatePayload(docJson, false);
           checkTableLimitsFromEditor(ed, json);
         }, VISUAL_UPDATE_DEBOUNCE_MS);
       },
@@ -4497,15 +4450,17 @@ function initEditor(initialDoc: TipTapDoc): void {
     (window as unknown as Record<string, unknown>).__mdWysiwygEditor = editor;
     attachToolbarHandlers();
     attachLinkInputHandlers();
-    attachCommonHandlers();
     attachVisualInputHandlers();
     attachTableMenuHandlers();
     attachTableContextMenuHandlers();
     updateFormatToolbarPressedState();
     editor.on("selectionUpdate", ({ transaction }) => {
-      updateFormatToolbarPressedState();
       scheduleCursorStatusUpdate();
       updateSlashMenuFromSelection();
+      const tablePanel = document.getElementById("table-menu-panel");
+      if (tablePanel && !tablePanel.classList.contains("hidden")) {
+        updateTableMenuState();
+      }
       if (
         !transaction.docChanged &&
         !suppressUpdate &&
@@ -4525,7 +4480,15 @@ function initEditor(initialDoc: TipTapDoc): void {
         }
       }
     });
-    editor.on("transaction", () => updateFormatToolbarPressedState());
+    editor.on("transaction", ({ transaction }) => {
+      if (
+        transaction.selectionSet ||
+        transaction.docChanged ||
+        transaction.storedMarksSet
+      ) {
+        updateFormatToolbarPressedState();
+      }
+    });
     attachPasteHandler();
     updateTableMenuButtonStyle();
     setModeUi(editorMode);
@@ -4719,10 +4682,8 @@ function attachModeToolbarHandlers(): void {
   document
     .querySelectorAll("#mode-toolbar button[data-mode]")
     .forEach((btn) => {
-      const clone = btn.cloneNode(true) as HTMLElement;
-      btn.parentNode?.replaceChild(clone, btn);
-      clone.addEventListener("click", () => {
-        const mode = clone.getAttribute("data-mode") as EditorMode | null;
+      btn.addEventListener("click", () => {
+        const mode = btn.getAttribute("data-mode") as EditorMode | null;
         if (!mode || mode === editorMode) {
           return;
         }
@@ -4730,7 +4691,6 @@ function attachModeToolbarHandlers(): void {
         applyMode(mode, true);
       });
     });
-  // Re-bind after mode-button clones so Default Preview keeps its click handler.
   attachNativePreviewHandler();
   attachOutlineHandlers();
   attachLinkNavigationHandlers();
@@ -4742,17 +4702,55 @@ function attachNativePreviewHandler(): void {
   const btn = document.querySelector(
     '#mode-toolbar button[data-action="native-preview"]',
   ) as HTMLElement | null;
-  if (!btn) {
+  if (!btn || btn.dataset.bound === "1") {
     return;
   }
-  // Clone to drop stale listeners if siblings were replaced and this node was rebound.
-  const clone = btn.cloneNode(true) as HTMLElement;
-  delete clone.dataset.bound;
-  btn.parentNode?.replaceChild(clone, btn);
-  clone.dataset.bound = "1";
-  clone.addEventListener("click", () => {
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", () => {
     vscode.postMessage({ type: "openNativePreview" });
   });
+}
+
+function applyRawTextChange(
+  updatedText: string,
+  newCursorStart: number,
+  newCursorEnd: number,
+): void {
+  const raw = getRawEditor();
+  if (!raw) {
+    return;
+  }
+  flushPendingRawUpdate();
+  const selectionBefore: EditorSelectionSnapshot = {
+    raw: { start: raw.selectionStart, end: raw.selectionEnd },
+  };
+  const selectionAfter: EditorSelectionSnapshot = {
+    raw: { start: newCursorStart, end: newCursorEnd },
+  };
+  const undoGroupId = rawUndoTracker.nextGroupId({
+    kind: "command",
+    timestamp: Date.now(),
+  });
+  suppressRawUpdate = true;
+  raw.value = updatedText;
+  raw.setSelectionRange(newCursorStart, newCursorEnd);
+  suppressRawUpdate = false;
+  rawEditedSinceModeSwitch = true;
+  awaitingRawModeSync = false;
+  lastSyncedRawText = updatedText;
+  lastCommittedRawSelection = selectionAfter;
+  pendingRawGroupId = undefined;
+  pendingRawSelectionBefore = undefined;
+  vscode.postMessage({
+    type: "updateRaw",
+    markdown: encodeRawForHost(updatedText),
+    undoGroupId,
+    selectionBefore,
+    selectionAfter,
+  });
+  updateRawLineNumbers();
+  scheduleCursorStatusUpdate();
+  renderOutline();
 }
 
 function attachRawEditorHandlers(): void {
@@ -4766,30 +4764,7 @@ function attachRawEditorHandlers(): void {
     if (suppressRawUpdate || readonly || editorMode !== "raw" || isRawComposing) {
       return;
     }
-    const value = raw.value;
-    if (value === lastSyncedRawText) {
-      pendingRawGroupId = undefined;
-      pendingRawSelectionBefore = undefined;
-      return;
-    }
-    const undoGroupId =
-      pendingRawGroupId ??
-      rawUndoTracker.nextGroupId({ kind: "command", timestamp: Date.now() });
-    const selectionBefore = pendingRawSelectionBefore ?? lastCommittedRawSelection;
-    const selectionAfter: EditorSelectionSnapshot = {
-      raw: { start: raw.selectionStart, end: raw.selectionEnd },
-    };
-    lastSyncedRawText = value;
-    lastCommittedRawSelection = selectionAfter;
-    pendingRawGroupId = undefined;
-    pendingRawSelectionBefore = undefined;
-    vscode.postMessage({
-      type: "updateRaw",
-      markdown: encodeRawForHost(value),
-      undoGroupId,
-      selectionBefore,
-      selectionAfter,
-    });
+    flushPendingRawUpdate(true);
   };
 
   const triggerRawUpdate = (immediate = false): void => {
@@ -4809,42 +4784,6 @@ function attachRawEditorHandlers(): void {
       }, RAW_UPDATE_DEBOUNCE_MS);
     }
   };
-
-  const applyRawTextChange = (
-    updatedText: string,
-    newCursorStart: number,
-    newCursorEnd: number,
-  ): void => {
-    flushPendingRawUpdate();
-    const selectionBefore: EditorSelectionSnapshot = {
-      raw: { start: raw.selectionStart, end: raw.selectionEnd },
-    };
-    const selectionAfter: EditorSelectionSnapshot = {
-      raw: { start: newCursorStart, end: newCursorEnd },
-    };
-    const undoGroupId = rawUndoTracker.nextGroupId({
-      kind: "command",
-      timestamp: Date.now(),
-    });
-    suppressRawUpdate = true;
-    raw.value = updatedText;
-    raw.setSelectionRange(newCursorStart, newCursorEnd);
-    suppressRawUpdate = false;
-    rawEditedSinceModeSwitch = true;
-    awaitingRawModeSync = false;
-    lastSyncedRawText = updatedText;
-    lastCommittedRawSelection = selectionAfter;
-    pendingRawGroupId = undefined;
-    pendingRawSelectionBefore = undefined;
-    vscode.postMessage({
-      type: "updateRaw",
-      markdown: encodeRawForHost(updatedText),
-      undoGroupId,
-      selectionBefore,
-      selectionAfter,
-    });
-  };
-  applyRawTextChangeFn = applyRawTextChange;
 
   const trackRawCursorMove = (): void => {
     if (readonly || editorMode !== "raw" || isRawComposing || rawUpdateTimer) {
@@ -4936,13 +4875,7 @@ function attachRawEditorHandlers(): void {
     if (ie.inputType === "historyUndo" || ie.inputType === "historyRedo") {
       ie.preventDefault();
       flushPendingRawUpdate(true);
-      visualUndoTracker.reset();
-      rawUndoTracker.reset();
-      nextVisualInputMeta = null;
-      pendingVisualGroupId = undefined;
-      pendingVisualSelectionBefore = undefined;
-      pendingRawGroupId = undefined;
-      pendingRawSelectionBefore = undefined;
+      resetUndoTrackingState();
       vscode.postMessage({
         type: ie.inputType === "historyRedo" ? "requestRedo" : "requestUndo",
       });
@@ -5092,7 +5025,7 @@ function attachRawEditorHandlers(): void {
     }
 
     // 3. Alt+C: Toggle task list
-    if (e.altKey && (e.key === "c" || e.key === "C")) {
+    if (e.altKey && !isMod && !e.shiftKey && (e.key === "c" || e.key === "C")) {
       const taskResult = toggleTaskList(raw.value, raw.selectionStart);
       if (taskResult) {
         e.preventDefault();
@@ -5105,8 +5038,8 @@ function attachRawEditorHandlers(): void {
       }
     }
 
-    // 4. Formatting shortcuts
-    if (isMod && (e.key === "b" || e.key === "B")) {
+    // 4. Formatting shortcuts (guard modifiers so VS Code system shortcuts pass through)
+    if (isMod && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "B")) {
       e.preventDefault();
       const res = toggleFormatting(
         raw.value,
@@ -5121,7 +5054,7 @@ function attachRawEditorHandlers(): void {
       );
       return;
     }
-    if (isMod && (e.key === "i" || e.key === "I")) {
+    if (isMod && !e.altKey && !e.shiftKey && (e.key === "i" || e.key === "I")) {
       e.preventDefault();
       const res = toggleFormatting(
         raw.value,
@@ -5136,7 +5069,7 @@ function attachRawEditorHandlers(): void {
       );
       return;
     }
-    if (e.altKey && (e.key === "s" || e.key === "S")) {
+    if (e.altKey && !isMod && !e.shiftKey && (e.key === "s" || e.key === "S")) {
       e.preventDefault();
       const res = toggleFormatting(
         raw.value,
@@ -5151,7 +5084,7 @@ function attachRawEditorHandlers(): void {
       );
       return;
     }
-    if (isMod && (e.key === "m" || e.key === "M")) {
+    if (isMod && !e.altKey && !e.shiftKey && (e.key === "m" || e.key === "M")) {
       e.preventDefault();
       const res = toggleFormatting(
         raw.value,
@@ -5166,10 +5099,7 @@ function attachRawEditorHandlers(): void {
       );
       return;
     }
-    if (isMod && (e.key === "k" || e.key === "K")) {
-      if (e.target !== raw && document.activeElement !== raw) {
-        return;
-      }
+    if (isMod && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
       const start = raw.selectionStart;
       const end = raw.selectionEnd;
@@ -5243,8 +5173,6 @@ function attachRawEditorHandlers(): void {
   });
 }
 
-function attachToolbarHandlers(): void {
-
 function isRawOffsetInsideCodeFence(text: string, offset: number): boolean {
   const before = text.slice(0, offset);
   const lines = before.split(/\r?\n/);
@@ -5301,6 +5229,9 @@ function applyModifiedTableNode(
     return;
   }
   const newTablePmNode = state.schema.nodeFromJSON(updatedTableJson);
+  if (newTablePmNode.childCount === 0) {
+    return;
+  }
   const tr = state.tr.replaceWith(
     tablePos,
     tablePos + oldTableNode.nodeSize,
@@ -5318,7 +5249,7 @@ function applyModifiedTableNode(
   }
   const rowNode = newTablePmNode.child(safeRow);
   offsetInTable += 1; // inside tableRow
-  const safeCol = Math.max(0, Math.min(targetColIndex, rowNode.childCount - 1));
+  const safeCol = Math.max(0, Math.min(targetColIndex, Math.max(0, rowNode.childCount - 1)));
   for (let c = 0; c < safeCol; c++) {
     offsetInTable += rowNode.child(c).nodeSize;
   }
@@ -5334,7 +5265,9 @@ function applyModifiedTableNode(
   view.dispatch(tr.scrollIntoView());
   ed.view.focus();
 }
-  document.querySelectorAll("#toolbar button").forEach((btn) => {
+
+function attachToolbarHandlers(): void {
+  document.querySelectorAll("#toolbar button[data-cmd]").forEach((btn) => {
     // Avoid stacking handlers across re-inits.
     const clone = btn.cloneNode(true) as HTMLElement;
     btn.parentNode?.replaceChild(clone, btn);
@@ -5390,32 +5323,15 @@ function applyModifiedTableNode(
           editor.chain().focus().setHorizontalRule().run();
           break;
         case "insertToc": {
-          if (editorMode === "raw") {
-            const raw = getRawEditor();
-            if (raw) {
-              const updated = updateOrInsertTableOfContents(raw.value);
-              const pos = Math.min(raw.selectionStart, updated.length);
-              if (applyRawTextChangeFn) {
-                applyRawTextChangeFn(updated, pos, pos);
-              } else {
-                raw.value = updated;
-                vscode.postMessage({
-                  type: "updateRaw",
-                  markdown: encodeRawForHost(updated),
-                  undoGroupId: rawUndoTracker.nextGroupId({ kind: "command" }),
-                });
-              }
-            }
-          } else if (editorMode === "markdown" && editor) {
-            flushPendingVisualUpdate();
-            const updated = updateOrInsertTableOfContents(latestMarkdownText);
-            vscode.postMessage({
-              type: "updateRaw",
-              markdown: updated,
-              undoGroupId: visualUndoTracker.nextGroupId({ kind: "command" }),
-              selectionBefore: getCurrentVisualSelectionSnapshot(),
-            });
-          }
+          flushPendingVisualUpdate(true);
+          vscode.postMessage({
+            type: "insertToc",
+            undoGroupId: visualUndoTracker.nextGroupId({
+              kind: "command",
+              timestamp: Date.now(),
+            }),
+            selectionBefore: getCurrentVisualSelectionSnapshot(),
+          });
           break;
         }
       }
@@ -5431,9 +5347,22 @@ function setToolbarPressed(btn: Element, pressed: boolean): void {
 
 /** Sync aria-pressed / pressed class with TipTap selection (AD-012). HR is insert-only. */
 function updateFormatToolbarPressedState(): void {
-  if (!editor) {
+  const currentEditor = editor;
+  if (!currentEditor) {
     return;
   }
+  const activeMap: Record<string, boolean> = {
+    bold: currentEditor.isActive("bold"),
+    italic: currentEditor.isActive("italic"),
+    strike: currentEditor.isActive("strike"),
+    inlineCode: currentEditor.isActive("code"),
+    bulletList: currentEditor.isActive("bulletList"),
+    orderedList: currentEditor.isActive("orderedList"),
+    taskList: currentEditor.isActive("taskList"),
+    blockquote: currentEditor.isActive("blockquote"),
+    link: currentEditor.isActive("link"),
+    codeBlock: currentEditor.isActive("codeBlock"),
+  };
   document.querySelectorAll("#toolbar button[data-cmd]").forEach((btn) => {
     const cmd = btn.getAttribute("data-cmd");
     if (!cmd || cmd === "horizontalRule") {
@@ -5441,21 +5370,9 @@ function updateFormatToolbarPressedState(): void {
     }
     if (cmd === "heading") {
       const level = parseInt(btn.getAttribute("data-level") ?? "0", 10);
-      setToolbarPressed(btn, editor!.isActive("heading", { level }));
+      setToolbarPressed(btn, currentEditor.isActive("heading", { level }));
       return;
     }
-    const activeMap: Record<string, boolean> = {
-      bold: editor.isActive("bold"),
-      italic: editor.isActive("italic"),
-      strike: editor.isActive("strike"),
-      inlineCode: editor.isActive("code"),
-      bulletList: editor.isActive("bulletList"),
-      orderedList: editor.isActive("orderedList"),
-      taskList: editor.isActive("taskList"),
-      blockquote: editor.isActive("blockquote"),
-      link: editor.isActive("link"),
-      codeBlock: editor.isActive("codeBlock"),
-    };
     if (cmd in activeMap) {
       setToolbarPressed(btn, activeMap[cmd] ?? false);
     }
@@ -5541,15 +5458,23 @@ function openTableMenuPanel(): void {
 
 function closeTableContextMenu(): void {
   document.getElementById("table-context-menu")?.classList.add("hidden");
+  pendingContextMenuPayload = null;
 }
 
-function openTableContextMenu(clientX: number, clientY: number): void {
+function openTableContextMenu(
+  clientX: number,
+  clientY: number,
+  precomputedPayload?: { plainText: string; html?: string } | null,
+): void {
   const menu = document.getElementById("table-context-menu");
   if (!menu) {
     return;
   }
   closeSelectionContextMenu();
-  const payload = getSelectedClipboardPayload();
+  const payload =
+    precomputedPayload !== undefined
+      ? precomputedPayload
+      : getSelectedClipboardPayload();
   pendingContextMenuPayload = payload;
   updateContextMenuCopyButtons(menu, !!payload);
   positionContextMenu(menu, clientX, clientY, 220);
@@ -5590,7 +5515,8 @@ function updateTableMenuState(): void {
       op === "alignRight" ||
       op === "deleteTable" ||
       op === "convertToGfm" ||
-      op === "convertToHtml"
+      op === "convertToHtml" ||
+      op === "formatTable"
     ) {
       isDisabled = disabled || !ctx.inTable;
       if (!isDisabled && op === "convertToGfm" && ctx.tableFormat === "gfm") {
@@ -5599,7 +5525,12 @@ function updateTableMenuState(): void {
       if (!isDisabled && op === "convertToHtml" && ctx.tableFormat === "html") {
         isDisabled = true;
       }
-    } else if (op === "setDefaultGfm" || op === "setDefaultHtml") {
+    } else if (
+      op === "setDefaultGfm" ||
+      op === "setDefaultHtml" ||
+      op === "setPipeAligned" ||
+      op === "setPipeCompact"
+    ) {
       isDisabled = disabled;
     }
 
@@ -5616,6 +5547,12 @@ function updateTableMenuState(): void {
       el.classList.add("menu-checked");
     }
     if (op === "setDefaultHtml" && insertTableFormat === "html") {
+      el.classList.add("menu-checked");
+    }
+    if (op === "setPipeAligned" && tablePipeAlignment === "aligned") {
+      el.classList.add("menu-checked");
+    }
+    if (op === "setPipeCompact" && tablePipeAlignment === "compact") {
       el.classList.add("menu-checked");
     }
   });
@@ -5675,43 +5612,40 @@ function handleTableOperation(op: string): void {
     tablePipeAlignment = "aligned";
     document.body.dataset.tablePipeAlignment = "aligned";
     vscode.postMessage({ type: "setTablePipeAlignment", alignment: "aligned" });
+    updateTableMenuState();
     return;
   }
   if (op === "setPipeCompact") {
     tablePipeAlignment = "compact";
     document.body.dataset.tablePipeAlignment = "compact";
     vscode.postMessage({ type: "setTablePipeAlignment", alignment: "compact" });
+    updateTableMenuState();
     return;
   }
   if (op === "formatTable") {
-    if (editorMode === "raw") {
-      const raw = getRawEditor();
-      if (raw) {
-        const block = findTableBlockAtCursor(raw.value, raw.selectionStart);
-        if (block) {
-          const formatted = formatMarkdownTable(
-            block.tableText,
-            tablePipeAlignment,
+    if (editorMode === "markdown" && editor) {
+      flushPendingVisualUpdate();
+      const cellPos = getActiveTableCellPosition(editor);
+      if (cellPos) {
+        const oldTableNode = editor.state.doc.nodeAt(cellPos.tablePos);
+        if (oldTableNode) {
+          const tr = editor.state.tr.setNodeMarkup(
+            cellPos.tablePos,
+            undefined,
+            {
+              ...oldTableNode.attrs,
+              gfmSourceMarkdown: null,
+              gfmContentFingerprint: null,
+            },
           );
-          const updated =
-            raw.value.slice(0, block.startOffset) +
-            formatted +
-            raw.value.slice(block.endOffset);
-          const cursorPos = Math.min(raw.selectionStart, updated.length);
-          if (applyRawTextChangeFn) {
-            applyRawTextChangeFn(updated, cursorPos, cursorPos);
-          } else {
-            raw.value = updated;
-            vscode.postMessage({
-              type: "updateRaw",
-              markdown: encodeRawForHost(updated),
-              undoGroupId: rawUndoTracker.nextGroupId({ kind: "command" }),
-            });
-          }
+          editor.view.dispatch(tr);
         }
       }
-    } else if (editorMode === "markdown" && editor) {
-      postDocUpdate();
+      if (visualUpdateTimer) {
+        clearTimeout(visualUpdateTimer);
+        visualUpdateTimer = undefined;
+      }
+      emitVisualUpdatePayload(serializeDocForHost(editor.getJSON()), true);
     }
     return;
   }
@@ -5824,8 +5758,7 @@ function handleTableOperation(op: string): void {
     }
     case "alignLeft":
     case "alignCenter":
-    case "alignRight":
-    case "alignClear": {
+    case "alignRight": {
       const cellPos = getActiveTableCellPosition(editor);
       if (!cellPos) {
         return;
@@ -5834,7 +5767,6 @@ function handleTableOperation(op: string): void {
         alignLeft: "left",
         alignCenter: "center",
         alignRight: "right",
-        alignClear: null,
       };
       const updatedTable = setColumnAlignment(
         cellPos.tableNode,
@@ -5883,7 +5815,7 @@ function handleTableOperation(op: string): void {
       vscode.postMessage({
         type: "requestConvertToGfm",
         tableIndex: ctx.tableIndex,
-        docJson: JSON.stringify(editor.getJSON()),
+        docJson: serializeDocForHost(editor.getJSON()),
         epoch: updateEpoch,
       });
       break;
@@ -5936,11 +5868,6 @@ function attachTableMenuHandlers(): void {
   if (!document.body.dataset.tableMenuBound) {
     document.body.dataset.tableMenuBound = "1";
     document.addEventListener("click", () => closeTableMenuPanel());
-    editor?.on("selectionUpdate", () => {
-      if (!panel.classList.contains("hidden")) {
-        updateTableMenuState();
-      }
-    });
   }
 }
 
@@ -5995,8 +5922,8 @@ function attachTableContextMenuHandlers(): void {
     event.preventDefault();
     event.stopPropagation();
 
-    const hasSelection = !!getSelectedClipboardPayload();
-    if (!hasSelection) {
+    const payload = getSelectedClipboardPayload();
+    if (!payload) {
       const pos = editor.view.posAtCoords({
         left: event.clientX,
         top: event.clientY,
@@ -6008,7 +5935,7 @@ function attachTableContextMenuHandlers(): void {
       }
     }
 
-    openTableContextMenu(event.clientX, event.clientY);
+    openTableContextMenu(event.clientX, event.clientY, payload);
   });
 
   if (!document.body.dataset.tableContextMenuBound) {
@@ -6106,7 +6033,11 @@ function checkTableLimitsFromEditor(
   for (const node of json.content ?? []) {
     if (node.type === "table") {
       const rows = node.content?.length ?? 0;
-      const cols = node.content?.[0]?.content?.length ?? 0;
+      const firstRow = node.content?.[0];
+      const cols =
+        firstRow && typeof firstRow === "object" && "content" in firstRow && Array.isArray(firstRow.content)
+          ? firstRow.content.length
+          : 0;
       maxRows = Math.max(maxRows, rows);
       maxCols = Math.max(maxCols, cols);
     }
@@ -6138,25 +6069,26 @@ function setRawParseBanner(failed: boolean, message?: string): void {
 window.addEventListener("message", (event) => {
   const message = event.data;
   switch (message.type) {
-    case "init":
+    case "init": {
       readonly = message.readonly;
       document.body.setAttribute("data-readonly", String(readonly));
       latestMarkdownText = message.markdownText ?? "";
       editorMode = (message.editorMode as EditorMode) ?? "markdown";
-      pendingInitialDoc = JSON.parse(message.docJson);
+      const parsedDoc = JSON.parse(message.docJson) as TipTapDoc;
+      pendingInitialDoc = parsedDoc;
       attachCommonHandlers();
 
       // ready must not force a second full init if already initialized —
       // apply content refresh instead of destroying a live editing session.
       if (isEditorInitialized && editor) {
         editor.setEditable(!readonly && editorMode === "markdown", false);
-        applyExternalDoc(pendingInitialDoc);
-        scheduleRawTextUpdate(latestMarkdownText);
+        applyExternalDoc(parsedDoc);
+        syncRawTextFromHost(latestMarkdownText, false);
         setModeUi(editorMode);
         break;
       }
       if (editorMode === "markdown" || editorMode === "preview") {
-        initEditor(pendingInitialDoc);
+        initEditor(parsedDoc);
       }
       syncRawTextFromHost(latestMarkdownText, true);
       // Ensure UI matches Host mode after init (DEFAULT may be raw before first paint).
@@ -6164,7 +6096,8 @@ window.addEventListener("message", (event) => {
       scheduleCursorStatusUpdate(true);
       renderOutline(true);
       break;
-    case "docUpdated":
+    }
+    case "docUpdated": {
       latestMarkdownText = message.markdownText ?? latestMarkdownText;
       if (typeof message.updateEpoch === "number") {
         updateEpoch = Math.max(updateEpoch, message.updateEpoch);
@@ -6179,20 +6112,16 @@ window.addEventListener("message", (event) => {
           syncRawTextFromHost(latestMarkdownText, true);
           awaitingRawModeSync = false;
         } else {
-          scheduleRawTextUpdate(latestMarkdownText);
+          syncRawTextFromHost(latestMarkdownText, false);
         }
         scheduleCursorStatusUpdate();
         renderOutline();
         break;
       }
-      pendingInitialDoc = JSON.parse(message.docJson);
+      const nextDoc = JSON.parse(message.docJson) as TipTapDoc;
+      pendingInitialDoc = nextDoc;
       if (message.isUndoRedo) {
-        rawUndoTracker.reset();
-        visualUndoTracker.reset();
-        pendingRawGroupId = undefined;
-        pendingRawSelectionBefore = undefined;
-        pendingVisualGroupId = undefined;
-        pendingVisualSelectionBefore = undefined;
+        resetUndoTrackingState();
       }
       const skipRawEcho =
         message.origin === "raw" && editorMode === "raw" && !message.isUndoRedo;
@@ -6205,7 +6134,7 @@ window.addEventListener("message", (event) => {
         if (!skipRawEcho) {
           syncRawTextFromHost(latestMarkdownText, true, message.selection?.raw);
         }
-        applyExternalDoc(pendingInitialDoc, {
+        applyExternalDoc(nextDoc, {
           force: true,
           selection: message.selection,
           isUndoRedo: !!message.isUndoRedo,
@@ -6220,8 +6149,10 @@ window.addEventListener("message", (event) => {
           applyPreviewTipTap();
         }
       }
+      scheduleCursorStatusUpdate();
       renderOutline();
       break;
+    }
     case "previewMarpHtml":
       if (editorMode === "preview" && typeof message.html === "string") {
         applyPreviewMarpHtml(message.html);
@@ -6275,25 +6206,45 @@ window.addEventListener("message", (event) => {
       break;
     }
     case "imageInserted":
-      ensureTipTapInitialized();
-      if (editor && !readonly && editorMode === "markdown") {
-        flushPendingVisualUpdate();
-        const displaySrc =
-          typeof message.displaySrc === "string" && message.displaySrc.length > 0
-            ? message.displaySrc
-            : message.relativePath;
-        editor
-          .chain()
-          .focus()
-          .setImage({
-            src: displaySrc,
-            alt: message.relativePath,
-            originalSrc: message.relativePath,
-          } as Parameters<typeof editor.commands.setImage>[0] & {
-            originalSrc?: string;
-          })
-          .run();
-        postDocUpdate();
+      if (!readonly && editorMode === "markdown") {
+        ensureTipTapInitialized();
+        if (editor) {
+          flushPendingVisualUpdate();
+          const displaySrc =
+            typeof message.displaySrc === "string" && message.displaySrc.length > 0
+              ? message.displaySrc
+              : message.relativePath;
+          editor
+            .chain()
+            .focus()
+            .setImage({
+              src: displaySrc,
+              alt: message.relativePath,
+              originalSrc: message.relativePath,
+            } as Parameters<typeof editor.commands.setImage>[0] & {
+              originalSrc?: string;
+            })
+            .run();
+          postDocUpdate();
+        }
+      } else if (!readonly && editorMode === "raw") {
+        const raw = getRawEditor();
+        if (
+          raw &&
+          typeof message.relativePath === "string" &&
+          message.relativePath.length > 0
+        ) {
+          const val = raw.value;
+          const start =
+            typeof raw.selectionStart === "number" ? raw.selectionStart : val.length;
+          const end =
+            typeof raw.selectionEnd === "number" ? raw.selectionEnd : start;
+          const snippet = `![](${message.relativePath})`;
+          const updatedText = val.slice(0, start) + snippet + val.slice(end);
+          const nextCursor = start + snippet.length;
+          applyRawTextChange(updatedText, nextCursor, nextCursor);
+          raw.focus();
+        }
       }
       break;
     case "themeUpdated":
@@ -6350,7 +6301,7 @@ window.addEventListener("message", (event) => {
             (el) => el.textContent ?? "",
           ),
           csp: cspMeta?.getAttribute("content") ?? "",
-        } as unknown as Parameters<typeof vscode.postMessage>[0]);
+        });
       };
       sendSnapshot();
       break;

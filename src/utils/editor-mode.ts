@@ -1,7 +1,5 @@
 export type EditorMode = 'preview' | 'markdown' | 'raw';
 
-export type ConfiguredEditorMode = 'source' | 'visual' | 'preview';
-
 export const DEFAULT_EDITOR_MODE: EditorMode = 'markdown';
 
 const VALID_MODES: ReadonlySet<EditorMode> = new Set(['preview', 'markdown', 'raw']);

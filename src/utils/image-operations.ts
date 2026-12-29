@@ -21,10 +21,10 @@ export function applyImageSizePreset(preset: string): string | null {
  * Normalize image drag width clamped to [32, parentWidth] as an integer px string.
  */
 export function normalizeImageDragWidth(px: number, parentWidth: number): string {
-  const rounded = Math.round(px);
-  const minClamped = Math.max(32, rounded);
-  const maxClamped = Math.min(Math.round(parentWidth), minClamped);
-  return String(maxClamped);
+  const maxW = Math.max(32, Number.isFinite(parentWidth) ? Math.round(parentWidth) : 32);
+  const rounded = Number.isFinite(px) ? Math.round(px) : 32;
+  const clamped = Math.min(maxW, Math.max(32, rounded));
+  return String(clamped);
 }
 
 /**
@@ -50,12 +50,12 @@ export function updateImageAlt<T extends Record<string, unknown>>(attrs: T, alt:
   };
 }
 
-export interface DroppedFileItem {
+interface DroppedFileItem {
   name: string;
   type: string;
 }
 
-export interface PlannedImageFile {
+interface PlannedImageFile {
   filename: string;
 }
 

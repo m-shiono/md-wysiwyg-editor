@@ -47,15 +47,6 @@ export function isBuiltinSwitchToSameMdFile(
     );
   }
 
-  // Unknown preview-like inputs (e.g. vscode.markdown.preview.editor) are not Pattern A.
-  const previewLike = activeTab.input as { viewType?: string };
-  if (
-    typeof previewLike.viewType === 'string' &&
-    /markdown\.preview/i.test(previewLike.viewType)
-  ) {
-    return false;
-  }
-
   return false;
 }
 
@@ -63,16 +54,20 @@ export async function openWithWysiwyg(uri: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, WYSIWYG_VIEW_TYPE);
 }
 
+function isMarkdownUri(uri: vscode.Uri): boolean {
+  return (uri.path || uri.fsPath || '').toLowerCase().endsWith('.md');
+}
+
 function getActiveMarkdownUri(): vscode.Uri | undefined {
   const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
-  if (activeTab?.input instanceof vscode.TabInputText) {
+  if (activeTab?.input instanceof vscode.TabInputText && isMarkdownUri(activeTab.input.uri)) {
     return activeTab.input.uri;
   }
-  if (activeTab?.input instanceof vscode.TabInputCustom) {
+  if (activeTab?.input instanceof vscode.TabInputCustom && isMarkdownUri(activeTab.input.uri)) {
     return activeTab.input.uri;
   }
   const doc = vscode.window.activeTextEditor?.document;
-  if (doc && (doc.uri.path || doc.uri.fsPath || '').toLowerCase().endsWith('.md')) {
+  if (doc && isMarkdownUri(doc.uri)) {
     return doc.uri;
   }
   return undefined;

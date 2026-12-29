@@ -54,3 +54,4 @@ import './suite/unit/default-preview-style-alignment.test';
 import './suite/unit/search-broken-fix.test';
 import './suite/unit/clipboard-copy.test';
 import './suite/unit/save-and-mode-sync-regression.test';
+import './suite/unit/slop-cleanup-regressions.test';

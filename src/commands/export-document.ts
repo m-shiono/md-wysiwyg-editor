@@ -11,6 +11,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeStringify from 'rehype-stringify';
 import { isMarpDocument } from '../utils/is-marp-document';
 import { splitYamlFrontmatter } from '../utils/yaml-frontmatter';
+import { sanitizeExportHtml } from '../utils/sanitize';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
 import { logError } from '../utils/logger';
@@ -120,36 +121,65 @@ export async function convertMarkdownToStandaloneHtml(
     .use(rehypeStringify)
     .process(body);
 
-  let htmlBody = String(file);
+  let htmlBody = sanitizeExportHtml(String(file));
 
   // Replace local relative image sources with Base64 data URIs
   // Supports both double and single quotes, and URL-encoded file paths (e.g. %20 for spaces)
-  const imgRegex = /<img\s+[^>]*src=(["'])([^"']+)\1[^>]*>/gi;
-  const matches = [...htmlBody.matchAll(imgRegex)];
-
-  for (const match of matches) {
-    const originalTag = match[0];
-    const src = match[2];
-
-    if (!src.startsWith('data:') && !src.startsWith('http://') && !src.startsWith('https://')) {
-      try {
-        const cleanSrc = decodeURI(src.split('?')[0].split('#')[0]);
-        const ext = path.extname(cleanSrc).toLowerCase().replace('.', '');
-        if (baseDir && ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
-          const fullPath = path.resolve(baseDir, cleanSrc);
-          if (fs.existsSync(fullPath)) {
-            const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-            const b64 = fs.readFileSync(fullPath).toString('base64');
-            const dataUri = `data:${mime};base64,${b64}`;
-            const newTag = originalTag.replace(src, dataUri);
-            htmlBody = htmlBody.replace(originalTag, newTag);
-          }
-        }
-      } catch (err) {
-        logError(`Failed to inline image ${src}: ${err}`);
-      }
+  const imgRegex = /<img\s+(?:[^>]*?\s)?src=(["'])([^"']+)\1[^>]*>/gi;
+  htmlBody = htmlBody.replace(imgRegex, (originalTag: string, quote: string, src: string) => {
+    const lowerSrc = src.trim().toLowerCase();
+    if (
+      lowerSrc.startsWith('data:') ||
+      lowerSrc.startsWith('http://') ||
+      lowerSrc.startsWith('https://') ||
+      lowerSrc.startsWith('//')
+    ) {
+      return originalTag;
     }
-  }
+    try {
+      const cleanSrc = decodeURI(src.split('?')[0].split('#')[0]);
+      const ext = path.extname(cleanSrc).toLowerCase().replace('.', '');
+      if (baseDir && ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+        const fullPath = path.resolve(baseDir, cleanSrc);
+        const rel = path.relative(baseDir, fullPath);
+        if (
+          rel !== '..' &&
+          !rel.startsWith(`..${path.sep}`) &&
+          !path.isAbsolute(rel) &&
+          fs.existsSync(fullPath)
+        ) {
+          const realBase = fs.realpathSync(baseDir);
+          const realFull = fs.realpathSync(fullPath);
+          const realRel = path.relative(realBase, realFull);
+          if (
+            realRel === '..' ||
+            realRel.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(realRel) ||
+            !fs.statSync(realFull).isFile()
+          ) {
+            return originalTag;
+          }
+          const mime =
+            ext === 'svg'
+              ? 'image/svg+xml'
+              : ext === 'jpg'
+                ? 'image/jpeg'
+                : ext === 'ico'
+                  ? 'image/x-icon'
+                  : `image/${ext}`;
+          const b64 = fs.readFileSync(realFull).toString('base64');
+          const dataUri = `data:${mime};base64,${b64}`;
+          return originalTag.replace(
+            new RegExp(`(\\s)src=(${quote})${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\2`, 'i'),
+            (_m, ws: string) => `${ws}src=${quote}${dataUri}${quote}`,
+          );
+        }
+      }
+    } catch (err) {
+      logError(`Failed to inline image ${src}: ${err}`);
+    }
+    return originalTag;
+  });
 
   // Extract first H1 heading from body, else frontmatter `title`, else fallback
   const titleMatch = body.match(/^#\s+(.+)$/m);
@@ -171,6 +201,7 @@ export async function convertMarkdownToStandaloneHtml(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:;">
   <title>${title}</title>
   <style>
 ${STANDALONE_HTML_CSS}
@@ -214,6 +245,7 @@ export function checkCommandAvailable(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     let settled = false;
+    let proc: child_process.ChildProcess | undefined;
     const finish = (ok: boolean): void => {
       if (!settled) {
         settled = true;
@@ -222,12 +254,17 @@ export function checkCommandAvailable(
       }
     };
     const timer = setTimeout(() => {
+      try {
+        proc?.kill();
+      } catch {
+        /* ignore */
+      }
       finish(false);
     }, timeoutMs);
     try {
-      const proc = child_process.spawn(command, args, { stdio: 'ignore', shell: false });
+      proc = child_process.spawn(command, args, { stdio: 'ignore', shell: false });
       proc.on('error', () => finish(false));
-      proc.on('close', (code) => finish(code === 0 || code === null));
+      proc.on('close', (code) => finish(code === 0));
     } catch {
       finish(false);
     }
@@ -329,7 +366,7 @@ function findLocalMarpInvocation(
   return undefined;
 }
 
-export async function resolveMarpCliCommand(
+async function resolveMarpCliCommand(
   context: vscode.ExtensionContext,
   targetUri: vscode.Uri,
 ): Promise<CliInvocation | undefined> {
@@ -457,6 +494,49 @@ function runSpawnCommand(
   });
 }
 
+async function runMarpCliExport(
+  marpCli: CliInvocation,
+  targetUri: vscode.Uri,
+  format: 'PDF' | 'PPTX',
+  flag: '--pdf' | '--pptx',
+  ext: '.pdf' | '.pptx',
+  filterLabel: string,
+): Promise<void> {
+  const defaultUri = getDefaultExportUri(targetUri, ext);
+  const saveUri = await vscode.window.showSaveDialog({
+    defaultUri,
+    filters: { [filterLabel]: [ext.slice(1)] },
+    saveLabel: `Export ${format}`,
+  });
+  if (!saveUri) {
+    return;
+  }
+  if (saveUri.scheme !== 'file') {
+    void vscode.window.showWarningMessage(`Save ${format} to a local file path.`);
+    return;
+  }
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Exporting Marp ${format}...` },
+      async () => {
+        await runSpawnCommand(
+          marpCli.command,
+          [...marpCli.prefixArgs, targetUri.fsPath, flag, '-o', saveUri.fsPath],
+          'Marp CLI',
+        );
+        void vscode.window.showInformationMessage(
+          `Exported ${format}: ${path.basename(saveUri.fsPath)}`,
+        );
+      },
+    );
+  } catch (err) {
+    logError(`Marp ${format} export failed: ${err}`);
+    void vscode.window.showErrorMessage(
+      `Export ${format} failed: ${err}. If offline, install @marp-team/marp-cli locally.`,
+    );
+  }
+}
+
 export function registerExportCommands(
   context: vscode.ExtensionContext,
   provider: MarkdownEditorProvider,
@@ -476,26 +556,30 @@ export function registerExportCommands(
         return;
       }
 
-      const options: vscode.QuickPickItem[] = [
+      const options: Array<vscode.QuickPickItem & { command: string }> = [
         {
           label: '$(file-code) HTML',
           description: 'Standalone HTML with embedded styles and images',
           detail: 'No external tools required. Ideal for sharing and browser viewing.',
+          command: 'md-wysiwyg-editor.exportHtml',
         },
         {
           label: '$(file-pdf) PDF',
           description: 'PDF document via browser print or Marp CLI',
           detail: 'High fidelity printable layout.',
+          command: 'md-wysiwyg-editor.exportPdf',
         },
         {
           label: '$(file-text) DOCX (Word)',
           description: 'Microsoft Word document via Pandoc',
           detail: 'Requires Pandoc installed on your system.',
+          command: 'md-wysiwyg-editor.exportDocx',
         },
         {
           label: '$(play) PPTX (PowerPoint)',
           description: 'PowerPoint presentation via Marp',
           detail: 'For Marp slide documents only (with marp: true).',
+          command: 'md-wysiwyg-editor.exportPptx',
         },
       ];
 
@@ -507,15 +591,7 @@ export function registerExportCommands(
         return;
       }
 
-      if (selected.label.includes('HTML')) {
-        await vscode.commands.executeCommand('md-wysiwyg-editor.exportHtml', targetUri);
-      } else if (selected.label.includes('PDF')) {
-        await vscode.commands.executeCommand('md-wysiwyg-editor.exportPdf', targetUri);
-      } else if (selected.label.includes('DOCX')) {
-        await vscode.commands.executeCommand('md-wysiwyg-editor.exportDocx', targetUri);
-      } else if (selected.label.includes('PPTX')) {
-        await vscode.commands.executeCommand('md-wysiwyg-editor.exportPptx', targetUri);
-      }
+      await vscode.commands.executeCommand(selected.command, targetUri);
     }),
   );
 
@@ -583,36 +659,7 @@ export function registerExportCommands(
       if (isMarpDocument(text) && targetUri.scheme === 'file') {
         const marpCli = await resolveMarpCliCommand(context, targetUri);
         if (marpCli) {
-          const defaultUri = getDefaultExportUri(targetUri, '.pdf');
-          const saveUri = await vscode.window.showSaveDialog({
-            defaultUri,
-            filters: { 'PDF Document': ['pdf'] },
-            saveLabel: 'Export PDF',
-          });
-          if (!saveUri) {
-            return;
-          }
-
-          try {
-            await vscode.window.withProgress(
-              { location: vscode.ProgressLocation.Notification, title: 'Exporting Marp PDF...' },
-              async () => {
-                await runSpawnCommand(
-                  marpCli.command,
-                  [...marpCli.prefixArgs, targetUri.fsPath, '--pdf', '-o', saveUri.fsPath],
-                  'Marp CLI',
-                );
-                void vscode.window.showInformationMessage(
-                  `Exported PDF: ${path.basename(saveUri.fsPath)}`,
-                );
-              },
-            );
-          } catch (err) {
-            logError(`Marp PDF export failed: ${err}`);
-            void vscode.window.showErrorMessage(
-              `Export PDF failed: ${err}. If offline, install @marp-team/marp-cli locally.`,
-            );
-          }
+          await runMarpCliExport(marpCli, targetUri, 'PDF', '--pdf', '.pdf', 'PDF Document');
           return;
         }
       }
@@ -621,7 +668,9 @@ export function registerExportCommands(
       try {
         const baseDir = getDocumentBaseDir(targetUri);
         const html = await convertMarkdownToStandaloneHtml(text, baseDir);
-        const baseName = path.posix.basename(targetUri.path || targetUri.fsPath || 'document.md');
+        const baseName = path.posix
+          .basename(targetUri.path || targetUri.fsPath || 'document.md')
+          .replace(/\.md$/i, '');
         const tempHtmlPath = path.join(
           os.tmpdir(),
           `md-wysiwyg-print-${Date.now()}-${baseName}.html`,
@@ -676,6 +725,10 @@ export function registerExportCommands(
         saveLabel: 'Export DOCX',
       });
       if (!saveUri) {
+        return;
+      }
+      if (saveUri.scheme !== 'file') {
+        void vscode.window.showWarningMessage('Save DOCX to a local file path.');
         return;
       }
 
@@ -735,36 +788,14 @@ export function registerExportCommands(
         return;
       }
 
-      const defaultUri = getDefaultExportUri(targetUri, '.pptx');
-      const saveUri = await vscode.window.showSaveDialog({
-        defaultUri,
-        filters: { 'PowerPoint Presentation': ['pptx'] },
-        saveLabel: 'Export PPTX',
-      });
-      if (!saveUri) {
-        return;
-      }
-
-      try {
-        await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: 'Exporting Marp PPTX...' },
-          async () => {
-            await runSpawnCommand(
-              marpCli.command,
-              [...marpCli.prefixArgs, targetUri.fsPath, '--pptx', '-o', saveUri.fsPath],
-              'Marp CLI',
-            );
-            void vscode.window.showInformationMessage(
-              `Exported PPTX: ${path.basename(saveUri.fsPath)}`,
-            );
-          },
-        );
-      } catch (err) {
-        logError(`Marp PPTX export failed: ${err}`);
-        void vscode.window.showErrorMessage(
-          `Export PPTX failed: ${err}. If offline, install @marp-team/marp-cli locally.`,
-        );
-      }
+      await runMarpCliExport(
+        marpCli,
+        targetUri,
+        'PPTX',
+        '--pptx',
+        '.pptx',
+        'PowerPoint Presentation',
+      );
     }),
   );
 

@@ -1,7 +1,7 @@
 export const MAX_UNDO_HISTORY = 100;
-export const DEFAULT_TYPING_IDLE_MS = 800;
+const DEFAULT_TYPING_IDLE_MS = 800;
 
-export type UndoInputKind =
+type UndoInputKind =
   | 'insertText'
   | 'deleteBackward'
   | 'deleteForward'
@@ -16,11 +16,11 @@ export interface UndoInputEvent {
   selectionReplaced?: boolean;
 }
 
-export function isWordBoundaryWhitespace(ch: string): boolean {
+function isWordBoundaryWhitespace(ch: string): boolean {
   return ch === ' ' || ch === '\t' || ch === '\u3000';
 }
 
-export function isPhrasePunctuationChar(ch: string): boolean {
+function isPhrasePunctuationChar(ch: string): boolean {
   return /^[.,!?;:)\]}\u3001\u3002\uff0c\uff0e\uff01\uff1f\uff1b\uff1a\u300d\u300f\u3011\uff09]$/.test(
     ch,
   );
@@ -47,18 +47,9 @@ export class UndoGroupTracker {
     this.prefix = options?.prefix ?? 'ug';
   }
 
-  get activeGroupId(): string | undefined {
-    return this.currentGroupId;
-  }
-
   /** Record a non-typing cursor movement (arrows, click) that breaks typing continuity. */
   notifyCursorMove(): void {
     this.cursorMovedExternally = true;
-  }
-
-  /** Force the next edit to start a new undo group. */
-  forceBoundary(): void {
-    this.boundaryPending = true;
   }
 
   /** Reset tracker state (e.g. on undo/redo, mode switch, or external reload). */

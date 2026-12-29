@@ -54,7 +54,7 @@ export function getActiveListItemType(state: EditorState): NodeType | null {
 /**
  * リストアイテムのシンク（ネスト・ぶら下げ）を実行するヘルパー
  */
-export function executeSink(
+function executeSink(
   range: NodeRange,
   itemType: NodeType,
   state: EditorState,

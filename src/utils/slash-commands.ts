@@ -1,4 +1,4 @@
-export type SlashCommandId =
+type SlashCommandId =
   | 'h1'
   | 'h2'
   | 'h3'
@@ -38,7 +38,7 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   { id: 'toc', label: 'Table of Contents', description: 'Auto-generated heading index', keywords: ['toc', 'contents', 'index'] },
 ];
 
-export interface SlashTriggerMatch {
+interface SlashTriggerMatch {
   query: string;
   matchLength: number;
 }

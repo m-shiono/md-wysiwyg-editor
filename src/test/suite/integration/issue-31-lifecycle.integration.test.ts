@@ -286,7 +286,7 @@ suite('Issue #31 Real Extension Host Lifecycle & Webview Tests', () => {
     }
   });
 
-  test('TC-I31-007: updating md-wysiwyg-editor.defaultMode configuration synchronizes open editor mode', async function () {
+  test('TC-I31-007: updating md-wysiwyg-editor.defaultMode preserves open editor mode and applies to newly opened editors', async function () {
     this.timeout(15000);
     const ext = vscode.extensions.getExtension('mshiono.vsc-md-editor');
     assert.ok(ext);
@@ -296,17 +296,34 @@ suite('Issue #31 Real Extension Host Lifecycle & Webview Tests', () => {
     const cfg = vscode.workspace.getConfiguration('md-wysiwyg-editor');
     const originalMode = cfg.get<string>('defaultMode');
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-i31-007-'));
-    const uri = vscode.Uri.file(path.join(tmpDir, 'cfg-sync.md'));
-    fs.writeFileSync(uri.fsPath, '# Config Sync\n', 'utf8');
+    const uri1 = vscode.Uri.file(path.join(tmpDir, 'open-tab.md'));
+    const uri2 = vscode.Uri.file(path.join(tmpDir, 'new-tab.md'));
+    fs.writeFileSync(uri1.fsPath, '# Open Tab\n', 'utf8');
+    fs.writeFileSync(uri2.fsPath, '# New Tab\n', 'utf8');
 
     try {
-      await openCustomEditor(provider, uri);
+      await cfg.update('defaultMode', 'visual', vscode.ConfigurationTarget.Global);
+      await openCustomEditor(provider, uri1);
+      assert.strictEqual(provider.getEditorMode(uri1), 'markdown');
+
       await cfg.update('defaultMode', 'source', vscode.ConfigurationTarget.Global);
-      await waitFor(() => provider.getEditorMode(uri) === 'raw', 5000);
-      assert.strictEqual(provider.getEditorMode(uri), 'raw');
+      assert.strictEqual(
+        provider.getEditorMode(uri1),
+        'markdown',
+        'changing defaultMode must not overwrite an already-open tab mode',
+      );
+
+      await openCustomEditor(provider, uri2);
+      await waitFor(() => provider.getEditorMode(uri2) === 'raw', 5000);
+      assert.strictEqual(provider.getEditorMode(uri2), 'raw');
+      assert.strictEqual(
+        provider.getEditorMode(uri1),
+        'markdown',
+        'already-open tab must keep its mode after opening another tab',
+      );
     } finally {
       await cfg.update('defaultMode', originalMode, vscode.ConfigurationTarget.Global);
-      await cleanupWorkspaceEditors(provider, [uri], tmpDir);
+      await cleanupWorkspaceEditors(provider, [uri1, uri2], tmpDir);
     }
   });
 

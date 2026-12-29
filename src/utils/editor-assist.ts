@@ -1,4 +1,4 @@
-import { splitYamlFrontmatter } from './yaml-frontmatter';
+import { joinYamlFrontmatter, splitYamlFrontmatter } from './yaml-frontmatter';
 
 /**
  * Markdown Editor Assist Utility
@@ -6,7 +6,7 @@ import { splitYamlFrontmatter } from './yaml-frontmatter';
  * smart URL paste, and Table of Contents (TOC) generation.
  */
 
-export interface KeyActionResult {
+interface KeyActionResult {
   updatedText: string;
   newSelectionStart: number;
   newSelectionEnd: number;
@@ -283,7 +283,7 @@ export function handleSmartUrlPaste(
 /**
  * Clean markdown markup from heading text for safe display in TOC link labels.
  */
-export function cleanHeadingForToc(heading: string): string {
+function cleanHeadingForToc(heading: string): string {
   return heading
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [link](url) -> link
     .replace(/[*_~`]/g, '') // remove *, _, ~, `
@@ -293,7 +293,7 @@ export function cleanHeadingForToc(heading: string): string {
 /**
  * Generate anchor slug for heading (GitHub Flavored Markdown compliant).
  */
-export function slugifyHeading(heading: string): string {
+function slugifyHeading(heading: string): string {
   const cleaned = cleanHeadingForToc(heading);
   return cleaned
     .toLowerCase()
@@ -302,7 +302,7 @@ export function slugifyHeading(heading: string): string {
     .replace(/\s+/g, '-');
 }
 
-export interface HeadingItem {
+interface HeadingItem {
   level: number;
   text: string;
   slug: string;
@@ -325,18 +325,28 @@ export function extractOutlineHeadings(markdown: string): OutlineHeadingItem[] {
       ? markdown.slice(0, markdown.length - body.length).split(/\r?\n/).length - 1
       : 0;
   const lines = body.split(/\r?\n/);
-  let inCodeBlock = false;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
 
   const slugCounts = new Map<string, number>();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
-    if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-      inCodeBlock = !inCodeBlock;
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const char = fenceMatch[1][0] as '`' | '~';
+      const len = fenceMatch[1].length;
+      if (fenceChar === null) {
+        fenceChar = char;
+        fenceLen = len;
+      } else if (char === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
+        fenceChar = null;
+        fenceLen = 0;
+      }
       continue;
     }
-    if (inCodeBlock) {
+    if (fenceChar !== null) {
       continue;
     }
 
@@ -428,15 +438,14 @@ export function updateOrInsertTableOfContents(markdown: string): string {
     return markdown.replace(tocRegex, tocBlock);
   }
 
-  // If no TOC exists, insert at the beginning (or after frontmatter)
-  if (markdown.startsWith('---')) {
-    const secondFence = markdown.indexOf('\n---', 3);
-    if (secondFence !== -1) {
-      const insertPos = secondFence + 4; // after \n---
-      return (
-        markdown.slice(0, insertPos) + '\n\n' + tocBlock + '\n' + markdown.slice(insertPos)
-      );
-    }
+  // If no TOC exists, insert at the beginning (or after YAML frontmatter)
+  const fm = splitYamlFrontmatter(markdown);
+  if (fm.frontmatterBody !== null) {
+    const eol: '\n' | '\r\n' = markdown.includes('\r\n') ? '\r\n' : '\n';
+    const normalizedToc = eol === '\r\n' ? tocBlock.replace(/\r?\n/g, '\r\n') : tocBlock;
+    const bodyPrefix =
+      fm.body.trimStart().length > 0 ? `${normalizedToc}${eol}${eol}${fm.body}` : normalizedToc;
+    return joinYamlFrontmatter(fm.frontmatterBody, bodyPrefix, eol);
   }
 
   return `${tocBlock}\n\n${markdown}`;

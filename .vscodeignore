@@ -10,15 +10,13 @@ temporary/**
 src/**
 out/**
 node_modules/**
-media/editor.ts
 **/*.ts
 **/.git/**
-**/tsconfig.json
+**/tsconfig*.json
 **/esbuild.config.mjs
 **/eslint.config.js
-**/.eslintrc.json
-**/.prettierrc
 **/.gitignore
+*.sh
 AGENTS.md
 *.vsix
 !dist/**

@@ -4,7 +4,7 @@ import type { ThemeKind } from './theme-sync';
 export const MERMAID_DENSITY_FONT_SIZE = '16px';
 
 /** Mermaid default theme label family (Default Preview parity). */
-export const MERMAID_DENSITY_FONT_FAMILY =
+const MERMAID_DENSITY_FONT_FAMILY =
   '"trebuchet ms", verdana, arial, sans-serif';
 
 /**
@@ -12,10 +12,10 @@ export const MERMAID_DENSITY_FONT_FAMILY =
  * Mermaid createText sets inline line-height 1.5; we override with !important to 1
  * so measure and paint match and the empty band under glyphs disappears.
  */
-export const MERMAID_DENSITY_LINE_HEIGHT = '1';
+const MERMAID_DENSITY_LINE_HEIGHT = '1';
 
 /** Flowchart hug→wrap. Padding is tighter than Mermaid stock 15 so glyphs sit closer to the node border. */
-export const MERMAID_FLOWCHART_LAYOUT = {
+const MERMAID_FLOWCHART_LAYOUT = {
   wrappingWidth: 200,
   padding: 2,
 } as const;
@@ -25,7 +25,7 @@ function densityThemeVariables(): Record<string, string> {
   return {
     fontSize: MERMAID_DENSITY_FONT_SIZE,
     fontFamily: MERMAID_DENSITY_FONT_FAMILY,
-    // Mermaid paints via themeVariables; CSS measure/preview also set line-height 1.2
+    // Mermaid paints via themeVariables; CSS measure/preview also set line-height 1
     lineHeight: MERMAID_DENSITY_LINE_HEIGHT,
   };
 }

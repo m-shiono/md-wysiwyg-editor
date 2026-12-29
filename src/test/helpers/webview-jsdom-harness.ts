@@ -108,6 +108,7 @@ function defaultWebviewHtmlSkeleton(): string {
         <button type="button" data-table-op="insert" role="menuitem">Insert table</button>
         <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
         <button type="button" data-table-op="convertToGfm" role="menuitem">Convert to GFM pipe table</button>
+        <button type="button" data-table-op="formatTable" role="menuitem">Format table</button>
       </div>
     </div>
   </div>

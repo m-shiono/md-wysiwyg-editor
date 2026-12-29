@@ -91,9 +91,24 @@ export function markdownTableToBacklogTable(markdownTableText: string): string {
 /**
  * Check if a line is a Backlog table row.
  */
-export function isBacklogTableRow(line: string): boolean {
+function isBacklogTableRow(line: string): boolean {
   const trimmed = line.trim();
   return trimmed.startsWith('|') && (trimmed.endsWith('|') || trimmed.endsWith('|h'));
+}
+
+function convertInlineMarkdownToBacklog(text: string): string {
+  return text
+    .replace(/\*\*([^*]+)\*\*/g, "''$1''")
+    .replace(/~~([^~]+)~~/g, '%%$1%%')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
+}
+
+function convertInlineBacklogToMarkdown(text: string): string {
+  return text
+    .replace(/''([^']+)''/g, '**$1**')
+    .replace(/%%([^%]+)%%/g, '~~$1~~')
+    .replace(/\[\[([^>\]]+)>([^\]]+)\]\]/g, '[$1]($2)')
+    .replace(/\[\[([^\]]+)\]\]/g, '[$1]($1)');
 }
 
 /**
@@ -247,7 +262,7 @@ export function markdownToBacklog(markdownText: string): string {
     if (quoteMatch) {
       flushTable();
       inQuote = true;
-      quoteLines.push(quoteMatch[1]);
+      quoteLines.push(convertInlineMarkdownToBacklog(quoteMatch[1]));
       continue;
     } else if (inQuote) {
       flushQuote();
@@ -257,17 +272,22 @@ export function markdownToBacklog(markdownText: string): string {
     const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
-      resultLines.push(`${'*'.repeat(level)} ${headingMatch[2]}`);
+      resultLines.push(`${'*'.repeat(level)} ${convertInlineMarkdownToBacklog(headingMatch[2])}`);
       continue;
     }
 
     // 5. Bullet Lists: - or * with indentation -> - or --
     const bulletMatch = line.match(/^(\s*)([-*+])\s+(.*)$/);
-    if (bulletMatch && !bulletMatch[3].startsWith('[ ]') && !bulletMatch[3].startsWith('[x]')) {
+    if (
+      bulletMatch &&
+      !bulletMatch[3].startsWith('[ ]') &&
+      !bulletMatch[3].startsWith('[x]') &&
+      !bulletMatch[3].startsWith('[X]')
+    ) {
       const indentSpaces = bulletMatch[1].length;
       const nestLevel = Math.floor(indentSpaces / 2) + 1;
       const marker = '-'.repeat(Math.min(nestLevel, 6));
-      resultLines.push(`${marker} ${bulletMatch[3]}`);
+      resultLines.push(`${marker} ${convertInlineMarkdownToBacklog(bulletMatch[3])}`);
       continue;
     }
 
@@ -277,20 +297,12 @@ export function markdownToBacklog(markdownText: string): string {
       const indentSpaces = numMatch[1].length;
       const nestLevel = Math.floor(indentSpaces / 2) + 1;
       const marker = '+'.repeat(Math.min(nestLevel, 6));
-      resultLines.push(`${marker} ${numMatch[2]}`);
+      resultLines.push(`${marker} ${convertInlineMarkdownToBacklog(numMatch[2])}`);
       continue;
     }
 
     // 7. Inline conversions: bold, strike, links
-    let processed = line;
-    // Bold: **text** -> ''text''
-    processed = processed.replace(/\*\*([^*]+)\*\*/g, "''$1''");
-    // Strike: ~~text~~ -> %%text%%
-    processed = processed.replace(/~~([^~]+)~~/g, '%%$1%%');
-    // Link: [title](url) -> [[title>url]]
-    processed = processed.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
-
-    resultLines.push(processed);
+    resultLines.push(convertInlineMarkdownToBacklog(line));
   }
 
   flushTable();
@@ -343,7 +355,7 @@ export function backlogToMarkdown(backlogText: string): string {
       resultLines.push(`\`\`\`${lang}`);
       continue;
     }
-    if (line.trim() === '{/code}') {
+    if (inCodeBlock && line.trim() === '{/code}') {
       inCodeBlock = false;
       resultLines.push('```');
       continue;
@@ -366,7 +378,7 @@ export function backlogToMarkdown(backlogText: string): string {
       continue;
     }
     if (inQuote) {
-      quoteLines.push(line);
+      quoteLines.push(convertInlineBacklogToMarkdown(line));
       continue;
     }
 
@@ -383,7 +395,7 @@ export function backlogToMarkdown(backlogText: string): string {
     const headingMatch = line.match(/^(\*{1,6})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
-      resultLines.push(`${'#'.repeat(level)} ${headingMatch[2]}`);
+      resultLines.push(`${'#'.repeat(level)} ${convertInlineBacklogToMarkdown(headingMatch[2])}`);
       continue;
     }
 
@@ -392,7 +404,7 @@ export function backlogToMarkdown(backlogText: string): string {
     if (bulletMatch) {
       const level = bulletMatch[1].length;
       const indent = '  '.repeat(level - 1);
-      resultLines.push(`${indent}- ${bulletMatch[2]}`);
+      resultLines.push(`${indent}- ${convertInlineBacklogToMarkdown(bulletMatch[2])}`);
       continue;
     }
 
@@ -401,21 +413,12 @@ export function backlogToMarkdown(backlogText: string): string {
     if (numMatch) {
       const level = numMatch[1].length;
       const indent = '  '.repeat(level - 1);
-      resultLines.push(`${indent}1. ${numMatch[2]}`);
+      resultLines.push(`${indent}1. ${convertInlineBacklogToMarkdown(numMatch[2])}`);
       continue;
     }
 
     // 7. Inline conversions: bold, strike, links
-    let processed = line;
-    // Bold: ''text'' -> **text**
-    processed = processed.replace(/''([^']+)''/g, '**$1**');
-    // Strike: %%text%% -> ~~text~~
-    processed = processed.replace(/%%([^%]+)%%/g, '~~$1~~');
-    // Link: [[title>url]] -> [title](url) or [[url]] -> [url](url)
-    processed = processed.replace(/\[\[([^>\]]+)>([^\]]+)\]\]/g, '[$1]($2)');
-    processed = processed.replace(/\[\[([^\]]+)\]\]/g, '[$1]($1)');
-
-    resultLines.push(processed);
+    resultLines.push(convertInlineBacklogToMarkdown(line));
   }
 
   flushTable();

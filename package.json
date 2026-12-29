@@ -2,7 +2,7 @@
   "name": "vsc-md-editor",
   "displayName": "MD WYSIWYG Editor",
   "description": "WYSIWYG Markdown editor with tables, Mermaid, Marp preview, and image paste",
-  "version": "0.3.27",
+  "version": "0.3.28",
   "publisher": "mshiono",
   "author": "mshiono",
   "icon": "media/icon.png",
@@ -295,14 +295,14 @@
   "scripts": {
     "compile": "node esbuild.config.mjs && tsc",
     "watch": "node esbuild.config.mjs --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.media.json --noEmit",
     "lint": "eslint src --ext ts",
     "format": "prettier --write \"src/**/*.ts\" \"media/**/*.ts\"",
     "test:unit": "npm run compile && node ./out/test/runUnit.js",
     "test:integration": "npm run compile && node ./out/test/runTest.js",
     "test": "npm run test:unit && npm run test:integration",
-    "package:vsix": "SOURCEMAP=0 npm run compile && rm -f dist/*.map media/*.map && vsce package",
-    "vscode:prepublish": "SOURCEMAP=0 npm run compile && rm -f dist/*.map media/*.map"
+    "package:vsix": "SOURCEMAP=0 npm run compile && rm -f dist/*.map media/*.map media/extensions/*.map && vsce package",
+    "vscode:prepublish": "SOURCEMAP=0 npm run compile && rm -f dist/*.map media/*.map media/extensions/*.map"
   },
   "overrides": {
     "serialize-javascript": "^7.0.5",

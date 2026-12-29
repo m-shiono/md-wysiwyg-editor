@@ -1,3 +1,24 @@
+const ALLOWED_IMAGE_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.svg',
+  '.webp',
+  '.avif',
+  '.bmp',
+  '.ico',
+]);
+
+/** Check whether a decoded image path has an allowed image extension. */
+export function hasAllowedDisplayImageExtension(decodedPath: string): boolean {
+  const extMatch = /\.[a-z0-9]+$/i.exec(decodedPath);
+  if (!extMatch) {
+    return false;
+  }
+  return ALLOWED_IMAGE_EXTENSIONS.has(extMatch[0].toLowerCase());
+}
+
 const IMAGE_FILENAME_PATTERN = /^image-(\d{4})\.[a-z0-9]+$/i;
 
 /** Compute next image sequence from existing filenames in img/ directory. */
@@ -33,14 +54,15 @@ export function mimeToExtension(mime: string): string | undefined {
   return map[mime.toLowerCase()];
 }
 
-export { planDroppedImageFiles } from './image-operations';
-
 /** Validate image path stays within workspace img/ directory. */
 export function isSafeImagePath(_mdUri: string, imageRelativePath: string): boolean {
   let decoded: string;
   try {
     decoded = decodeURIComponent(imageRelativePath);
   } catch {
+    return false;
+  }
+  if (imageRelativePath.includes('\0') || decoded.includes('\0')) {
     return false;
   }
   if (imageRelativePath.includes('..') || decoded.includes('..')) {
@@ -52,14 +74,6 @@ export function isSafeImagePath(_mdUri: string, imageRelativePath: string): bool
   if (/[\\]/.test(imageRelativePath) || /[\\]/.test(decoded)) {
     return false;
   }
-  const extMatch = /\.[a-z0-9]+$/i.exec(decoded);
-  if (!extMatch) {
-    return false;
-  }
-  const disallowedExts = ['.env', '.sh', '.bash', '.exe', '.bat', '.cmd', '.pem', '.key', '.txt'];
-  if (disallowedExts.includes(extMatch[0].toLowerCase())) {
-    return false;
-  }
-  return true;
+  return hasAllowedDisplayImageExtension(decoded);
 }
 

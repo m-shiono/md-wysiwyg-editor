@@ -1,4 +1,4 @@
-export type ClassifiedLink =
+type ClassifiedLink =
   | { kind: 'anchor'; slug: string }
   | { kind: 'external'; url: string }
   | { kind: 'relative'; path: string; fragment?: string }

@@ -1,10 +1,10 @@
-export const TABLE_MAX_ROWS = 100;
-export const TABLE_MAX_COLS = 20;
+const TABLE_MAX_ROWS = 100;
+const TABLE_MAX_COLS = 20;
 
 export const TABLE_SOFT_LIMIT_MESSAGE =
   'Table exceeds recommended size (100 rows × 20 columns)';
 
-export interface TableLimitResult {
+interface TableLimitResult {
   exceeded: boolean;
   message?: string;
   rows: number;
