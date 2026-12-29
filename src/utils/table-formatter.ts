@@ -214,10 +214,28 @@ export function splitRowCells(row: string): string[] {
   const cells: string[] = [];
   let current = '';
   let escaped = false;
-  let inCodeSpan = false;
+  let codeFenceLen = 0;
 
   for (let i = 0; i < inner.length; i++) {
     const char = inner[i];
+    if (codeFenceLen > 0) {
+      if (char === '`') {
+        let j = i;
+        while (j < inner.length && inner[j] === '`') {
+          j++;
+        }
+        const runLen = j - i;
+        current += inner.slice(i, j);
+        if (runLen === codeFenceLen) {
+          codeFenceLen = 0;
+        }
+        i = j - 1;
+      } else {
+        current += char;
+      }
+      continue;
+    }
+
     if (escaped) {
       current += char;
       escaped = false;
@@ -225,9 +243,32 @@ export function splitRowCells(row: string): string[] {
       current += char;
       escaped = true;
     } else if (char === '`') {
-      inCodeSpan = !inCodeSpan;
-      current += char;
-    } else if (char === '|' && !inCodeSpan) {
+      let j = i;
+      while (j < inner.length && inner[j] === '`') {
+        j++;
+      }
+      const runLen = j - i;
+      // CommonMark §6.1: only open a code span when an exact matching closing run exists
+      let hasClose = false;
+      for (let k = j; k < inner.length; k++) {
+        if (inner[k] === '`') {
+          let m = k;
+          while (m < inner.length && inner[m] === '`') {
+            m++;
+          }
+          if (m - k === runLen) {
+            hasClose = true;
+            break;
+          }
+          k = m - 1;
+        }
+      }
+      if (hasClose) {
+        codeFenceLen = runLen;
+      }
+      current += inner.slice(i, j);
+      i = j - 1;
+    } else if (char === '|') {
       cells.push(current.trim());
       current = '';
     } else {
@@ -392,7 +433,7 @@ export function findTableBlockAtCursor(text: string, cursorOffset: number): Tabl
   // Count pipes before cursor in this line to determine column
   let pipeCount = 0;
   for (let i = 0; i < cursorColInLine; i++) {
-    if (cursorLineText[i] === '|' && (i === 0 || cursorLineText[i - 1] !== '\\')) {
+    if (isUnescapedPipeAt(cursorLineText, i)) {
       pipeCount++;
     }
   }

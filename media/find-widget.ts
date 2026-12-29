@@ -5,6 +5,7 @@
 import type { Editor, EditorEvents } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import {
+  advanceRegexLastIndex,
   compileRegex,
   createDecorations,
   findMatchesInDoc,
@@ -12,6 +13,7 @@ import {
   type SearchMatch,
   type SearchQuery,
 } from "./extensions/search-and-replace";
+import { escapeHtml } from "../src/utils/sanitize";
 
 export { compileRegex, type SearchQuery };
 
@@ -28,13 +30,6 @@ export interface SearchAdapter {
   replaceAll(replaceText: string): number;
   clear(): void;
   onResultsChanged?: (result: SearchResult) => void;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 /**
@@ -64,7 +59,7 @@ export class RawSearchAdapter implements SearchAdapter {
       if (this.currentQuery && this.currentQuery.term) {
         const res = this.find(this.currentQuery, false);
         this.onResultsChanged?.(res);
-      } else {
+      } else if (this.matches.length > 0 || (this.backdrop && this.backdrop.innerHTML !== "")) {
         this.clear();
         this.onResultsChanged?.({ total: 0, current: 0 });
       }
@@ -102,7 +97,7 @@ export class RawSearchAdapter implements SearchAdapter {
     let match: RegExpExecArray | null = null;
     while ((match = regex.exec(text)) !== null) {
       if (match[0].length === 0) {
-        regex.lastIndex++;
+        advanceRegexLastIndex(regex, text);
         continue;
       }
       this.matches.push({
@@ -182,7 +177,7 @@ export class RawSearchAdapter implements SearchAdapter {
       }
       const matchText = escapeHtml(text.slice(m.start, m.end));
       const isCurrent = i === this.currentIndex;
-      const cls = isCurrent ? "find-highlight-current" : "find-highlight";
+      const cls = isCurrent ? "find-highlight find-highlight-current" : "find-highlight";
       html += `<mark class="${cls}">${matchText}</mark>`;
       lastIndex = m.end;
     }
@@ -192,7 +187,7 @@ export class RawSearchAdapter implements SearchAdapter {
     }
 
     if (text.endsWith("\n")) {
-      html += "\n ";
+      html += " ";
     }
 
     this.backdrop.innerHTML = html;
@@ -314,6 +309,7 @@ export class TipTapSearchAdapter implements SearchAdapter {
   private matches: SearchMatch[] = [];
   private currentIndex = -1;
   private currentQuery: SearchQuery | null = null;
+  private isInternalEdit = false;
   private transactionHandler: (props: EditorEvents["transaction"]) => void;
   public onResultsChanged?: (result: SearchResult) => void;
 
@@ -321,6 +317,7 @@ export class TipTapSearchAdapter implements SearchAdapter {
     this.editor = editor;
     this.transactionHandler = ({ transaction }) => {
       if (
+        !this.isInternalEdit &&
         this.isEditorAlive() &&
         transaction.docChanged &&
         !transaction.getMeta(searchPluginKey) &&
@@ -357,21 +354,8 @@ export class TipTapSearchAdapter implements SearchAdapter {
     );
   }
 
-  private syncExtensionOptions(query: SearchQuery | null): void {
-    const ext = this.editor.extensionManager.extensions.find(
-      (e) => e.name === "searchAndReplace",
-    );
-    if (ext) {
-      ext.options.searchTerm = query?.term ?? "";
-      ext.options.matchCase = query?.matchCase ?? false;
-      ext.options.matchWholeWord = query?.matchWholeWord ?? false;
-      ext.options.useRegex = query?.useRegex ?? false;
-    }
-  }
-
   find(query: SearchQuery, jumpToMatch = false): SearchResult {
     this.currentQuery = query;
-    this.syncExtensionOptions(query);
     this.matches = [];
     this.currentIndex = -1;
 
@@ -484,8 +468,19 @@ export class TipTapSearchAdapter implements SearchAdapter {
       return false;
     }
     const m = this.matches[this.currentIndex];
-    const tr = this.editor.state.tr.insertText(replaceText, m.from, m.to);
-    this.editor.view.dispatch(tr);
+    let tr = this.editor.state.tr.insertText(replaceText, m.from, m.to);
+    const nextPos = Math.min(m.from + replaceText.length, tr.doc.content.size);
+    try {
+      tr = tr.setSelection(TextSelection.create(tr.doc, nextPos));
+    } catch {
+      // Ignore if selection position is invalid for node boundary
+    }
+    this.isInternalEdit = true;
+    try {
+      this.editor.view.dispatch(tr);
+    } finally {
+      this.isInternalEdit = false;
+    }
 
     return true;
   }
@@ -501,11 +496,15 @@ export class TipTapSearchAdapter implements SearchAdapter {
       const m = this.matches[i];
       tr = tr.insertText(replaceText, m.from, m.to);
     }
-    this.editor.view.dispatch(tr);
+    this.isInternalEdit = true;
+    try {
+      this.editor.view.dispatch(tr);
+    } finally {
+      this.isInternalEdit = false;
+    }
 
     this.matches = [];
     this.currentIndex = -1;
-    this.updateDecorations();
     return count;
   }
 
@@ -513,7 +512,6 @@ export class TipTapSearchAdapter implements SearchAdapter {
     this.matches = [];
     this.currentIndex = -1;
     this.currentQuery = null;
-    this.syncExtensionOptions(null);
     this.updateDecorations();
   }
 }
@@ -546,6 +544,9 @@ export class MarpSearchAdapter implements SearchAdapter {
           if (parent && parent.closest("style, script, noscript")) {
             return NodeFilter.FILTER_REJECT;
           }
+          if (parent && parent.closest("svg") && !parent.closest("foreignObject")) {
+            return NodeFilter.FILTER_REJECT;
+          }
           return NodeFilter.FILTER_ACCEPT;
         },
       },
@@ -554,8 +555,16 @@ export class MarpSearchAdapter implements SearchAdapter {
     const textNodes: Text[] = [];
     let currentNode = walker.nextNode();
     while (currentNode) {
-      if (currentNode.textContent && currentNode.textContent.trim()) {
-        textNodes.push(currentNode as Text);
+      const content = currentNode.textContent;
+      if (content && content.length > 0) {
+        const parentTag = currentNode.parentElement?.tagName;
+        const isInterElementWhitespace =
+          !/\S/.test(content) &&
+          !!parentTag &&
+          /^(TABLE|THEAD|TBODY|TFOOT|TR|COLGROUP|UL|OL|DL|SECTION)$/.test(parentTag);
+        if (!isInterElementWhitespace) {
+          textNodes.push(currentNode as Text);
+        }
       }
       currentNode = walker.nextNode();
     }
@@ -569,7 +578,7 @@ export class MarpSearchAdapter implements SearchAdapter {
 
       while ((match = regex.exec(text)) !== null) {
         if (match[0].length === 0) {
-          regex.lastIndex++;
+          advanceRegexLastIndex(regex, text);
           continue;
         }
         if (match.index > lastIndex) {
@@ -664,13 +673,15 @@ export class MarpSearchAdapter implements SearchAdapter {
       return;
     }
     const marks = this.container.querySelectorAll("mark.find-highlight");
+    const parents = new Set<Node>();
     marks.forEach((mark) => {
       const parent = mark.parentNode;
       if (parent) {
         parent.replaceChild(document.createTextNode(mark.textContent ?? ""), mark);
-        parent.normalize();
+        parents.add(parent);
       }
     });
+    parents.forEach((parent) => parent.normalize());
     this.matches = [];
     this.currentIndex = -1;
   }
@@ -719,7 +730,7 @@ export class FindWidget {
     this.eventsBound = true;
 
     // Input changes (typing search query without losing input focus or jumping)
-    this.findInput?.addEventListener("input", () => this.executeSearch(false));
+    this.findInput?.addEventListener("input", () => this.executeSearch());
     this.findInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -749,23 +760,17 @@ export class FindWidget {
     });
 
     // Option buttons
+    const optionKeys = ["matchCase", "matchWholeWord", "useRegex"] as const;
     this.widgetEl.querySelectorAll(".find-opt-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const opt = btn.getAttribute("data-option");
-        if (opt === "matchCase") {
-          this.matchCase = !this.matchCase;
-          btn.classList.toggle("active", this.matchCase);
-          btn.setAttribute("aria-pressed", String(this.matchCase));
-        } else if (opt === "matchWholeWord") {
-          this.matchWholeWord = !this.matchWholeWord;
-          btn.classList.toggle("active", this.matchWholeWord);
-          btn.setAttribute("aria-pressed", String(this.matchWholeWord));
-        } else if (opt === "useRegex") {
-          this.useRegex = !this.useRegex;
-          btn.classList.toggle("active", this.useRegex);
-          btn.setAttribute("aria-pressed", String(this.useRegex));
+        if (opt && (optionKeys as readonly string[]).includes(opt)) {
+          const key = opt as (typeof optionKeys)[number];
+          this[key] = !this[key];
+          btn.classList.toggle("active", this[key]);
+          btn.setAttribute("aria-pressed", String(this[key]));
         }
-        this.executeSearch(false);
+        this.executeSearch();
       });
     });
 
@@ -809,9 +814,11 @@ export class FindWidget {
           this.updateCount(res);
         }
       };
-    }
-    if (this.isOpen() && this.findInput?.value) {
-      this.executeSearch(false);
+      if (this.isOpen() && this.findInput?.value) {
+        this.executeSearch();
+      }
+    } else if (this.isOpen()) {
+      this.updateCount({ total: 0, current: 0 });
     }
   }
 
@@ -867,11 +874,12 @@ export class FindWidget {
 
     this.findInput?.focus();
     this.findInput?.select();
-    this.executeSearch(false);
+    this.executeSearch();
   }
 
   close(): void {
     this.widgetEl?.classList.add("hidden");
+    this.findInput?.classList.remove("input-error");
     this.adapter?.clear();
     if (this.countLabel) {
       this.countLabel.textContent = "No results";
@@ -883,7 +891,7 @@ export class FindWidget {
     return !!this.widgetEl && !this.widgetEl.classList.contains("hidden");
   }
 
-  private executeSearch(jumpToMatch = false): void {
+  private executeSearch(): void {
     if (!this.findInput || !this.adapter) {
       return;
     }
@@ -917,7 +925,7 @@ export class FindWidget {
       return;
     }
 
-    const res = this.adapter.find(query, jumpToMatch);
+    const res = this.adapter.find(query, false);
     this.updateCount(res);
   }
 
@@ -942,7 +950,7 @@ export class FindWidget {
     if (this.adapter && this.replaceInput) {
       const replaced = this.adapter.replace(this.replaceInput.value);
       if (replaced) {
-        this.executeSearch(false);
+        this.executeSearch();
         this.onMutate?.();
       }
     }
@@ -955,7 +963,7 @@ export class FindWidget {
     if (this.adapter && this.replaceInput) {
       const count = this.adapter.replaceAll(this.replaceInput.value);
       if (count > 0) {
-        this.executeSearch(false);
+        this.executeSearch();
         this.onMutate?.();
       }
     }

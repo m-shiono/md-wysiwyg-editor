@@ -2,8 +2,6 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { hasAllowedDisplayImageExtension } from './image-numbering';
 
-export { hasAllowedDisplayImageExtension };
-
 export type MdFileUri = {
   fsPath: string;
   scheme?: string;

@@ -172,10 +172,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
     return this._editIndex + 1;
   }
 
-  get redoDepth(): number {
-    return Math.max(0, this._editStack.length - 1 - this._editIndex);
-  }
-
   get historyRevision(): number {
     return this._historyRevision;
   }
@@ -207,19 +203,28 @@ export class MarkdownDocument implements vscode.CustomDocument {
       void vscode.window.showErrorMessage(message);
       throw new Error(message);
     }
+    let output: string;
     try {
       const serialized = serializeMarkdown(this._doc, this.getSerializeOptions());
-      const output = this._preserveRawText ? this._markdownText : serialized;
-      this._markdownText = output;
-      await vscode.workspace.fs.writeFile(targetResource, Buffer.from(output, 'utf8'));
-      this._isDirty = false;
-      this._savedMarkdownText = output;
-      this._savedSerializedMarkdownText = undefined;
-      this._savedEditIndex = this._editIndex;
+      output = this._preserveRawText ? this._markdownText : serialized;
     } catch (error) {
       logError('Serialize failure on save', error);
       void vscode.window.showErrorMessage('Failed to save: serialization error');
       throw error;
+    }
+    try {
+      await vscode.workspace.fs.writeFile(targetResource, Buffer.from(output, 'utf8'));
+    } catch (error) {
+      logError('File write failure on save', error);
+      void vscode.window.showErrorMessage('Failed to save: file write error');
+      throw error;
+    }
+    if (targetResource.toString() === this._uri.toString()) {
+      this._markdownText = output;
+      this._isDirty = false;
+      this._savedMarkdownText = output;
+      this._savedSerializedMarkdownText = undefined;
+      this._savedEditIndex = this._editIndex;
     }
   }
 
@@ -344,7 +349,13 @@ export class MarkdownDocument implements vscode.CustomDocument {
     label = 'Raw edit',
     options?: UpdateDocOptions,
   ): boolean {
-    if (markdown === this._markdownText && !this._isRawParseFailed) {
+    if (markdown === this._markdownText) {
+      if (this._isRawParseFailed) {
+        this._isRawParseFailed = false;
+        if (options?.syncWebview !== false) {
+          this._onDidContentChange.fire();
+        }
+      }
       return true;
     }
     try {
@@ -353,7 +364,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
       serializeMarkdown(newDoc);
       const previousDoc = this._doc;
       const previousText = this._markdownText;
-      const previousFailed = this._isRawParseFailed;
       const previousPreserveRaw = this._preserveRawText;
       this._doc = newDoc;
       this._markdownText = markdown;
@@ -364,7 +374,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
         {
           doc: previousDoc,
           markdownText: previousText,
-          isRawParseFailed: previousFailed,
+          isRawParseFailed: false,
           preserveRawText: previousPreserveRaw,
           selection: options?.selectionBefore,
         },
@@ -402,7 +412,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
   ): void {
     const previous = this._doc;
     const previousText = this._markdownText;
-    const previousFailed = this._isRawParseFailed;
     const previousPreserveRaw = this._preserveRawText;
     this._doc = newDoc;
     this._isRawParseFailed = false;
@@ -415,16 +424,20 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
 
     let serialized = prevSerialized;
+    let serializeFailed = false;
     try {
       serialized = serializeMarkdown(newDoc, opts);
     } catch {
-      // Keep in-memory doc; save will fail later
+      serializeFailed = true;
+      // Keep in-memory doc and still mark dirty so unsaved edit isn't dropped
     }
 
     const savedSerialized = this.getSavedSerializedMarkdownText();
-    const matchesSaved = savedSerialized !== undefined && serialized === savedSerialized;
+    const matchesSaved =
+      !serializeFailed && savedSerialized !== undefined && serialized === savedSerialized;
 
     if (
+      !serializeFailed &&
       serialized === prevSerialized &&
       (this._preserveRawText ||
         serialized === this._markdownText ||
@@ -447,7 +460,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
       {
         doc: previous,
         markdownText: previousText,
-        isRawParseFailed: previousFailed,
+        isRawParseFailed: false,
         preserveRawText: previousPreserveRaw,
         selection: options?.selectionBefore,
       },
@@ -459,6 +472,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
         selection: options?.selectionAfter,
       },
       options,
+      serializeFailed,
     );
     // Webview-originated edits must not echo setContent back into the same editor.
     if (options?.syncWebview !== false) {
@@ -471,7 +485,11 @@ export class MarkdownDocument implements vscode.CustomDocument {
     label = 'Edit',
     options?: UpdateDocOptions,
   ): void {
-    this.updateDoc(jsonToDoc(json), label, options);
+    const parsed = jsonToDoc(json);
+    if (!parsed || typeof parsed !== 'object' || parsed.type !== 'doc' || !Array.isArray(parsed.content)) {
+      throw new Error('Invalid TipTap doc JSON');
+    }
+    this.updateDoc(parsed, label, options);
   }
 
   undo(fromVsCode = false): boolean {
@@ -547,9 +565,10 @@ export class MarkdownDocument implements vscode.CustomDocument {
     before: DocumentSnapshot,
     after: DocumentSnapshot,
     options?: UpdateDocOptions,
+    forceDirty = false,
   ): void {
     const wasDirty = this._isDirty;
-    const nextDirty = this.computeIsDirty();
+    const nextDirty = forceDirty || this.computeIsDirty();
     const groupId = options?.undoGroupId;
     if (
       groupId &&

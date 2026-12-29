@@ -38,6 +38,9 @@ export function classifyLinkHref(href: string): ClassifiedLink {
     if (!slug) {
       return { kind: 'unsafe', reason: 'Empty anchor fragment' };
     }
+    if (CONTROL_CHAR_RE.test(slug)) {
+      return { kind: 'unsafe', reason: 'Control characters in decoded href' };
+    }
     return { kind: 'anchor', slug };
   }
 
@@ -60,6 +63,12 @@ export function classifyLinkHref(href: string): ClassifiedLink {
   const decodedPath = safeDecodeURIComponent(rawPath).trim();
   if (!decodedPath) {
     return { kind: 'unsafe', reason: 'Empty relative path' };
+  }
+  if (
+    CONTROL_CHAR_RE.test(decodedPath) ||
+    (fragment !== undefined && CONTROL_CHAR_RE.test(fragment))
+  ) {
+    return { kind: 'unsafe', reason: 'Control characters in decoded href' };
   }
   return fragment ? { kind: 'relative', path: decodedPath, fragment } : { kind: 'relative', path: decodedPath };
 }

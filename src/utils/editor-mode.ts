@@ -49,11 +49,6 @@ export function acceptsWebviewContentUpdate(mode: EditorMode): boolean {
   return mode === 'markdown' || mode === 'raw';
 }
 
-/** File RO still allows mode switch and viewing (Preview / Marp). */
-export function canSwitchMode(_fileReadonly: boolean): boolean {
-  return true;
-}
-
 /** Per-editor mode state — mode switch alone never touches disk or dirty. */
 export class EditorModeState {
   private _mode: EditorMode;

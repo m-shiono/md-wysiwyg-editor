@@ -266,27 +266,20 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
   // --- Display layer does not mutate Document (TC-151) ---
 
   test('TC-151: theme and preview display projection leaves Document fields unchanged', () => {
-    const applyThemeDisplayOnly = getUtilExport<
-      (
-        markdownText: string,
-        docJson: string,
-        kind: 'light' | 'dark' | 'highContrast',
-      ) => { markdownText: string; docJson: string }
-    >('theme-sync', 'applyThemeDisplayOnly');
-    assert.ok(applyThemeDisplayOnly, 'applyThemeDisplayOnly export required (TC-150 AD-002)');
+    const buildThemeUpdatedMessage = getUtilExport<
+      (kind: 'light' | 'dark' | 'highContrast') => { type: string; kind: string }
+    >('theme-sync', 'buildThemeUpdatedMessage');
+    assert.ok(buildThemeUpdatedMessage, 'buildThemeUpdatedMessage export required');
 
     const doc = parseMarkdown(MERMAID_FRONTMATTER_DOC);
     const markdownText = serializeMarkdown(doc);
     const docJson = docToJson(doc);
 
     for (const kind of ['light', 'dark', 'highContrast'] as const) {
-      const result = applyThemeDisplayOnly!(markdownText, docJson, kind);
-      assert.strictEqual(
-        result.markdownText,
-        markdownText,
-        `theme ${kind} must not alter markdownText`,
-      );
-      assert.strictEqual(result.docJson, docJson, `theme ${kind} must not alter docJson`);
+      const msg = buildThemeUpdatedMessage!(kind);
+      assert.deepStrictEqual(msg, { type: 'themeUpdated', kind });
+      assert.strictEqual(serializeMarkdown(doc), markdownText, `theme ${kind} must not alter markdownText`);
+      assert.strictEqual(docToJson(doc), docJson, `theme ${kind} must not alter docJson`);
     }
 
     const reserialized = serializeMarkdown(doc);

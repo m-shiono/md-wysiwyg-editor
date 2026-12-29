@@ -12,15 +12,40 @@ interface TipTapDocLike {
   content?: TipTapNodeLike[];
 }
 
+const INLINE_NODE_TYPES = new Set(['text', 'image']);
+
+export function inferTableFormat(attrs?: Record<string, unknown> | null): 'gfm' | 'html' {
+  if (attrs?.tableFormat === 'gfm' || attrs?.tableFormat === 'html') {
+    return attrs.tableFormat;
+  }
+  if (attrs?.gfmSource === true) {
+    return 'gfm';
+  }
+  if (typeof attrs?.html === 'string' && attrs.html.length > 0) {
+    return 'html';
+  }
+  if (attrs?.gfmSource === false || attrs?.converted === true) {
+    return 'html';
+  }
+  return 'gfm';
+}
+
 export function flattenTipTapNodesToText(nodes: TipTapNodeLike[]): string {
-  const parts: string[] = [];
+  const parts: Array<{ text: string; inline: boolean }> = [];
   for (const node of nodes) {
     if (node.type === 'text' && node.text) {
-      parts.push(node.text);
+      parts.push({ text: node.text, inline: true });
+    } else if (node.type === 'image') {
+      const alt = typeof node.attrs?.alt === 'string' ? node.attrs.alt : '';
+      if (alt) {
+        parts.push({ text: alt, inline: true });
+      }
+    } else if (node.type === 'hardBreak') {
+      parts.push({ text: ' ', inline: true });
     } else if (node.type === 'paragraph') {
       const text = flattenTipTapNodesToText(node.content ?? []);
       if (text) {
-        parts.push(text);
+        parts.push({ text, inline: false });
       }
     } else if (
       node.type === 'bulletList' ||
@@ -30,17 +55,25 @@ export function flattenTipTapNodesToText(nodes: TipTapNodeLike[]): string {
       for (const item of node.content ?? []) {
         const text = flattenTipTapNodesToText(item.content ?? []);
         if (text) {
-          parts.push(text);
+          parts.push({ text, inline: false });
         }
       }
     } else if (node.content) {
       const text = flattenTipTapNodesToText(node.content);
       if (text) {
-        parts.push(text);
+        parts.push({ text, inline: INLINE_NODE_TYPES.has(node.type) });
       }
     }
   }
-  return parts.join(' ');
+  let out = '';
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (i > 0 && !(parts[i - 1].inline && part.inline)) {
+      out += ' ';
+    }
+    out += part.text;
+  }
+  return out;
 }
 
 function flattenCellContent(nodes: TipTapNodeLike[]): TipTapNodeLike[] {

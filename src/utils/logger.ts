@@ -23,3 +23,10 @@ export function logError(message: string, error?: unknown): void {
 export function logWarn(message: string): void {
   getOutputChannel().appendLine(`[WARN] ${message}`);
 }
+
+export function disposeOutputChannel(): void {
+  if (outputChannel) {
+    outputChannel.dispose();
+    outputChannel = undefined;
+  }
+}

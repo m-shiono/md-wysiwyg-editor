@@ -5,11 +5,12 @@ import { MarkdownDocument } from './markdown-document';
 import { MarpPreviewManager } from '../commands/marp-preview';
 import {
   convertTableToGfm,
-  convertTableToHtml,
   jsonToDoc,
-  type TipTapDoc,
 } from '../serializers/markdown-serializer';
-import { getDefaultPlantUmlRenderer } from '../utils/plantuml-renderer';
+import {
+  getDefaultPlantUmlRenderer,
+  resetDefaultPlantUmlRendererCache,
+} from '../utils/plantuml-renderer';
 import { isReadonly } from '../utils/readonly-state';
 import { checkTableLimits } from '../utils/table-limits';
 import { normalizeTablePipeAlignment, type TablePipeAlignment } from '../utils/table-formatter';
@@ -29,9 +30,11 @@ import {
   type EditorMode,
 } from '../utils/editor-mode';
 import { buildModeSwitchMessages } from '../utils/editor-mode-sync';
-import { applyDisplayUriRewrite } from '../utils/preview-projection';
+import {
+  applyDisplayUriRewrite,
+  buildPreviewProjectionMessages,
+} from '../utils/preview-projection';
 import { getAllowedImageRoots, type WebviewUriResolver } from '../utils/image-uri-rewrite';
-import { buildPreviewProjectionMessages } from '../utils/preview-projection';
 import type { MarpRenderOptions } from '../utils/marp-render';
 import { shouldAcceptWebviewUpdate } from '../utils/webview-update-epoch';
 import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/theme-sync';
@@ -105,7 +108,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   >();
   private readonly _pendingDiagnostics = new Map<
     string,
-    (snapshot: WebviewDiagnosticSnapshot) => void
+    {
+      panel: vscode.WebviewPanel;
+      resolve: (snapshot: WebviewDiagnosticSnapshot) => void;
+      reject: (error: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
   >();
   private _diagnosticSeq = 0;
 
@@ -119,6 +127,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       100,
     );
     this.context.subscriptions.push(
+      this._onDidChangeCustomDocument,
       this._statusBarItem,
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         if (editor) {
@@ -140,20 +149,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           if (!document) {
             continue;
           }
-          if (
-            event.affectsConfiguration('markdown.preview', document.uri) ||
-            event.affectsConfiguration('markdown.preview.fontFamily', document.uri) ||
-            event.affectsConfiguration('markdown.preview.fontSize', document.uri) ||
-            event.affectsConfiguration('markdown.preview.lineHeight', document.uri)
-          ) {
+          if (event.affectsConfiguration('markdown.preview', document.uri)) {
             for (const panel of panelSet) {
               this.postPreviewTypographyUpdated(document.uri, panel.webview);
             }
           }
-          if (
-            event.affectsConfiguration('md-wysiwyg-editor.table.pipeAlignment', document.uri) ||
-            event.affectsConfiguration('md-wysiwyg-editor.table', document.uri)
-          ) {
+          if (event.affectsConfiguration('md-wysiwyg-editor.table', document.uri)) {
             document.clearTablePipeAlignmentOverride();
             const alignment = this.readTablePipeAlignment(document.uri);
             for (const panel of panelSet) {
@@ -163,6 +164,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               });
             }
           }
+        }
+        if (event.affectsConfiguration('md-wysiwyg-editor.plantuml')) {
+          resetDefaultPlantUmlRendererCache();
         }
       }),
       {
@@ -184,6 +188,11 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             entry.resolve();
           }
           this._pendingSaveFlushes.clear();
+          for (const entry of this._pendingDiagnostics.values()) {
+            clearTimeout(entry.timer);
+            entry.reject(new Error('Editor provider disposed before diagnostic response'));
+          }
+          this._pendingDiagnostics.clear();
         },
       },
     );
@@ -230,6 +239,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     };
 
     const readonly = isReadonly(this.context, document.uri);
+    this.updateReadonlyBadge(webviewPanel, readonly);
     const html = this.getHtml(
       webviewPanel.webview,
       readonly,
@@ -242,7 +252,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
 
     // Init only after webview posts `ready` — messages sent before the script
     // loads are dropped by VS Code.
-    webviewPanel.webview.onDidReceiveMessage((raw: unknown) => {
+    const receiveSub = webviewPanel.webview.onDidReceiveMessage((raw: unknown) => {
       if (
         raw === null ||
         typeof raw !== 'object' ||
@@ -251,12 +261,26 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         return;
       }
       const message = raw as WebviewInboundMessage;
-      void this.enqueueMessage(document, webviewPanel, message);
+      if (message.type === 'renderPlantUml') {
+        void this.handleRenderPlantUml(webviewPanel, message).catch((err) => {
+          logError('Unhandled renderPlantUml error', err);
+        });
+        return;
+      }
+      if (message.type === 'requestConvertToGfm') {
+        void this.handleRequestConvertToGfm(document, webviewPanel, message).catch((err) => {
+          logError('Unhandled requestConvertToGfm error', err);
+        });
+        return;
+      }
+      void this.enqueueMessage(document, webviewPanel, message).catch((err) => {
+        logError(`Unhandled webview message error (${message.type})`, err);
+      });
     });
 
     this.ensureDocumentSubscriptions(document);
 
-    webviewPanel.onDidChangeViewState((event) => {
+    const viewStateSub = webviewPanel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
         this._openPanels.set(key, webviewPanel);
         const panelState = this._panelModeStates.get(webviewPanel);
@@ -278,10 +302,19 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     });
 
     webviewPanel.onDidDispose(() => {
+      receiveSub.dispose();
+      viewStateSub.dispose();
       for (const [reqId, pending] of Array.from(this._pendingSaveFlushes.entries())) {
         if (pending.panel === webviewPanel) {
           this._pendingSaveFlushes.delete(reqId);
           pending.resolve();
+        }
+      }
+      for (const [reqId, pending] of Array.from(this._pendingDiagnostics.entries())) {
+        if (pending.panel === webviewPanel) {
+          clearTimeout(pending.timer);
+          this._pendingDiagnostics.delete(reqId);
+          pending.reject(new Error('Webview panel disposed before diagnostic response'));
         }
       }
       const set = this._panelsByUri.get(key);
@@ -548,7 +581,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               return;
             }
             const reloaded = await document.reloadFromDisk();
-            if (reloaded) {
+            if (reloaded && this._openDocuments.has(key)) {
               this._vscodeEditStates.set(key, { undoDepth: 0, saveDepth: 0 });
               this._pendingCleanSync.delete(key);
             }
@@ -678,24 +711,25 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     if (cancellation.isCancellationRequested) {
       return;
     }
-    this._savingUris.add(docKey);
-    this._savingUris.add(destKey);
+    const isSameFile = destKey === docKey;
+    if (isSameFile) {
+      this._savingUris.add(docKey);
+    }
     try {
       await document.saveAs(destination, cancellation);
-      const docState = this.getVsCodeEditState(docKey);
-      docState.saveDepth = docState.undoDepth;
-      if (destKey !== docKey) {
-        const destState = this.getVsCodeEditState(destKey);
-        destState.saveDepth = destState.undoDepth;
+      if (isSameFile) {
+        const docState = this.getVsCodeEditState(docKey);
+        docState.saveDepth = docState.undoDepth;
+        this._pendingCleanSync.delete(docKey);
       }
-      this._pendingCleanSync.delete(docKey);
-      this._pendingCleanSync.delete(destKey);
     } finally {
-      this._savingUris.delete(docKey);
-      this._savingUris.delete(destKey);
-      const until = Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS;
-      this._selfSaveSuppressUntil.set(docKey, until);
-      this._selfSaveSuppressUntil.set(destKey, until);
+      if (isSameFile) {
+        this._savingUris.delete(docKey);
+        this._selfSaveSuppressUntil.set(
+          docKey,
+          Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS,
+        );
+      }
     }
   }
 
@@ -796,9 +830,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         return activeTab.input.uri;
       }
     }
-    for (const [uriStr, panel] of this._openPanels) {
-      if (panel.active) {
-        return vscode.Uri.parse(uriStr);
+    const activePanel = this.findActivePanel();
+    if (activePanel) {
+      for (const [uriStr, panelSet] of this._panelsByUri) {
+        if (panelSet.has(activePanel)) {
+          return vscode.Uri.parse(uriStr);
+        }
       }
     }
     for (const [uriStr] of this._openPanels) {
@@ -862,7 +899,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const panel = this._openPanels.get(key);
-      if (panel && this._readyUris.has(key)) {
+      if (panel && this._readyPanels.has(panel)) {
         const requestId = `diag-${++this._diagnosticSeq}`;
         const remaining = Math.max(500, deadline - Date.now());
         return await new Promise<WebviewDiagnosticSnapshot>((resolve, reject) => {
@@ -870,9 +907,14 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             this._pendingDiagnostics.delete(requestId);
             reject(new Error(`Timed out waiting for testDiagnosticResponse for ${key}`));
           }, remaining);
-          this._pendingDiagnostics.set(requestId, (snapshot) => {
-            clearTimeout(timer);
-            resolve(snapshot);
+          this._pendingDiagnostics.set(requestId, {
+            panel,
+            timer,
+            resolve: (snapshot) => {
+              clearTimeout(timer);
+              resolve(snapshot);
+            },
+            reject,
           });
           this.postMessage(panel.webview, {
             type: 'testDiagnosticRequest',
@@ -918,7 +960,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     if (panels) {
       for (const panel of panels) {
         this.postMessage(panel.webview, { type: 'readonlyChanged', readonly });
-        void this.updateReadonlyBadge(panel, readonly);
+        this.updateReadonlyBadge(panel, readonly);
       }
     }
   }
@@ -1040,19 +1082,15 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this._statusBarItem.show();
   }
 
-  private modeStateFor(document: MarkdownDocument, refreshFromConfig = false): EditorModeState {
+  private modeStateFor(document: MarkdownDocument): EditorModeState {
     const key = document.uri.toString();
     let state = this._modeStates.get(key);
-    if (!state || refreshFromConfig) {
+    if (!state) {
       const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
       const configuredMode = config.get<string>('defaultMode');
       const initialMode = resolveConfiguredEditorMode(configuredMode);
-      if (!state) {
-        state = new EditorModeState(initialMode);
-        this._modeStates.set(key, state);
-      } else {
-        state.setMode(initialMode);
-      }
+      state = new EditorModeState(initialMode);
+      this._modeStates.set(key, state);
     }
     return state;
   }
@@ -1075,7 +1113,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         state.setMode(initialMode);
       }
     }
-    this._modeStates.set(key, state);
+    if (panel.active || !this._modeStates.has(key)) {
+      this._modeStates.set(key, state);
+    }
     return state;
   }
 
@@ -1116,10 +1156,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         break;
       }
       case 'testDiagnosticResponse': {
-        const resolver = this._pendingDiagnostics.get(message.requestId);
-        if (resolver) {
+        const entry = this._pendingDiagnostics.get(message.requestId);
+        if (entry) {
           this._pendingDiagnostics.delete(message.requestId);
-          resolver({
+          entry.resolve({
             readyReceived: true,
             hasProseMirror: Boolean(message.hasProseMirror),
             editorText: String(message.editorText ?? ''),
@@ -1183,26 +1223,39 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         ) {
           return;
         }
-        // Do not echo docJson — webview already has TipTap content (TC-067).
-        document.updateFromJson(message.docJson, 'Edit', {
-          syncWebview: false,
-          undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
-          selectionBefore: message.selectionBefore,
-          selectionAfter: message.selectionAfter,
-        });
-        // Markdown edit clears Raw-fail banner if it was showing.
-        this.postMessage(panel.webview, {
-          type: 'rawParseFailed',
-          failed: false,
-        });
-        // markdownText only — Raw surface refresh; avoid setContent echo.
-        this.postMessage(panel.webview, {
-          type: 'docUpdated',
-          markdownText: document.markdownText,
-        });
-        void this.marpManager.updatePreview(document.uri, document.markdownText);
-        if (this._activeUriKey === document.uri.toString()) {
-          this.updateStatusBar();
+        {
+          const wasRawParseFailed = document.isRawParseFailed;
+          // Do not echo docJson — webview already has TipTap content (TC-067).
+          try {
+            document.updateFromJson(message.docJson, 'Edit', {
+              syncWebview: false,
+              undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
+              selectionBefore: message.selectionBefore,
+              selectionAfter: message.selectionAfter,
+            });
+          } catch (err) {
+            logError('Invalid docJson in update', err);
+            return;
+          }
+          // Markdown edit clears Raw-fail banner if it was showing.
+          if (wasRawParseFailed) {
+            this.postMessage(panel.webview, {
+              type: 'rawParseFailed',
+              failed: false,
+            });
+          }
+          // markdownText only — Raw surface refresh; avoid setContent echo.
+          this.postMessage(panel.webview, {
+            type: 'docUpdated',
+            markdownText: document.markdownText,
+          });
+          // Sync sibling split panels for the same URI.
+          const key = document.uri.toString();
+          this.syncSiblingPanels(document, panel, wasRawParseFailed);
+          void this.marpManager.updatePreview(document.uri, document.markdownText);
+          if (this._activeUriKey === key) {
+            this.updateStatusBar();
+          }
         }
         break;
       case 'updateRaw':
@@ -1225,14 +1278,16 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               : 'Raw Markdown parse failed. Document was not modified.',
           });
           if (ok) {
+            const key = document.uri.toString();
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
               origin: 'raw',
             });
+            this.syncSiblingPanels(document, panel, true);
             void this.marpManager.updatePreview(document.uri, document.markdownText);
-            if (this._activeUriKey === document.uri.toString()) {
+            if (this._activeUriKey === key) {
               this.updateStatusBar();
             }
           }
@@ -1250,14 +1305,16 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             selectionBefore: message.selectionBefore,
           });
           if (ok) {
+            const key = document.uri.toString();
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
               origin: 'raw',
             });
+            this.syncSiblingPanels(document, panel);
             void this.marpManager.updatePreview(document.uri, document.markdownText);
-            if (this._activeUriKey === document.uri.toString()) {
+            if (this._activeUriKey === key) {
               this.updateStatusBar();
             }
           }
@@ -1323,55 +1380,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'requestConvertToGfm':
-        if (readonly || typeof message.tableIndex !== 'number') {
-          return;
-        }
-        {
-          const answer = await vscode.window.showWarningMessage(
-            'リッチ内容（改行・リスト・チェックボックス等）はプレーンテキストに flatten されます。続行しますか？',
-            { modal: true },
-            '変換',
-          );
-          if (answer !== '変換') {
-            this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
-            return;
-          }
-          const key = document.uri.toString();
-          if (typeof message.epoch === 'number') {
-            this._minUpdateEpoch.set(key, message.epoch);
-          }
-          // Editor snapshot at click — not later document.doc (stale HTML update may have landed).
-          const source =
-            typeof message.docJson === 'string' ? jsonToDoc(message.docJson) : document.doc;
-          document.updateDoc(
-            convertTableToGfm(source, message.tableIndex),
-            'Convert table to GFM',
-          );
-        }
-        break;
-      case 'tableOperation':
-        if (readonly || typeof message.docJson !== 'string') {
-          return;
-        }
-        {
-          let doc: TipTapDoc;
-          try {
-            const parsed: unknown = JSON.parse(message.docJson);
-            if (!parsed || typeof parsed !== 'object') {
-              return;
-            }
-            doc = parsed as TipTapDoc;
-          } catch (err) {
-            logError('Invalid docJson in tableOperation', err);
-            return;
-          }
-          const tableIndex = typeof message.tableIndex === 'number' ? message.tableIndex : 0;
-          if (message.operation === 'convertToHtml') {
-            document.updateDoc(convertTableToHtml(doc, tableIndex), 'Convert table to HTML');
-          } else if (message.operation === 'convertToGfm') {
-            document.updateDoc(convertTableToGfm(doc, tableIndex), 'Convert table to GFM');
-          }
-        }
+        await this.handleRequestConvertToGfm(document, panel, message, true);
         break;
       case 'checkTableLimits':
         if (typeof message.rows !== 'number' || typeof message.cols !== 'number') {
@@ -1400,28 +1409,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'renderPlantUml':
-        if (typeof message.id === 'string' && typeof message.source === 'string') {
-          const config = vscode.workspace.getConfiguration('md-wysiwyg-editor');
-          const renderer = getDefaultPlantUmlRenderer(() => ({
-            jarPath: config.get<string>('plantuml.jarPath', ''),
-            command: config.get<string>('plantuml.command', ''),
-          }));
-          const available = await renderer.isAvailable();
-          let svg = '';
-          if (available) {
-            try {
-              svg = await renderer.renderSvg(message.source);
-            } catch (err) {
-              logError(`PlantUML render error: ${err}`);
-            }
-          }
-          this.postMessage(panel.webview, {
-            type: 'plantUmlRendered',
-            id: message.id,
-            svg,
-            available,
-          });
-        }
+        await this.handleRenderPlantUml(panel, message);
         break;
       case 'setTablePipeAlignment':
         if (message.alignment === 'aligned' || message.alignment === 'compact') {
@@ -1452,11 +1440,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               // Ignore in mocked or test environment
             }
           }
-        }
-        break;
-      case 'log':
-        if (typeof message.message === 'string') {
-          logInfo(message.message);
         }
         break;
       case 'openLink': {
@@ -1505,15 +1488,149 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           uri: document.uri,
           isDirty: document.isDirty,
           isRawParseFailed: document.isRawParseFailed,
-          save: () =>
-            this.saveCustomDocument(document, {
-              isCancellationRequested: false,
-            } as vscode.CancellationToken),
+          save: async () => {
+            const cts = new vscode.CancellationTokenSource();
+            try {
+              await this.saveCustomDocument(document, cts.token);
+            } finally {
+              cts.dispose();
+            }
+          },
         });
         break;
       default:
         break;
     }
+  }
+
+  private syncSiblingPanels(
+    document: MarkdownDocument,
+    originPanel: vscode.WebviewPanel,
+    syncRawParseBanner = false,
+  ): void {
+    const key = document.uri.toString();
+    const siblingPanels = this._panelsByUri.get(key);
+    if (!siblingPanels) {
+      return;
+    }
+    for (const otherPanel of siblingPanels) {
+      if (otherPanel === originPanel) {
+        continue;
+      }
+      if (syncRawParseBanner) {
+        this.postMessage(otherPanel.webview, {
+          type: 'rawParseFailed',
+          failed: document.isRawParseFailed,
+        });
+      }
+      const otherMode = this.modeStateForPanel(document, otherPanel).mode;
+      if (otherMode === 'preview') {
+        this.postPreviewProjection(document, otherPanel.webview, otherMode);
+      } else {
+        // Omit origin: 'raw' so sibling Source panels also refresh.
+        this.postDisplayMessage(document, otherPanel.webview, {
+          type: 'docUpdated',
+          docJson: document.docJson,
+          markdownText: document.markdownText,
+        });
+      }
+    }
+  }
+
+  private async handleRenderPlantUml(
+    panel: vscode.WebviewPanel,
+    message: Extract<WebviewInboundMessage, { type: 'renderPlantUml' }>,
+  ): Promise<void> {
+    if (typeof message.id !== 'string' || typeof message.source !== 'string') {
+      return;
+    }
+    const renderer = getDefaultPlantUmlRenderer(() => {
+      if ((vscode.workspace as { isTrusted?: boolean }).isTrusted === false) {
+        return {};
+      }
+      const config = vscode.workspace.getConfiguration('md-wysiwyg-editor');
+      return {
+        jarPath: config.get<string>('plantuml.jarPath', ''),
+        command: config.get<string>('plantuml.command', ''),
+      };
+    });
+    const available = await renderer.isAvailable();
+    let svg = '';
+    if (available) {
+      try {
+        svg = await renderer.renderSvg(message.source);
+      } catch (err) {
+        logError(`PlantUML render error: ${err}`);
+      }
+    }
+    this.postMessage(panel.webview, {
+      type: 'plantUmlRendered',
+      id: message.id,
+      svg,
+      available,
+    });
+  }
+
+  private async handleRequestConvertToGfm(
+    document: MarkdownDocument,
+    panel: vscode.WebviewPanel,
+    message: Extract<WebviewInboundMessage, { type: 'requestConvertToGfm' }>,
+    fromQueue = false,
+  ): Promise<void> {
+    const initialReadonly = isReadonly(this.context, document.uri);
+    if (initialReadonly || typeof message.tableIndex !== 'number') {
+      this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+      return;
+    }
+    // Show modal warning OUTSIDE _messageQueues so edits and saves are not blocked.
+    const answer = await vscode.window.showWarningMessage(
+      'リッチ内容（改行・リスト・チェックボックス等）はプレーンテキストに flatten されます。続行しますか？',
+      { modal: true },
+      '変換',
+    );
+    if (answer !== '変換') {
+      this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+      return;
+    }
+    const key = document.uri.toString();
+    const applyConversion = (): void => {
+      if (!this._openDocuments.has(key)) {
+        return;
+      }
+      if (isReadonly(this.context, document.uri)) {
+        this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+        return;
+      }
+      let source = document.doc;
+      if (typeof message.docJson === 'string') {
+        try {
+          const parsed = jsonToDoc(message.docJson);
+          if (!parsed || typeof parsed !== 'object' || parsed.type !== 'doc' || !Array.isArray(parsed.content)) {
+            throw new Error('Invalid TipTap doc JSON');
+          }
+          source = parsed;
+        } catch (err) {
+          logError('Invalid docJson in requestConvertToGfm', err);
+          this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+          return;
+        }
+      }
+      if (typeof message.epoch === 'number') {
+        this._minUpdateEpoch.set(key, message.epoch);
+      }
+      document.updateDoc(
+        convertTableToGfm(source, message.tableIndex),
+        'Convert table to GFM',
+      );
+    };
+    if (fromQueue) {
+      applyConversion();
+      return;
+    }
+    const prev = this._messageQueues.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(applyConversion);
+    this._messageQueues.set(key, next);
+    await next;
   }
 
   private async handleImagePaste(

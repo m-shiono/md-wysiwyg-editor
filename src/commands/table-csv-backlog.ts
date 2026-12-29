@@ -102,6 +102,10 @@ export function registerTableCsvBacklogCommands(
         }
 
         const csvText = markdownTableToCsv(resolved.tableText);
+        if (!csvText.trim()) {
+          void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
+          return;
+        }
         await editor.edit((editBuilder) => {
           editBuilder.replace(resolved.range, csvText);
         });
@@ -126,6 +130,10 @@ export function registerTableCsvBacklogCommands(
         }
 
         const csvText = markdownTableToCsv(resolved.tableText);
+        if (!csvText.trim()) {
+          void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
+          return;
+        }
         await vscode.env.clipboard.writeText(csvText);
         void vscode.window.showInformationMessage('Table copied as CSV');
       }

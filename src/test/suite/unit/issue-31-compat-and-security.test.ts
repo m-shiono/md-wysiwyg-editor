@@ -12,9 +12,9 @@ import { rewriteImageSrcForDisplay } from '../../../utils/image-uri-rewrite';
 import { isSafeImagePath } from '../../../utils/image-numbering';
 import { shouldAcceptWebviewUpdate } from '../../../utils/webview-update-epoch';
 import { getReadonlyKey } from '../../../utils/readonly-state';
-import { getWebviewCspContent } from '../../../utils/csp';
+import { getWebviewCspContent } from '../../helpers/test-utils';
 import { getOutputChannel, OUTPUT_CHANNEL_NAME } from '../../../utils/logger';
-import { NO_MARP_MESSAGE } from '../../../utils/marp-constants';
+import { NO_MARP_MESSAGE } from '../../../utils/marp-render';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
 
 type MockPanelLike = {
@@ -364,7 +364,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       guardDisposable.dispose();
     }
 
-    // 4. MarkdownEditorProvider onDidReceiveMessage ignores malformed payloads and tableOperation docJson safely
+    // 4. MarkdownEditorProvider onDidReceiveMessage ignores malformed payloads and update/requestConvertToGfm docJson safely
     const doc = await provider.openCustomDocument(
       remoteMdUri,
       { backupId: undefined, untitledDocumentData: undefined },
@@ -382,21 +382,32 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       {},
       { type: 123 },
       { type: null },
-      { type: 'tableOperation', operation: 'convertToHtml', docJson: '{not-valid-json' },
-      { type: 'tableOperation', operation: 'convertToGfm', docJson: 'null' },
-      { type: 'tableOperation', operation: 'convertToHtml', docJson: 123 },
+      { type: 'update', docJson: '{not-valid-json' },
+      { type: 'update', docJson: 'null' },
+      { type: 'update', docJson: 123 },
+      { type: 'requestConvertToGfm', tableIndex: 0, docJson: '{not-valid-json' },
     ];
-    for (const payload of malformedPayloads) {
-      assert.doesNotThrow(() => {
-        panel.webview.simulateReceiveMessage(payload);
-      }, `onDidReceiveMessage must not throw for payload: ${JSON.stringify(payload)}`);
+    const origWarnMsg = vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () => '変換') as typeof vscode.window.showWarningMessage;
+    try {
+      for (const payload of malformedPayloads) {
+        assert.doesNotThrow(() => {
+          panel.webview.simulateReceiveMessage(payload);
+        }, `onDidReceiveMessage must not throw for payload: ${JSON.stringify(payload)}`);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    } finally {
+      vscode.window.showWarningMessage = origWarnMsg;
     }
-    await new Promise((r) => setTimeout(r, 15));
     assert.strictEqual(doc.isDirty, false, 'Malformed messages must not mutate document');
     assert.strictEqual(doc.markdownText, initialMarkdown);
     assert.ok(
-      vscodeExt.getRecordedOutputLines().some((line) => line.includes('Invalid docJson in tableOperation')),
-      'Malformed tableOperation JSON must be logged without throwing',
+      vscodeExt.getRecordedOutputLines().some((line) => line.includes('Invalid docJson in update')),
+      'Malformed update JSON must be logged without throwing',
+    );
+    assert.ok(
+      vscodeExt.getRecordedOutputLines().some((line) => line.includes('Invalid docJson in requestConvertToGfm')),
+      'Malformed requestConvertToGfm JSON must be logged without throwing',
     );
   });
 

@@ -11,21 +11,12 @@ import rehypeRaw from 'rehype-raw';
 import rehypeStringify from 'rehype-stringify';
 import { isMarpDocument } from '../utils/is-marp-document';
 import { splitYamlFrontmatter } from '../utils/yaml-frontmatter';
-import { sanitizeExportHtml } from '../utils/sanitize';
+import { escapeHtml, sanitizeExportHtml } from '../utils/sanitize';
+import { hasAllowedDisplayImageExtension } from '../utils/image-numbering';
+import { extractOutlineHeadings } from '../utils/editor-assist';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
 import { logError } from '../utils/logger';
-
-const ALLOWED_IMAGE_EXTENSIONS = new Set([
-  'png',
-  'jpg',
-  'jpeg',
-  'gif',
-  'svg',
-  'webp',
-  'bmp',
-  'ico',
-]);
 
 const STANDALONE_HTML_CSS = `
 body {
@@ -137,9 +128,19 @@ export async function convertMarkdownToStandaloneHtml(
       return originalTag;
     }
     try {
-      const cleanSrc = decodeURI(src.split('?')[0].split('#')[0]);
+      const entityDecoded = src
+        .replace(/&amp;/g, '&')
+        .replace(/&#39;/g, "'")
+        .replace(/&quot;/g, '"');
+      const rawPath = entityDecoded.split('?')[0].split('#')[0];
+      let cleanSrc = rawPath;
+      try {
+        cleanSrc = decodeURIComponent(rawPath);
+      } catch {
+        // Keep raw path on malformed percent-encoding
+      }
       const ext = path.extname(cleanSrc).toLowerCase().replace('.', '');
-      if (baseDir && ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      if (baseDir && hasAllowedDisplayImageExtension(cleanSrc)) {
         const fullPath = path.resolve(baseDir, cleanSrc);
         const rel = path.relative(baseDir, fullPath);
         if (
@@ -181,20 +182,16 @@ export async function convertMarkdownToStandaloneHtml(
     return originalTag;
   });
 
-  // Extract first H1 heading from body, else frontmatter `title`, else fallback
-  const titleMatch = body.match(/^#\s+(.+)$/m);
-  let rawTitle = titleMatch ? titleMatch[1].trim() : '';
+  // Extract first real H1 heading (ignoring fenced code blocks / frontmatter), else frontmatter `title`, else fallback
+  const h1Heading = extractOutlineHeadings(markdown).find((h) => h.level === 1);
+  let rawTitle = h1Heading ? h1Heading.text.trim() : '';
   if (!rawTitle && frontmatterBody !== null) {
     const fmTitleMatch = frontmatterBody.match(/^\s*title\s*:\s*(.+)$/im);
     if (fmTitleMatch) {
       rawTitle = fmTitleMatch[1].trim().replace(/^(['"])(.*)\1$/, '$2');
     }
   }
-  const title = (rawTitle || 'Document Export')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+  const title = escapeHtml(rawTitle || 'Document Export');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -377,7 +374,7 @@ async function resolveMarpCliCommand(
   if (await checkCommandAvailable('marp', ['--version'])) {
     return { command: 'marp', prefixArgs: [], source: 'path' };
   }
-  if (await checkCommandAvailable('npx', ['@marp-team/marp-cli', '--version'], 12000)) {
+  if (await checkCommandAvailable('npx', ['-y', '@marp-team/marp-cli', '--version'], 12000)) {
     return { command: 'npx', prefixArgs: ['-y', '@marp-team/marp-cli'], source: 'npx' };
   }
   return undefined;
@@ -454,7 +451,10 @@ function runSpawnCommand(
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false;
-    const proc = child_process.spawn(command, args, { shell: false });
+    const proc = child_process.spawn(command, args, {
+      shell: false,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
     let stderr = '';
     proc.stderr?.on('data', (chunk: Buffer | string) => {
       stderr += chunk.toString();

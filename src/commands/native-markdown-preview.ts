@@ -7,7 +7,7 @@ const LEGACY_PREVIEW_COMMAND = 'md-wysiwyg-editor.showNativeMarkdownPreviewToSid
 const DIRTY_WARNING =
   'Document has unsaved changes. Save before opening the Markdown Preview?';
 
-export interface ShowNativeMarkdownPreviewArgs {
+interface ShowNativeMarkdownPreviewArgs {
   uri?: vscode.Uri;
   isDirty?: boolean;
   isRawParseFailed?: boolean;
@@ -164,12 +164,18 @@ export function registerNativeMarkdownPreviewCommand(
       isDirty: document?.isDirty === true,
       isRawParseFailed: document?.isRawParseFailed === true,
       save: document
-        ? () =>
-            typeof provider.saveCustomDocument === 'function'
-              ? provider.saveCustomDocument(document, {
-                  isCancellationRequested: false,
-                } as vscode.CancellationToken)
-              : document.save({ isCancellationRequested: false } as vscode.CancellationToken)
+        ? async () => {
+            const cts = new vscode.CancellationTokenSource();
+            try {
+              if (typeof provider.saveCustomDocument === 'function') {
+                await provider.saveCustomDocument(document, cts.token);
+              } else {
+                await document.save(cts.token);
+              }
+            } finally {
+              cts.dispose();
+            }
+          }
         : undefined,
     });
   };

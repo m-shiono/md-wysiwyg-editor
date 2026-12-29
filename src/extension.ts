@@ -11,9 +11,8 @@ import { registerReloadExtensionCommand } from './commands/reload-extension';
 import { registerExportCommands } from './commands/export-document';
 import { registerTableCsvBacklogCommands } from './commands/table-csv-backlog';
 import { registerEditorSwitchGuard } from './utils/editor-switch-guard';
-import { getOutputChannel } from './utils/logger';
+import { getOutputChannel, disposeOutputChannel } from './utils/logger';
 
-export { getExtensionContext } from './utils/extension-context';
 export { getMarkdownEditorProvider } from './utils/editor-provider-hook';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -40,7 +39,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ...registerTableCsvBacklogCommands(context),
     registerEditorSwitchGuard(context),
     registerReloadExtensionCommand(context),
-    output,
+    marpManager,
+    new vscode.Disposable(() => disposeOutputChannel()),
   );
 }
 

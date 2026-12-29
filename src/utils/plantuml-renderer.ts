@@ -12,6 +12,8 @@ interface PlantUmlExecutionOptions {
   config?: PlantUmlConfig;
 }
 
+const MAX_CACHE_ENTRIES = 100;
+
 export class PlantUmlRenderer {
   private cache = new Map<string, string>();
   private availabilityCache: boolean | null = null;
@@ -120,13 +122,13 @@ export class PlantUmlRenderer {
 
     const execInfo = this.resolveExecution(options?.config);
 
-    // Include resolved command/args in cache key when an explicit config override is supplied
-    const cacheKeyInput = options?.config
-      ? `${execInfo.command}\0${execInfo.args.join('\0')}\0${normalizedSource}`
-      : normalizedSource;
+    // Always include resolved command/args in cache key so config changes invalidate cached SVGs
+    const cacheKeyInput = `${execInfo.command}\0${execInfo.args.join('\0')}\0${normalizedSource}`;
     const hash = crypto.createHash('sha256').update(cacheKeyInput).digest('hex');
     const cached = this.cache.get(hash);
     if (cached) {
+      this.cache.delete(hash);
+      this.cache.set(hash, cached);
       return cached;
     }
 
@@ -198,6 +200,12 @@ export class PlantUmlRenderer {
             ? stdout.substring(svgStart, svgEnd + 6)
             : stdout;
 
+          if (this.cache.size >= MAX_CACHE_ENTRIES) {
+            const oldestKey = this.cache.keys().next().value;
+            if (oldestKey !== undefined) {
+              this.cache.delete(oldestKey);
+            }
+          }
           this.cache.set(hash, finalSvg);
           finish('resolve', finalSvg);
         } else {
@@ -241,4 +249,8 @@ export function getDefaultPlantUmlRenderer(configGetter?: () => PlantUmlConfig):
     defaultInstance = new PlantUmlRenderer(configGetter);
   }
   return defaultInstance;
+}
+
+export function resetDefaultPlantUmlRendererCache(): void {
+  defaultInstance?.resetCache();
 }

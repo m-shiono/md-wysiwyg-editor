@@ -9,11 +9,10 @@ import {
   isReadonly,
   setReadonly,
 } from '../../../utils/readonly-state';
-import { NO_MARP_MESSAGE } from '../../../utils/marp-constants';
+import { NO_MARP_MESSAGE } from '../../../utils/marp-render';
 import {
   acceptsWebviewContentUpdate,
   canEditContent,
-  canSwitchMode,
   DEFAULT_EDITOR_MODE,
   EditorModeState,
   isVisualSurfaceReadOnly,
@@ -197,7 +196,6 @@ suite('Three-mode editor contracts (AD-016)', () => {
 
   test('TC-076: RO allows mode switch Preview and Marp viewing', () => {
     const fileRo = true;
-    assert.strictEqual(canSwitchMode(fileRo), true, 'file RO must still allow mode switch');
 
     const state = new EditorModeState();
     assert.strictEqual(state.setMode('preview'), 'preview');

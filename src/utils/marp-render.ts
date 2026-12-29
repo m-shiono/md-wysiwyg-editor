@@ -4,14 +4,22 @@ import hljs from 'highlight.js/lib/common';
 import { sanitizeHtml } from './sanitize';
 import { isMarpDocument } from './is-marp-document';
 
+export const NO_MARP_MESSAGE = 'No Marp slides detected';
+
 /** Strip CSS constructs that can break out of a style tag or execute expressions. */
 function sanitizeCss(css: string): string {
-  return css
-    .replace(/<\/style/gi, '')
-    .replace(/<script/gi, '')
-    .replace(/expression\s*\(/gi, '')
-    .replace(/javascript\s*:/gi, '')
-    .replace(/@import/gi, '');
+  let out = css;
+  let prev: string;
+  do {
+    prev = out;
+    out = out
+      .replace(/<\/style/gi, '')
+      .replace(/<script/gi, '')
+      .replace(/expression\s*\(/gi, '')
+      .replace(/javascript\s*:/gi, '')
+      .replace(/@import/gi, '');
+  } while (out !== prev);
+  return out;
 }
 
 export interface MarpRenderOptions {

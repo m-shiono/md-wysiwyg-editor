@@ -20,15 +20,3 @@ export function checkTableLimits(rows: number, cols: number): TableLimitResult {
     cols,
   };
 }
-
-export function countTableDimensions(html: string): { rows: number; cols: number } {
-  const rowMatches = html.match(/<tr[\s>]/gi);
-  const rows = rowMatches?.length ?? 0;
-  let cols = 0;
-  const firstRow = html.match(/<tr[^>]*>([\s\S]*?)<\/tr>/i);
-  if (firstRow) {
-    const cellMatches = firstRow[1].match(/<t[dh][\s>]/gi);
-    cols = cellMatches?.length ?? 0;
-  }
-  return { rows, cols };
-}

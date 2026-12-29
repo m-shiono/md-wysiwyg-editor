@@ -16,12 +16,3 @@ export function buildThemeUpdatedMessage(
 ): { type: 'themeUpdated'; kind: ThemeKind } {
   return { type: 'themeUpdated', kind };
 }
-
-/** Display-layer theme sync must not mutate Document fields (AD-002 / TC-150). */
-export function applyThemeDisplayOnly(
-  markdownText: string,
-  docJson: string,
-  _kind: ThemeKind,
-): { markdownText: string; docJson: string } {
-  return { markdownText, docJson };
-}

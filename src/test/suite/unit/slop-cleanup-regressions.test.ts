@@ -4,13 +4,16 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { sanitizeExportHtml, sanitizeHtml } from '../../../utils/sanitize';
-import { parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
-import { isSmartPasteTsv, csvToMarkdownTable } from '../../../utils/csv-converter';
+import { parseMarkdown, serializeMarkdown, setParseFailureMock, setSerializeFailureMock } from '../../../serializers/markdown-serializer';
+import { isSmartPasteTsv, csvToMarkdownTable, markdownTableToCsv } from '../../../utils/csv-converter';
 import { updateOrInsertTableOfContents } from '../../../utils/editor-assist';
 import { isSafeImagePath } from '../../../utils/image-numbering';
+import { classifyLinkHref } from '../../../utils/link-navigation';
+import { renderMarpPreviewFragment } from '../../../utils/marp-render';
 import { PlantUmlRenderer } from '../../../utils/plantuml-renderer';
+import { flattenTipTapNodesToText } from '../../../utils/table-convert';
 import { convertMarkdownToStandaloneHtml } from '../../../commands/export-document';
-import { isDelimiterRow, navigateTable } from '../../../utils/table-formatter';
+import { isDelimiterRow, navigateTable, splitRowCells } from '../../../utils/table-formatter';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import {
@@ -441,7 +444,7 @@ suite('slop-cleanup-regressions', () => {
         extensionUri: vscode.Uri.file('/tmp/ext'),
         subscriptions: [],
       } as unknown as vscode.ExtensionContext,
-      {} as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+      { updatePreview: async () => undefined } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
     );
     const uri = vscode.Uri.file('/tmp/revert-fail.md');
     const key = uri.toString();
@@ -591,6 +594,341 @@ suite('slop-cleanup-regressions', () => {
       assert.strictEqual(available, false, 'Signal-killed process (code === null) must not report available');
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('sanitizeHtml and sanitizeExportHtml block unquoted-attribute quote bypass, nested scripts, and disallowed URI schemes', () => {
+    const imgBypass = sanitizeHtml('<img src=x title=a"b onerror=alert(1)>');
+    assert.ok(!imgBypass.toLowerCase().includes('onerror'), `onerror must be stripped: ${imgBypass}`);
+
+    const linkBypass = sanitizeHtml('<a title=a"b href="javascript:alert(1)">click</a>');
+    assert.ok(!linkBypass.toLowerCase().includes('javascript:'), `javascript: must be stripped: ${linkBypass}`);
+
+    const iframeBypass = sanitizeExportHtml('<iframe title=a"b src="https://evil.com"></iframe>');
+    assert.ok(!iframeBypass.toLowerCase().includes('<iframe'), `iframe must be stripped: ${iframeBypass}`);
+
+    const nestedScript = sanitizeHtml('<scr<script></script>ipt>alert(1)</scr</script>ipt><p>safe</p>');
+    assert.ok(!nestedScript.toLowerCase().includes('<script'), `nested script must be stripped: ${nestedScript}`);
+    assert.ok(nestedScript.includes('<p>safe</p>'));
+
+    const dataJs = sanitizeHtml('<a href="data:text/javascript,alert(1)">js</a>');
+    assert.ok(!dataJs.includes('href='), `data:text/javascript must be stripped: ${dataJs}`);
+
+    const fileUri = sanitizeHtml('<a href="file:///etc/passwd">f</a>');
+    assert.ok(!fileUri.includes('href='), `file: URI must be stripped: ${fileUri}`);
+  });
+
+  test('renderMarpPreviewFragment strips nested CSS breakout and @import via fixed-point sanitizeCss', () => {
+    const md = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>',
+      '</st</styleyle><img src=x onerror=alert(1)>',
+      '@im@importport url("https://evil.example/a.css");',
+      '</style>',
+      '',
+      '# Slide 1',
+    ].join('\n');
+    const frag = renderMarpPreviewFragment(md) ?? '';
+    assert.ok(!frag.toLowerCase().includes('@import'), `nested @import must be stripped: ${frag}`);
+    const styleMatch = /<style>([\s\S]*?)<\/style>/i.exec(frag);
+    assert.ok(styleMatch, 'style wrapper must exist');
+    assert.ok(!styleMatch![1].toLowerCase().includes('</style'), `nested </style must not survive inside style block: ${styleMatch![1]}`);
+  });
+
+  test('classifyLinkHref rejects percent-encoded control characters', () => {
+    const relNull = classifyLinkHref('foo%00bar.md');
+    assert.strictEqual(relNull.kind, 'unsafe', 'Encoded NUL in relative path must be unsafe');
+    const anchorNl = classifyLinkHref('#sec%0Ation');
+    assert.strictEqual(anchorNl.kind, 'unsafe', 'Encoded newline in anchor must be unsafe');
+  });
+
+  test('RawSearchAdapter and MarpSearchAdapter terminate on zero-length /u regex over surrogate-pair emoji', () => {
+    const dom = mountJsdomGlobals(
+      '<!DOCTYPE html><html><body><div id="raw-search-backdrop"></div><textarea id="raw-editor">🎯a</textarea><div id="preview-marp-root"><section><p>🎯a</p></section></div></body></html>',
+    );
+    try {
+      const { RawSearchAdapter, MarpSearchAdapter } = require('../../../../media/find-widget') as {
+        RawSearchAdapter: new (el: unknown) => {
+          find: (q: { term: string; matchCase: boolean; matchWholeWord: boolean; useRegex: boolean }) => { total: number; current: number };
+          destroy: () => void;
+        };
+        MarpSearchAdapter: new (el: unknown) => {
+          find: (q: { term: string; matchCase: boolean; matchWholeWord: boolean; useRegex: boolean }) => { total: number; current: number };
+        };
+      };
+      const rawAdapter = new RawSearchAdapter(dom.document.getElementById('raw-editor'));
+      const rawRes = rawAdapter.find({ term: 'a*', matchCase: false, matchWholeWord: false, useRegex: true });
+      assert.ok(rawRes.total >= 1);
+      rawAdapter.destroy();
+
+      const marpAdapter = new MarpSearchAdapter(dom.document.getElementById('preview-marp-root'));
+      const marpRes = marpAdapter.find({ term: '^', matchCase: false, matchWholeWord: false, useRegex: true });
+      assert.strictEqual(marpRes.total, 0);
+    } finally {
+      dom.dispose();
+    }
+  });
+
+  test('updateOrInsertTableOfContents preserves $& in heading without corrupting TOC', () => {
+    const md = '<!-- TOC -->\nold\n<!-- /TOC -->\n\n# Price $& Tax\n';
+    const out = updateOrInsertTableOfContents(md);
+    assert.ok(out.includes('[Price $& Tax]'), `Expected literal $& preserved in TOC, got:\n${out}`);
+    assert.ok(!out.includes('old'), `Old TOC text must not be spliced in via $&: ${out}`);
+  });
+
+  test('flattenTipTapNodesToText joins adjacent inline text without spurious spaces', () => {
+    const text = flattenTipTapNodesToText([
+      { type: 'text', text: 'hel' },
+      { type: 'text', text: 'lo', marks: [{ type: 'bold' }] } as unknown as { type: string; text: string },
+    ]);
+    assert.strictEqual(text, 'hello');
+  });
+
+  test('splitRowCells handles backslash and double-backtick code spans accurately', () => {
+    assert.deepStrictEqual(splitRowCells('| `\\` | b | c |'), ['`\\`', 'b', 'c']);
+    assert.deepStrictEqual(splitRowCells('| ``a|b`` | c |'), ['``a|b``', 'c']);
+  });
+
+  test('csvToMarkdownTable and markdownTableToCsv round-trip literal escaped pipe', () => {
+    const md = csvToMarkdownTable('A,B\n1,\\|x');
+    const csv = markdownTableToCsv(md);
+    assert.ok(csv.includes('1,\\|x'), `Expected \\| preserved on round-trip, got:\n${csv}`);
+  });
+
+  test('parseMarkdown/serializeMarkdown preserve hard breaks, linked images, and surrounding HTML', () => {
+    const hardBreakDoc = parseMarkdown('line1  \nline2\n');
+    assert.ok(JSON.stringify(hardBreakDoc).includes('"hardBreak"'), 'CommonMark hard break must parse as hardBreak');
+
+    const linkedImgDoc = parseMarkdown('[![alt](img/a.png)](https://example.com)\n');
+    const linkedImgJson = JSON.stringify(linkedImgDoc);
+    assert.ok(linkedImgJson.includes('"type":"image"') && linkedImgJson.includes('"type":"link"'), `Linked image must preserve link mark: ${linkedImgJson}`);
+    const linkedImgSerialized = serializeMarkdown(linkedImgDoc);
+    assert.ok(
+      linkedImgSerialized.includes('[![alt](img/a.png)](https://example.com)'),
+      `Linked image must survive serializeMarkdown round-trip, got: ${linkedImgSerialized}`,
+    );
+
+    const divWithImg = parseMarkdown('<div><img src="img/a.png">caption</div>\n');
+    assert.ok(JSON.stringify(divWithImg).includes('caption'), 'Wrapper HTML block containing img must not drop caption');
+
+    const spanWithBr = parseMarkdown('<span>a<br>b</span>\n');
+    assert.ok(JSON.stringify(spanWithBr).includes('<span>'), 'Inline HTML containing <br> must not collapse into bare hardBreak');
+  });
+
+  test('MarkdownDocument undo after Raw parse recovery keeps isRawParseFailed false and updateDoc marks dirty on serialize failure', async () => {
+    const uri = vscode.Uri.file('/tmp/slop-doc-recovery.md');
+    mockVscode.setMockFile(uri, '# Valid\n');
+    const doc = (await MarkdownDocument.create(uri, undefined))!;
+    try {
+      setParseFailureMock(true);
+      assert.strictEqual(doc.applyRawSource('broken'), false);
+      setParseFailureMock(false);
+      assert.strictEqual(doc.isRawParseFailed, true);
+
+      assert.strictEqual(doc.applyRawSource('# Recovered\n'), true);
+      assert.strictEqual(doc.isRawParseFailed, false);
+      assert.strictEqual(doc.undo(), true);
+      assert.strictEqual(doc.isRawParseFailed, false, 'Undo after recovery must not restore isRawParseFailed=true');
+
+      setSerializeFailureMock(true);
+      doc.updateDoc(parseMarkdown('# Dirty Edit\n'), 'edit');
+      assert.strictEqual(doc.isDirty, true, 'updateDoc must still mark dirty when serializeMarkdown throws');
+    } finally {
+      setParseFailureMock(false);
+      setSerializeFailureMock(false);
+      mockVscode.clearMockFiles();
+    }
+  });
+
+  test('PlantUmlRenderer cache key separates distinct configs and evicts oldest entries past limit', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'puml-cache-'));
+    const mkScript = (name: string, label: string): string => {
+      const p = path.join(tmpDir, name);
+      fs.writeFileSync(
+        p,
+        `#!/usr/bin/env node\nprocess.stdin.resume();\nprocess.stdin.on('end', () => console.log('<svg>${label}</svg>'));\n`,
+        { mode: 0o755 },
+      );
+      return p;
+    };
+    const s1 = mkScript('s1.js', 'ONE');
+    const s2 = mkScript('s2.js', 'TWO');
+    try {
+      const renderer = new PlantUmlRenderer();
+      const svg1 = await renderer.renderSvg('a -> b', { config: { command: s1 } });
+      const svg2 = await renderer.renderSvg('a -> b', { config: { command: s2 } });
+      assert.ok(svg1.includes('ONE') && svg2.includes('TWO'), 'Distinct configs must not collide in cache');
+
+      for (let i = 0; i < 105; i++) {
+        await renderer.renderSvg(`a -> b${i}`, { config: { command: s1 } });
+      }
+      const cacheMap = (renderer as unknown as { cache: Map<string, string> }).cache;
+      assert.ok(cacheMap.size <= 100, `Cache must be bounded at 100 entries, got ${cacheMap.size}`);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('gfmConvertPending resets on readonlyChanged so Visual edits resume', async () => {
+    const htmlTable = '<table><tr><td>A</td></tr></table>\n';
+    const doc = parseMarkdown(htmlTable);
+    const harness = bootEditorWebviewInJsdom({
+      initMessage: {
+        docJson: JSON.stringify(doc),
+        markdownText: htmlTable,
+        editorMode: 'markdown',
+      },
+    });
+    try {
+      const tiptap = (
+        harness.window as unknown as {
+          __mdWysiwygEditor?: {
+            state: { doc: { descendants: (fn: (n: { type: { name: string } }, pos: number) => void) => void } };
+            commands: { setTextSelection: (pos: number) => boolean; insertContent: (t: string) => boolean };
+          };
+        }
+      ).__mdWysiwygEditor;
+      assert.ok(tiptap);
+      let cellPos = -1;
+      tiptap!.state.doc.descendants((node, pos) => {
+        if (cellPos < 0 && node.type.name === 'tableCell') {
+          cellPos = pos + 2;
+        }
+      });
+      assert.ok(cellPos > 0);
+      tiptap!.commands.setTextSelection(cellPos);
+
+      harness.postedMessages.length = 0;
+      const convertBtn = harness.document.querySelector('#table-menu-panel [data-table-op="convertToGfm"]');
+      assert.ok(convertBtn);
+      convertBtn!.click();
+      assert.ok(
+        harness.postedMessages.some((m) => m.type === 'requestConvertToGfm'),
+        'convertBtn click must emit requestConvertToGfm to enter gfmConvertPending',
+      );
+
+      // Simulate edit while gfmConvertPending is true (must be suppressed)
+      harness.postedMessages.length = 0;
+      tiptap!.commands.insertContent('B');
+      await new Promise((r) => setTimeout(r, 320));
+      assert.strictEqual(
+        harness.postedMessages.some((m) => m.type === 'update'),
+        false,
+        'Visual edit must remain blocked while gfmConvertPending is true',
+      );
+
+      // Simulate concurrent readonly toggle without convertToGfmCancelled
+      harness.sendHostMessage({ type: 'readonlyChanged', readonly: true });
+      harness.sendHostMessage({ type: 'readonlyChanged', readonly: false });
+
+      harness.postedMessages.length = 0;
+      tiptap!.commands.insertContent('X');
+      await new Promise((r) => setTimeout(r, 320));
+      assert.ok(
+        harness.postedMessages.some((m) => m.type === 'update'),
+        'Visual edit must post update after readonlyChanged resets gfmConvertPending',
+      );
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('sanitizeHtml handles unclosed quotes, HTML5 comments, trailing slash URLs, and valid tel/x-icon URIs', () => {
+    const unclosedDisallowed = sanitizeHtml('<foo a="><img src=x onerror=alert(1)>');
+    assert.ok(!unclosedDisallowed.toLowerCase().includes('onerror'), `unclosed disallowed tag must not bypass remainder: ${unclosedDisallowed}`);
+
+    const unclosedAllowed = sanitizeHtml('<img src=x onerror=alert(1) title="unclosed');
+    assert.ok(!unclosedAllowed.toLowerCase().includes('<img '), `unclosed allowed tag must be escaped: ${unclosedAllowed}`);
+
+    const bangComment = sanitizeHtml('<!-- --!><img src=x onerror=alert(1)>');
+    assert.ok(!bangComment.toLowerCase().includes('onerror'), `--!> comment must not bypass remainder: ${bangComment}`);
+
+    const shortComment = sanitizeHtml('<!--><img src=x onerror=alert(1)>');
+    assert.ok(!shortComment.toLowerCase().includes('onerror'), `short <!--> comment must not bypass remainder: ${shortComment}`);
+
+    const trailingSlashUrl = sanitizeHtml('<a href=https://example.com/>link</a>');
+    assert.strictEqual(trailingSlashUrl, '<a href="https://example.com/">link</a>');
+
+    const telLink = sanitizeHtml('<a href="tel:+1-555-1234">call</a>');
+    assert.ok(telLink.includes('href="tel:+1-555-1234"'), `tel: link must be preserved: ${telLink}`);
+
+    const icoImg = sanitizeHtml('<img src="data:image/x-icon;base64,AAAB" alt="ico">');
+    assert.ok(icoImg.includes('data:image/x-icon;base64,AAAB'), `data:image/x-icon must be preserved: ${icoImg}`);
+  });
+
+  test('csvToMarkdownTable and markdownTableToCsv preserve UNC/regex backslashes', () => {
+    const md = csvToMarkdownTable('Path,Regex\n\\\\server\\share,\\\\d+');
+    const csv = markdownTableToCsv(md);
+    assert.strictEqual(csv, 'Path,Regex\n\\\\server\\share,\\\\d+');
+  });
+
+  test('splitRowCells splits unclosed double backticks without swallowing following cells', () => {
+    assert.deepStrictEqual(splitRowCells('| `` | double backtick |'), ['``', 'double backtick']);
+  });
+
+  test('MarpSearchAdapter does not wrap inter-element whitespace inside table or list containers', () => {
+    const dom = mountJsdomGlobals(
+      '<!DOCTYPE html><html><body><div id="preview-marp-root"><table>\n  <tr><td>a b</td></tr>\n</table></div></body></html>',
+    );
+    try {
+      const { MarpSearchAdapter } = require('../../../../media/find-widget') as {
+        MarpSearchAdapter: new (el: unknown) => {
+          find: (q: { term: string; matchCase: boolean; matchWholeWord: boolean; useRegex: boolean }) => { total: number; current: number };
+        };
+      };
+      const container = dom.document.getElementById('preview-marp-root')!;
+      const adapter = new MarpSearchAdapter(container);
+      const res = adapter.find({ term: ' ', matchCase: false, matchWholeWord: false, useRegex: false });
+      assert.strictEqual(res.total, 1, 'Only the space inside <td>a b</td> should match');
+      assert.strictEqual(container.querySelectorAll('table > mark, tr > mark').length, 0);
+    } finally {
+      dom.dispose();
+    }
+  });
+
+  test('MarkdownEditorProvider omits hidden class on table-pipe-alignment button and handles requestConvertToGfm via deliverWebviewMessageForTest without deadlock', async () => {
+    const provider = new MarkdownEditorProvider(
+      {
+        extensionUri: vscode.Uri.file('/tmp/ext'),
+        subscriptions: [],
+        workspaceState: { get: () => false, update: async () => undefined },
+      } as unknown as vscode.ExtensionContext,
+      { updatePreview: async () => undefined } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+    );
+    const uri = vscode.Uri.file('/tmp/provider-review-check.md');
+    mockVscode.setMockFile(uri, '<table><tr><td>A</td></tr></table>\n');
+    const panel = (
+      vscode as unknown as {
+        createMockWebviewPanel: (vt: string, title: string) => vscode.WebviewPanel;
+      }
+    ).createMockWebviewPanel(MarkdownEditorProvider.viewType, 'check.md');
+    const origWarn = vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () => '変換') as typeof vscode.window.showWarningMessage;
+    try {
+      const doc = await provider.openCustomDocument(
+        uri,
+        { backupId: undefined } as unknown as vscode.CustomDocumentOpenContext,
+        {} as vscode.CancellationToken,
+      );
+      await provider.resolveCustomEditor(doc, panel, {} as vscode.CancellationToken);
+      const html = provider.getWebviewHtmlForTest(uri) ?? '';
+      const btnMatch = /<button[^>]*data-action="toggle-table-pipe-alignment"[^>]*>/.exec(html);
+      assert.ok(btnMatch, 'toggle-table-pipe-alignment button must exist');
+      assert.ok(!btnMatch![0].includes('class="hidden"'), 'toggle-table-pipe-alignment button must not have class="hidden"');
+
+      // Must resolve without self-deadlock
+      await provider.deliverWebviewMessageForTest(uri, {
+        type: 'requestConvertToGfm',
+        tableIndex: 0,
+      });
+      assert.ok(doc.markdownText.includes('| A |'), `Expected converted GFM table, got: ${doc.markdownText}`);
+    } finally {
+      vscode.window.showWarningMessage = origWarn;
+      panel.dispose();
+      mockVscode.clearMockFiles();
     }
   });
 });

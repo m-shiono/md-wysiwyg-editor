@@ -14,7 +14,7 @@ node_modules/**
 **/.git/**
 **/tsconfig*.json
 **/esbuild.config.mjs
-**/eslint.config.js
+**/eslint.config.mjs
 **/.gitignore
 *.sh
 AGENTS.md

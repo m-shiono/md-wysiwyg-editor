@@ -1,7 +1,7 @@
 import { getNextImageSequence, formatImageFilename, mimeToExtension } from './image-numbering';
 
 export type Align = 'left' | 'center' | 'right' | null;
-export type Mode = 'visual' | 'source' | 'preview';
+type Mode = 'visual' | 'source' | 'preview';
 
 /**
  * Apply size preset:

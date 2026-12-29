@@ -428,6 +428,34 @@ export function generateTableOfContents(markdown: string): string {
 }
 
 /**
+ * Determine whether a character offset lies inside a CommonMark fenced code block.
+ */
+export function isOffsetInsideCodeFence(text: string, offset: number): boolean {
+  const before = text.slice(0, Math.max(0, offset));
+  const lines = before.split(/\r?\n/);
+  // Inspect only lines strictly before the current line
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+  for (let i = 0; i < lines.length - 1; i++) {
+    const trimmed = lines[i].trim();
+    const match = trimmed.match(/^(`{3,}|~{3,})/);
+    if (!match) {
+      continue;
+    }
+    const ch = match[1][0] as '`' | '~';
+    const len = match[1].length;
+    if (fenceChar === null) {
+      fenceChar = ch;
+      fenceLen = len;
+    } else if (ch === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
+      fenceChar = null;
+      fenceLen = 0;
+    }
+  }
+  return fenceChar !== null;
+}
+
+/**
  * Insert or update TOC in the markdown text.
  */
 export function updateOrInsertTableOfContents(markdown: string): string {
@@ -435,7 +463,7 @@ export function updateOrInsertTableOfContents(markdown: string): string {
   const tocRegex = /<!--\s*TOC\s*-->[\s\S]*?<!--\s*\/TOC\s*-->/i;
 
   if (tocRegex.test(markdown)) {
-    return markdown.replace(tocRegex, tocBlock);
+    return markdown.replace(tocRegex, () => tocBlock);
   }
 
   // If no TOC exists, insert at the beginning (or after YAML frontmatter)

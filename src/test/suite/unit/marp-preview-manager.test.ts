@@ -1,8 +1,8 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { MarpPreviewManager, registerMarpPreviewCommand } from '../../../commands/marp-preview';
-import { NO_MARP_MESSAGE } from '../../../utils/marp-constants';
-import { getWebviewCspContent } from '../../../utils/csp';
+import { NO_MARP_MESSAGE } from '../../../utils/marp-render';
+import { getWebviewCspContent } from '../../helpers/test-utils';
 
 type VscodeMockExtras = typeof vscode & {
   createMockExtensionContext: (extPath?: string) => vscode.ExtensionContext;

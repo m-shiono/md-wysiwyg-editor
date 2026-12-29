@@ -12,6 +12,7 @@ import * as path from 'path';
 import * as serializer from '../../../serializers/markdown-serializer';
 import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serializer';
 import * as imageNumbering from '../../../utils/image-numbering';
+import * as imageOperations from '../../../utils/image-operations';
 import * as sanitize from '../../../utils/sanitize';
 
 const { parseMarkdown, serializeMarkdown } = serializer;
@@ -27,6 +28,7 @@ function resolveHelper<T>(name: string): T {
   const sources: Record<string, unknown>[] = [
     serializer as unknown as Record<string, unknown>,
     imageNumbering as unknown as Record<string, unknown>,
+    imageOperations as unknown as Record<string, unknown>,
     sanitize as unknown as Record<string, unknown>,
   ];
   for (const src of sources) {

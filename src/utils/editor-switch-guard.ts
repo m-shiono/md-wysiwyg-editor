@@ -50,7 +50,7 @@ export function isBuiltinSwitchToSameMdFile(
   return false;
 }
 
-export async function openWithWysiwyg(uri: vscode.Uri): Promise<void> {
+async function openWithWysiwyg(uri: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand('vscode.openWith', uri, WYSIWYG_VIEW_TYPE);
 }
 

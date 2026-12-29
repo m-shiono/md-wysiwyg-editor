@@ -1,8 +1,7 @@
 import * as vscode from 'vscode';
-import { sanitizeHtml } from '../utils/sanitize';
+import { escapeHtml } from '../utils/sanitize';
 import { logError } from '../utils/logger';
-import { NO_MARP_MESSAGE } from '../utils/marp-constants';
-import { renderMarpPreviewFragment } from '../utils/marp-render';
+import { NO_MARP_MESSAGE, renderMarpPreviewFragment } from '../utils/marp-render';
 import { getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
 import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
 import { getDocumentText } from './export-document';
@@ -79,9 +78,16 @@ export class MarpPreviewManager {
     } catch (error) {
       logError('Marp parse error', error);
       return wrapPreviewHtml(
-        `<div class="error"><h2>Marp preview error</h2><p>${sanitizeHtml(String(error))}</p></div>`,
+        `<div class="error"><h2>Marp preview error</h2><p>${escapeHtml(String(error))}</p></div>`,
       );
     }
+  }
+
+  dispose(): void {
+    this.panel?.dispose();
+    this.panel = undefined;
+    this.currentUri = undefined;
+    this.lastRenderedContent = undefined;
   }
 }
 

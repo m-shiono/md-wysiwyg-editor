@@ -211,13 +211,17 @@
         },
         "md-wysiwyg-editor.plantuml.jarPath": {
           "type": "string",
+          "scope": "application",
+          "restricted": true,
           "default": "",
           "description": "Path to the local plantuml.jar file. If empty, the PLANTUML_JAR environment variable or system PATH will be searched."
         },
         "md-wysiwyg-editor.plantuml.command": {
           "type": "string",
+          "scope": "application",
+          "restricted": true,
           "default": "",
-          "description": "Custom command to run PlantUML (e.g. 'plantuml' or 'java'). If empty, default executable search is used."
+          "description": "Custom command to run PlantUML (e.g. 'plantuml' or '/usr/local/bin/plantuml'). If empty, default executable search is used."
         },
         "md-wysiwyg-editor.table.pipeAlignment": {
           "type": "string",
@@ -334,9 +338,11 @@
     "@marp-team/marp-core": "^5.0.2",
     "@mermaid-js/layout-elk": "^1.0.1",
     "@tiptap/core": "3.35.2",
+    "@tiptap/extension-blockquote": "3.35.2",
     "@tiptap/extension-code-block-lowlight": "3.35.2",
     "@tiptap/extension-image": "3.35.2",
     "@tiptap/extension-link": "3.35.2",
+    "@tiptap/extension-strike": "3.35.2",
     "@tiptap/extension-table": "3.35.2",
     "@tiptap/extension-table-cell": "3.35.2",
     "@tiptap/extension-table-header": "3.35.2",

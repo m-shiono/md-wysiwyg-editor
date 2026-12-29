@@ -4,6 +4,7 @@
  */
 
 import {
+  formatDelimiterCell,
   formatMarkdownTable,
   splitRowCells,
   isDelimiterRow,
@@ -168,6 +169,18 @@ export function formatMatrixToCsv(
     .join('\n');
 }
 
+function buildRawPipeTable(
+  headerRow: string[],
+  delimiterRow: string[],
+  dataRows: string[][],
+): string {
+  return [
+    `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
+    `| ${delimiterRow.join(' | ')} |`,
+    ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
+  ].join('\n');
+}
+
 /**
  * Convert CSV or TSV text into formatted Markdown table.
  */
@@ -187,13 +200,7 @@ export function csvToMarkdownTable(csvText: string): string {
     dataRows.push(new Array(colCount).fill(''));
   }
 
-  const rawTable = [
-    `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
-    `| ${delimiterRow.join(' | ')} |`,
-    ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
-  ].join('\n');
-
-  return formatMarkdownTable(rawTable, 'aligned');
+  return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), 'aligned');
 }
 
 /**
@@ -215,8 +222,12 @@ export function markdownTableToCsv(
       continue;
     }
     const rawCells = splitRowCells(line);
-    // Unescape pipes and trim
-    const cells = rawCells.map((c) => c.replace(/\\\|/g, '|').trim());
+    // Unescape only escaped pipes (and doubled backslashes immediately before a pipe)
+    const cells = rawCells.map((c) =>
+      c
+        .replace(/((?:\\\\)*)\\\|/g, (_m, slashes: string) => '\\'.repeat(slashes.length / 2) + '|')
+        .trim(),
+    );
     matrix.push(cells);
   }
 
@@ -396,19 +407,9 @@ export function convertSmartPasteToMarkdown(
       const { matrix, alignments } = parsedHtml;
       const colCount = matrix[0].length;
       const headerRow = matrix[0];
-      const delimiterRow = alignments.map((a) => {
-        if (a === 'left') return ':---';
-        if (a === 'center') return ':---:';
-        if (a === 'right') return '---:';
-        return '---';
-      });
+      const delimiterRow = alignments.map((a) => formatDelimiterCell(a ?? 'none', 3));
       const dataRows = matrix.length > 1 ? matrix.slice(1) : [new Array(colCount).fill('')];
-      const rawTable = [
-        `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
-        `| ${delimiterRow.join(' | ')} |`,
-        ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
-      ].join('\n');
-      return formatMarkdownTable(rawTable, alignment);
+      return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), alignment);
     }
   }
 
@@ -421,12 +422,7 @@ export function convertSmartPasteToMarkdown(
     const headerRow = matrix[0];
     const delimiterRow = new Array(colCount).fill('---');
     const dataRows = matrix.slice(1);
-    const rawTable = [
-      `| ${headerRow.map(escapePipeCell).join(' | ')} |`,
-      `| ${delimiterRow.join(' | ')} |`,
-      ...dataRows.map((row) => `| ${row.map(escapePipeCell).join(' | ')} |`),
-    ].join('\n');
-    return formatMarkdownTable(rawTable, alignment);
+    return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), alignment);
   }
 
   return null;

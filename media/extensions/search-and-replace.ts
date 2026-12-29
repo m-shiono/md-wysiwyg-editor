@@ -15,13 +15,6 @@ export interface SearchQuery {
   useRegex: boolean;
 }
 
-export interface SearchOptions {
-  searchTerm: string;
-  matchCase: boolean;
-  matchWholeWord: boolean;
-  useRegex: boolean;
-}
-
 export interface SearchPluginState {
   results: SearchMatch[];
   currentIndex: number;
@@ -30,6 +23,15 @@ export interface SearchPluginState {
 }
 
 export const searchPluginKey = new PluginKey<SearchPluginState>("searchAndReplace");
+
+/**
+ * Advance regex.lastIndex by one full Unicode code point (2 UTF-16 code units
+ * for surrogate pairs) to avoid infinite loops on zero-length `/u` matches.
+ */
+export function advanceRegexLastIndex(regex: RegExp, text: string): void {
+  const cp = text.codePointAt(regex.lastIndex);
+  regex.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1;
+}
 
 export function compileRegex(query: SearchQuery): RegExp | null {
   if (!query.term) {
@@ -64,7 +66,7 @@ export function findMatchesInDoc(
       let match: RegExpExecArray | null = null;
       while ((match = regex.exec(node.text)) !== null) {
         if (match[0].length === 0) {
-          regex.lastIndex++;
+          advanceRegexLastIndex(regex, node.text);
           continue;
         }
         const from = pos + match.index;
@@ -93,22 +95,10 @@ export function createDecorations(
   return DecorationSet.create(doc, decos);
 }
 
-export const SearchAndReplace = Extension.create<SearchOptions>({
+export const SearchAndReplace = Extension.create({
   name: "searchAndReplace",
 
-  addOptions() {
-    return {
-      searchTerm: "",
-      matchCase: false,
-      matchWholeWord: false,
-      useRegex: false,
-    };
-  },
-
   addProseMirrorPlugins() {
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    const extension = this;
-
     return [
       new Plugin<SearchPluginState>({
         key: searchPluginKey,
@@ -125,15 +115,8 @@ export const SearchAndReplace = Extension.create<SearchOptions>({
               return meta;
             }
             const activeQuery = prevValue.query;
-            const searchTerm = activeQuery?.term ?? extension.options.searchTerm;
-            if (tr.docChanged && searchTerm) {
-              const regex = compileRegex({
-                term: searchTerm,
-                matchCase: activeQuery?.matchCase ?? extension.options.matchCase,
-                matchWholeWord:
-                  activeQuery?.matchWholeWord ?? extension.options.matchWholeWord,
-                useRegex: activeQuery?.useRegex ?? extension.options.useRegex,
-              });
+            if (tr.docChanged && activeQuery?.term) {
+              const regex = compileRegex(activeQuery);
               const results = findMatchesInDoc(newState.doc, regex);
               let currentIndex = prevValue.currentIndex;
               if (results.length === 0) {

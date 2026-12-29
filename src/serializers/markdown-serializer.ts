@@ -1,21 +1,20 @@
 import type { Root, Content, PhrasingContent, Table, TableCell, TableRow, Html, Code, BlockContent, List, ListItem } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
+import { gfmTableFromMarkdown, gfmTableToMarkdown } from 'mdast-util-gfm-table';
 import { gfmTable } from 'micromark-extension-gfm-table';
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough';
 import { gfmStrikethroughFromMarkdown, gfmStrikethroughToMarkdown } from 'mdast-util-gfm-strikethrough';
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
 import { gfmTaskListItemFromMarkdown, gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
 import { toMarkdown } from 'mdast-util-to-markdown';
-import { gfmTableToMarkdown } from 'mdast-util-gfm-table';
-import { sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
+import { escapeHtml, sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
 import {
   convertTableToGfmAtIndex,
   extractAlignFromAttrString,
   flattenTipTapNodesToText,
+  inferTableFormat,
   mapTableAtIndex,
 } from '../utils/table-convert';
-export * from '../utils/image-operations';
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
 
@@ -35,7 +34,7 @@ export interface TipTapDoc {
   content: TipTapNode[];
 }
 
-export type TableFormat = 'gfm' | 'html';
+type TableFormat = 'gfm' | 'html';
 
 export interface SerializeOptions {
   deterministic?: boolean;
@@ -364,7 +363,7 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
     }
     const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview:\/\/[^/]+)\/(.+)$/.exec(decoded);
     if (urlMatch) {
-      return urlMatch[1].replace(/^(?:[^/]+\/)*?(img\/)/, '$1');
+      return urlMatch[1];
     }
     return '';
   }
@@ -372,11 +371,7 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
 }
 
 function escapeHtmlAttr(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  return escapeHtml(value);
 }
 
 function unescapeHtmlAttr(value: string): string {
@@ -447,16 +442,7 @@ function parseHtmlImgToTipTapNode(html: string): TipTapNode | null {
     }
   }
 
-  let rawAlign = (getAttr('align') ?? getAttr('data-align') ?? '').trim().toLowerCase();
-  if (!rawAlign) {
-    const styleVal = getAttr('style');
-    if (styleVal) {
-      const aMatch = /text-align\s*:\s*(left|center|right)\b/i.exec(styleVal);
-      if (aMatch) {
-        rawAlign = aMatch[1].toLowerCase();
-      }
-    }
-  }
+  const rawAlign = extractAlignFromAttrString(attrsStr);
   let align: 'left' | 'center' | 'right' | null = null;
   if (rawAlign === 'left' || rawAlign === 'center' || rawAlign === 'right') {
     align = rawAlign;
@@ -541,7 +527,11 @@ function phrasingToTipTap(nodes: PhrasingContent[]): TipTapNode[] {
               width: null,
               align: null,
             },
+            ...(marks.length > 0 ? { marks } : {}),
           });
+          break;
+        case 'break':
+          result.push({ type: 'hardBreak' });
           break;
         case 'html': {
           const trimmed = node.value.trim();
@@ -554,14 +544,14 @@ function phrasingToTipTap(nodes: PhrasingContent[]): TipTapNode[] {
             break;
           }
           // GFM セル内 <br /> を text にすると改行が落ち、htmlBlock にすると二重改行になる
-          if (isGfmBreakHtml(node.value)) {
+          if (isGfmBreakHtml(trimmed)) {
             const last = result[result.length - 1];
             if (last?.type !== 'hardBreak') {
               result.push({ type: 'hardBreak' });
             }
             break;
           }
-          if (/<img[\s>]/i.test(trimmed)) {
+          if (/^<img\b[^>]*\/?>$/i.test(trimmed)) {
             const imgNode = parseHtmlImgToTipTapNode(trimmed);
             if (imgNode) {
               result.push(imgNode);
@@ -584,22 +574,6 @@ function phrasingToTipTap(nodes: PhrasingContent[]): TipTapNode[] {
 
   walk(nodes, []);
   return result;
-}
-
-function inferTableFormat(attrs?: Record<string, unknown>): TableFormat {
-  if (attrs?.tableFormat === 'gfm' || attrs?.tableFormat === 'html') {
-    return attrs.tableFormat;
-  }
-  if (attrs?.gfmSource === true) {
-    return 'gfm';
-  }
-  if (typeof attrs?.html === 'string' && attrs.html.length > 0) {
-    return 'html';
-  }
-  if (attrs?.gfmSource === false || attrs?.converted === true) {
-    return 'html';
-  }
-  return 'gfm';
 }
 
 function gfmTableToHtmlTable(table: Table): TipTapNode {
@@ -643,7 +617,7 @@ function htmlToTipTap(node: Html): TipTapNode {
       content: [],
     };
   }
-  if (/<img[\s>]/i.test(node.value)) {
+  if (/^\s*<img\b[^>]*\/?>\s*$/i.test(node.value)) {
     const parsed = parseHtmlImgToTipTapNode(node.value);
     if (parsed) {
       return {
@@ -877,7 +851,7 @@ function tipTapNodeToMdast(node: TipTapNode): Content | undefined {
 const GFM_CELL_BREAK_HTML = '<br />';
 
 function isGfmBreakHtml(value: string): boolean {
-  return /<br\s*\/?>/i.test(value);
+  return /^<br\s*\/?>$/i.test(value.trim());
 }
 
 function pushGfmCellBreak(result: PhrasingContent[]): void {
@@ -918,7 +892,18 @@ function tipTapPhrasingToMdast(nodes: TipTapNode[]): PhrasingContent[] {
   const result: PhrasingContent[] = [];
   for (const node of nodes) {
     if (node.type === 'image') {
-      result.push(tipTapImageToMdastPhrasing(node));
+      let imgContent: PhrasingContent = tipTapImageToMdastPhrasing(node);
+      const linkMark = (node.marks ?? []).find(
+        (m) => m.type === 'link' && typeof m.attrs?.href === 'string',
+      );
+      if (linkMark && typeof linkMark.attrs?.href === 'string') {
+        imgContent = {
+          type: 'link',
+          url: linkMark.attrs.href,
+          children: [imgContent],
+        };
+      }
+      result.push(imgContent);
       continue;
     }
     if (node.type === 'hardBreak') {
@@ -1156,10 +1141,7 @@ function cloneDoc(doc: TipTapDoc): TipTapDoc {
 }
 
 function flattenBlockText(node: TipTapNode): string {
-  if (node.type === 'text') {
-    return node.text ?? '';
-  }
-  return (node.content ?? []).map(flattenBlockText).join('');
+  return flattenTipTapNodesToText([node]);
 }
 
 /** TipTap heading toggle for unit tests (TC-108). */

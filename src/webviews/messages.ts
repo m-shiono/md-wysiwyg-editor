@@ -1,7 +1,8 @@
 import type { EditorMode } from '../utils/editor-mode';
-import type { TablePipeAlignment } from '../utils/table-formatter';
 
-export type { EditorMode, TablePipeAlignment };
+export type { EditorMode };
+
+import type { TablePipeAlignment } from '../utils/table-formatter';
 
 export interface EditorSelectionSnapshot {
   visual?: { anchor: number; head: number };
@@ -84,18 +85,11 @@ export type WebviewInboundMessage =
       docJson?: string;
       epoch?: number;
     }
-  | {
-      type: 'tableOperation';
-      operation: 'convertToHtml' | 'convertToGfm';
-      docJson: string;
-      tableIndex: number;
-    }
   | { type: 'checkTableLimits'; rows: number; cols: number }
   | { type: 'pasteImage'; mime: string; dataBase64: string }
   | { type: 'mermaidError'; error: string }
   | { type: 'renderPlantUml'; id: string; source: string }
   | { type: 'setTablePipeAlignment'; alignment: TablePipeAlignment; persist?: boolean }
-  | { type: 'log'; message: string }
   | { type: 'openNativePreview' }
   | { type: 'openLink'; href: string }
   | { type: 'copyText'; text: string }
@@ -113,13 +107,3 @@ export type WebviewInboundMessage =
     }
   | { type: 'flushComplete'; requestId: string }
   | ({ type: 'testDiagnosticResponse'; requestId: string } & WebviewDiagnosticSnapshot);
-
-export interface VsCodeApi {
-  postMessage(message: WebviewInboundMessage): void;
-  getState(): unknown;
-  setState(state: unknown): void;
-}
-
-declare function acquireVsCodeApi(): VsCodeApi;
-
-export { acquireVsCodeApi };

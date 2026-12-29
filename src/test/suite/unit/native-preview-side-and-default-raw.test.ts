@@ -968,7 +968,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       'Default Preview must not be openWith / Reopen substitute',
     );
     assert.ok(
-      !/\.dispose\s*\(/.test(cmdSrc),
+      !/panel\.dispose\s*\(|webviewPanel\.dispose\s*\(|workbench\.action\.closeActiveEditor/.test(cmdSrc),
       'Default Preview Host path must not dispose Custom Editor',
     );
 

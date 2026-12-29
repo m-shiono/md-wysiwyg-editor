@@ -10,7 +10,7 @@ import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
 import { docToJson, parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
-import { getWebviewCspContent } from '../../../utils/csp';
+import { getWebviewCspContent } from '../../helpers/test-utils';
 import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
 import type * as vscodeMockTypes from '../../mocks/vscode';

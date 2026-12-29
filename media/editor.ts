@@ -24,18 +24,20 @@ import {
   findLineStartOffset,
   handleListAutoContinue,
   handleListIndent,
+  isOffsetInsideCodeFence,
   toggleTaskList,
   toggleFormatting,
   handleSmartUrlPaste,
   type OutlineHeadingItem,
 } from "../src/utils/editor-assist";
+import { escapeHtml } from "../src/utils/sanitize";
 import { classifyLinkHref } from "../src/utils/link-navigation";
 import {
   detectSlashTrigger,
   filterSlashCommands,
   type SlashCommandItem,
 } from "../src/utils/slash-commands";
-import type { EditorSelectionSnapshot } from "../src/webviews/messages";
+import type { EditorMode, EditorSelectionSnapshot, WebviewOutboundMessage } from "../src/webviews/messages";
 import {
   applyImageSizePreset,
   toggleImageAlign,
@@ -87,6 +89,7 @@ import {
   moveTableRow,
   moveTableColumn,
   duplicateTableRow,
+  inferTableFormat,
   type ColumnAlignment,
   type TipTapNodeLike,
 } from "../src/utils/table-convert";
@@ -162,7 +165,6 @@ declare function acquireVsCodeApi(): {
   setState(state: unknown): void;
 };
 
-type EditorMode = "preview" | "markdown" | "raw";
 type TableFormat = "gfm" | "html";
 
 type TableContext = {
@@ -387,28 +389,115 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
 
   const styleEl = getOrCreateNonceStyle(`mermaid-presentation-${viewId}`);
 
-  // Scope reinjected rules under .mermaid-preview; keep fill:none safety for edge paths
-  const scopedChunks = styleChunks.map((css) =>
-    css.replace(
-      /(^|})\s*([^{}@/][^{]*)\{/g,
-      (_m, brace: string, selectors: string) => {
-        const scoped = selectors
+  // Scope reinjected rules under .mermaid-preview; preserve @keyframes blocks verbatim
+  const scopeMermaidCss = (css: string): string => {
+    let out = "";
+    let i = 0;
+    const len = css.length;
+    let depth = 0;
+    let keyframesDepth = -1;
+    let prelude = "";
+
+    const flushPrelude = (): void => {
+      const trimmed = prelude.trim();
+      if (!trimmed || trimmed.startsWith("@") || keyframesDepth >= 0) {
+        out += prelude;
+      } else {
+        const leadingWs = /^\s*/.exec(prelude)?.[0] ?? "";
+        const trailingWs = /\s*$/.exec(prelude)?.[0] ?? "";
+        const scoped = trimmed
           .split(",")
           .map((sel) => {
-            const trimmed = sel.trim();
-            if (!trimmed) {
-              return trimmed;
+            const s = sel.trim();
+            if (!s || s.startsWith(".mermaid-preview")) {
+              return s;
             }
-            if (trimmed.startsWith(".mermaid-preview")) {
-              return trimmed;
-            }
-            return `.mermaid-preview ${trimmed}`;
+            return `.mermaid-preview ${s}`;
           })
           .join(", ");
-        return `${brace} ${scoped}{`;
-      },
-    ),
-  );
+        out += `${leadingWs}${scoped}${trailingWs}`;
+      }
+      prelude = "";
+    };
+
+    while (i < len) {
+      const ch = css[i];
+      // Preserve CSS comments verbatim
+      if (ch === "/" && css[i + 1] === "*") {
+        const end = css.indexOf("*/", i + 2);
+        const slice = end >= 0 ? css.slice(i, end + 2) : css.slice(i);
+        if (keyframesDepth >= 0 || depth > 0 && prelude.length === 0) {
+          out += slice;
+        } else {
+          prelude += slice;
+        }
+        i = end >= 0 ? end + 2 : len;
+        continue;
+      }
+      // Preserve string literals verbatim
+      if (ch === '"' || ch === "'") {
+        let j = i + 1;
+        while (j < len) {
+          if (css[j] === "\\") {
+            j += 2;
+            continue;
+          }
+          if (css[j] === ch) {
+            j++;
+            break;
+          }
+          j++;
+        }
+        const slice = css.slice(i, j);
+        if (keyframesDepth >= 0) {
+          out += slice;
+        } else {
+          prelude += slice;
+        }
+        i = j;
+        continue;
+      }
+      if (ch === "{") {
+        const trimmedPrelude = prelude.trim();
+        const isKeyframes = /^@(?:-webkit-)?keyframes\b/i.test(trimmedPrelude);
+        flushPrelude();
+        out += "{";
+        if (isKeyframes && keyframesDepth < 0) {
+          keyframesDepth = depth;
+        }
+        depth++;
+        i++;
+        continue;
+      }
+      if (ch === "}") {
+        out += prelude + "}";
+        prelude = "";
+        if (depth > 0) {
+          depth--;
+        }
+        if (keyframesDepth >= 0 && depth <= keyframesDepth) {
+          keyframesDepth = -1;
+        }
+        i++;
+        continue;
+      }
+      if (ch === ";" && keyframesDepth < 0) {
+        // Flush declarations (or @import/@charset) verbatim without selector scoping
+        out += prelude + ";";
+        prelude = "";
+        i++;
+        continue;
+      }
+      if (keyframesDepth >= 0) {
+        out += ch;
+      } else {
+        prelude += ch;
+      }
+      i++;
+    }
+    return out + prelude;
+  };
+  const scopedChunks = styleChunks.map(scopeMermaidCss);
   const safetyNet =
     ".mermaid-preview .edgePath .path, .mermaid-preview .edgePaths .path, .mermaid-preview .flowchart-link, .mermaid-preview path.flowchart-link { fill: none; }";
   styleEl.textContent = [...scopedChunks, safetyNet].join("\n");
@@ -423,6 +512,7 @@ function scheduleMermaidThemeRerender(): void {
     clearTimeout(mermaidThemeRerenderTimer);
   }
   mermaidThemeRerenderTimer = setTimeout(() => {
+    mermaidThemeRerenderTimer = undefined;
     for (const rerender of mermaidRerenderCallbacks) {
       rerender();
     }
@@ -703,6 +793,10 @@ const FrontmatterNode = TipTapNode.create({
           if (updatedNode.type.name !== "frontmatter") {
             return false;
           }
+          if (fmInputTimer) {
+            clearTimeout(fmInputTimer);
+            fmInputTimer = undefined;
+          }
           const text = (updatedNode.attrs.text as string) ?? "";
           if (code.textContent !== text) {
             code.textContent = text;
@@ -850,6 +944,8 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         dom.appendChild(pre);
 
         const viewId = `plantuml-nv-${Math.random().toString(36).slice(2, 10)}`;
+        let plantUmlReqSeq = 0;
+        let latestPlantUmlReqId = "";
 
         plantUmlCallbacks.set(viewId, (svg, available) => {
           if (!available) {
@@ -875,14 +971,29 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           plantUmlTimers.set(
             viewId,
             setTimeout(() => {
+              plantUmlTimers.delete(viewId);
               if (!source.trim()) {
+                latestPlantUmlReqId = "";
                 preview.style.display = "none";
                 preview.innerHTML = "";
                 return;
               }
+              if (latestPlantUmlReqId) {
+                plantUmlCallbacks.delete(latestPlantUmlReqId);
+              }
+              const reqId = `${viewId}:${++plantUmlReqSeq}`;
+              latestPlantUmlReqId = reqId;
+              plantUmlCallbacks.set(reqId, (svg, available) => {
+                plantUmlCallbacks.delete(reqId);
+                if (reqId !== latestPlantUmlReqId) {
+                  return;
+                }
+                const cb = plantUmlCallbacks.get(viewId);
+                cb?.(svg, available);
+              });
               vscode.postMessage({
                 type: "renderPlantUml",
-                id: viewId,
+                id: reqId,
                 source,
               });
             }, 400),
@@ -922,6 +1033,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             if (timer) {
               clearTimeout(timer);
               plantUmlTimers.delete(viewId);
+            }
+            if (latestPlantUmlReqId) {
+              plantUmlCallbacks.delete(latestPlantUmlReqId);
+              latestPlantUmlReqId = "";
             }
             plantUmlCallbacks.delete(viewId);
           },
@@ -1226,14 +1341,6 @@ function prepareDocForEditor(doc: TipTapDoc): JSONContent {
     return raw;
   });
   return { type: "doc", content: content as JSONContent[] };
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 function sanitizePlantUmlSvg(svg: string): string {
@@ -1815,7 +1922,11 @@ function attachMermaidViewportPan(
     lastX = event.clientX;
     lastY = event.clientY;
     viewport.classList.add("is-panning");
-    viewport.setPointerCapture(event.pointerId);
+    try {
+      viewport.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable (e.g. synthetic events)
+    }
     event.preventDefault();
   };
 
@@ -2823,6 +2934,7 @@ function applyPreviewMarpHtml(html: string): void {
     editorEl.classList.add("hidden");
   }
   updateFindWidgetAdapter(editorMode);
+  updateActiveOutlineFromPosition();
 }
 
 function applyPreviewTipTap(): void {
@@ -2988,6 +3100,7 @@ function setModeUi(mode: EditorMode): void {
 let findWidget: FindWidget | undefined;
 let rawSearchAdapter: RawSearchAdapter | null = null;
 let tipTapSearchAdapter: TipTapSearchAdapter | null = null;
+let marpSearchAdapter: MarpSearchAdapter | null = null;
 
 function getFindWidget(): FindWidget {
   if (!findWidget) {
@@ -3021,7 +3134,17 @@ function updateFindWidgetAdapter(mode: EditorMode): void {
     } else {
       fw.setAdapter(null);
     }
-  } else if (mode === "markdown") {
+  } else if (mode === "preview" && previewSurface === "marp") {
+    const marpRoot = document.getElementById("preview-marp-root");
+    if (marpRoot) {
+      if (!marpSearchAdapter) {
+        marpSearchAdapter = new MarpSearchAdapter(marpRoot);
+      }
+      fw.setAdapter(marpSearchAdapter);
+    } else {
+      fw.setAdapter(null);
+    }
+  } else {
     if (editor) {
       if (!tipTapSearchAdapter) {
         tipTapSearchAdapter = new TipTapSearchAdapter(editor);
@@ -3029,20 +3152,6 @@ function updateFindWidgetAdapter(mode: EditorMode): void {
       fw.setAdapter(tipTapSearchAdapter);
     } else {
       fw.setAdapter(null);
-    }
-  } else if (mode === "preview") {
-    if (previewSurface === "marp") {
-      const marpRoot = document.getElementById("preview-marp-root");
-      fw.setAdapter(marpRoot ? new MarpSearchAdapter(marpRoot) : null);
-    } else {
-      if (editor) {
-        if (!tipTapSearchAdapter) {
-          tipTapSearchAdapter = new TipTapSearchAdapter(editor);
-        }
-        fw.setAdapter(tipTapSearchAdapter);
-      } else {
-        fw.setAdapter(null);
-      }
     }
   }
 }
@@ -3068,7 +3177,7 @@ function getSelectedText(): string {
 }
 
 const FIND_SHORTCUT_EXCLUDE_SELECTOR =
-  "#link-input-bar input, #link-input-bar textarea, #image-popover input, #image-popover textarea";
+  "#link-input-bar input, #image-popover input";
 
 function isImageLightboxOpen(): boolean {
   const lb = getImageLightbox();
@@ -3961,6 +4070,7 @@ function attachVisualInputHandlers(): void {
 // Popover UI string labels: '25%', '50%', '75%', '100%', 'Align left', 'Align center', 'Align right', 'Alt text', 'Zoom'
 
 let activeImageElement: HTMLImageElement | null = null;
+let imagePopoverReopenTimer: ReturnType<typeof setTimeout> | undefined;
 let imageEditingHandlersAttached = false;
 
 function getImagePopover(): HTMLElement | null {
@@ -3997,6 +4107,10 @@ function closeLightbox(): void {
 }
 
 function hideImagePopover(): void {
+  if (imagePopoverReopenTimer !== undefined) {
+    clearTimeout(imagePopoverReopenTimer);
+    imagePopoverReopenTimer = undefined;
+  }
   const popover = getImagePopover();
   if (popover) {
     popover.classList.add("hidden");
@@ -4010,11 +4124,22 @@ function positionImagePopover(img: HTMLImageElement): void {
     return;
   }
   const rect = img.getBoundingClientRect();
-  const top = window.scrollY + rect.bottom + 6;
-  const left = window.scrollX + Math.max(8, rect.left);
+  popover.style.left = "";
+  popover.style.top = "";
+  popover.classList.remove("hidden");
+  const popRect = popover.getBoundingClientRect();
+  const margin = 8;
+  let top = window.scrollY + rect.bottom + 6;
+  if (popRect.height > 0 && rect.bottom + 6 + popRect.height > window.innerHeight - margin) {
+    top = Math.max(window.scrollY + margin, window.scrollY + rect.top - popRect.height - 6);
+  }
+  const clampedLeft = Math.max(margin, rect.left);
+  let left = window.scrollX + clampedLeft;
+  if (popRect.width > 0 && clampedLeft + popRect.width > window.innerWidth - margin) {
+    left = Math.max(window.scrollX + margin, window.scrollX + window.innerWidth - popRect.width - margin);
+  }
   popover.style.top = `${top}px`;
   popover.style.left = `${left}px`;
-  popover.classList.remove("hidden");
 }
 
 function showImagePopover(img: HTMLImageElement): void {
@@ -4089,7 +4214,11 @@ function updateActiveImageAttributes(attrs: { width?: string | null; align?: Ima
     editor.view.dispatch(tr);
     postDocUpdate();
 
-    setTimeout(() => {
+    if (imagePopoverReopenTimer !== undefined) {
+      clearTimeout(imagePopoverReopenTimer);
+    }
+    imagePopoverReopenTimer = setTimeout(() => {
+      imagePopoverReopenTimer = undefined;
       const domNode = editor?.view.nodeDOM(targetPos);
       const newImg =
         domNode instanceof HTMLImageElement
@@ -4136,17 +4265,30 @@ function attachImageEditingHandlers(): void {
 
     const altInput = popover.querySelector("#image-alt-input") as HTMLInputElement | null;
     if (altInput) {
+      let altCommittedByEnter = false;
       altInput.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
           e.preventDefault();
-          updateActiveImageAttributes({ alt: altInput.value });
-          altInput.blur();
+          const currentAlt = activeImageElement?.getAttribute("alt") ?? "";
+          if (altInput.value !== currentAlt) {
+            altCommittedByEnter = true;
+            updateActiveImageAttributes({ alt: altInput.value });
+          }
+          try {
+            altInput.blur();
+          } finally {
+            altCommittedByEnter = false;
+          }
         } else if (e.key === "Escape") {
           e.preventDefault();
           hideImagePopover();
         }
       });
       altInput.addEventListener("change", () => {
+        if (altCommittedByEnter) {
+          altCommittedByEnter = false;
+          return;
+        }
         const currentAlt = activeImageElement?.getAttribute("alt") ?? "";
         if (altInput.value !== currentAlt) {
           updateActiveImageAttributes({ alt: altInput.value });
@@ -4375,14 +4517,11 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
 
 function initEditor(initialDoc: TipTapDoc): void {
   // Guard against double init without destroy (ready + duplicate init).
+  tipTapSearchAdapter?.destroy();
+  tipTapSearchAdapter = null;
   if (editor) {
-    tipTapSearchAdapter?.destroy();
-    tipTapSearchAdapter = null;
     editor.destroy();
     editor = undefined;
-  } else {
-    tipTapSearchAdapter?.destroy();
-    tipTapSearchAdapter = null;
   }
 
   suppressUpdate = true;
@@ -5124,7 +5263,8 @@ function attachRawEditorHandlers(): void {
       !e.shiftKey &&
       !e.ctrlKey &&
       !e.metaKey &&
-      !e.altKey
+      !e.altKey &&
+      raw.selectionStart === raw.selectionEnd
     ) {
       const continueResult = handleListAutoContinue(
         raw.value,
@@ -5291,15 +5431,7 @@ function attachRawEditorHandlers(): void {
 }
 
 function isRawOffsetInsideCodeFence(text: string, offset: number): boolean {
-  const before = text.slice(0, offset);
-  const lines = before.split(/\r?\n/);
-  let inFence = false;
-  for (const line of lines) {
-    if (/^\s*(`{3,}|~{3,})/.test(line)) {
-      inFence = !inFence;
-    }
-  }
-  return inFence;
+  return isOffsetInsideCodeFence(text, offset);
 }
 
 function getActiveTableCellPosition(ed: Editor): {
@@ -5482,7 +5614,7 @@ function updateFormatToolbarPressedState(): void {
   };
   document.querySelectorAll("#toolbar button[data-cmd]").forEach((btn) => {
     const cmd = btn.getAttribute("data-cmd");
-    if (!cmd || cmd === "horizontalRule") {
+    if (!cmd) {
       return;
     }
     if (cmd === "heading") {
@@ -5499,19 +5631,7 @@ function updateFormatToolbarPressedState(): void {
 function inferTableFormatFromAttrs(
   attrs: Record<string, unknown>,
 ): TableFormat {
-  if (attrs.tableFormat === "gfm" || attrs.tableFormat === "html") {
-    return attrs.tableFormat;
-  }
-  if (attrs.gfmSource === true) {
-    return "gfm";
-  }
-  if (typeof attrs.html === "string" && attrs.html.length > 0) {
-    return "html";
-  }
-  if (attrs.gfmSource === false || attrs.converted === true) {
-    return "html";
-  }
-  return "gfm";
+  return inferTableFormat(attrs);
 }
 
 function getTableContext(ed: Editor): TableContext {
@@ -5613,9 +5733,7 @@ function updateTableMenuState(): void {
     const op = el.getAttribute("data-table-op");
     let isDisabled = disabled;
 
-    if (op === "insert") {
-      isDisabled = disabled;
-    } else if (
+    if (
       op === "addRowBefore" ||
       op === "addRowAfter" ||
       op === "moveRowUp" ||
@@ -5642,13 +5760,6 @@ function updateTableMenuState(): void {
       if (!isDisabled && op === "convertToHtml" && ctx.tableFormat === "html") {
         isDisabled = true;
       }
-    } else if (
-      op === "setDefaultGfm" ||
-      op === "setDefaultHtml" ||
-      op === "setPipeAligned" ||
-      op === "setPipeCompact"
-    ) {
-      isDisabled = disabled;
     }
 
     el.disabled = isDisabled;
@@ -5734,7 +5845,7 @@ function handleTableOperation(op: string): void {
     return;
   }
   if (op === "formatTable") {
-    if (editorMode === "markdown" && editor) {
+    if (editorMode === "markdown" && editor && !gfmConvertPending) {
       flushPendingVisualUpdate();
       const cellPos = getActiveTableCellPosition(editor);
       if (cellPos) {
@@ -5999,7 +6110,6 @@ function attachTableContextMenuHandlers(): void {
       const op = (item as HTMLElement).getAttribute("data-copy-op");
       const snapshot = pendingContextMenuPayload;
       closeTableContextMenu();
-      pendingContextMenuPayload = null;
       if (op === "plain") {
         void copySelectionToClipboard(true, snapshot);
       } else if (op === "rich") {
@@ -6141,24 +6251,35 @@ function checkTableLimitsFromEditor(
   const json = precomputedJson ?? ed.getJSON();
   let maxRows = 0;
   let maxCols = 0;
-  for (const node of json.content ?? []) {
-    if (node.type === "table") {
-      const rows = node.content?.length ?? 0;
-      const firstRow = node.content?.[0];
-      const cols =
-        firstRow && typeof firstRow === "object" && "content" in firstRow && Array.isArray(firstRow.content)
-          ? firstRow.content.length
-          : 0;
-      maxRows = Math.max(maxRows, rows);
-      maxCols = Math.max(maxCols, cols);
+  const visit = (nodes: JSONContent[] | undefined): void => {
+    for (const node of nodes ?? []) {
+      if (node.type === "table") {
+        const rows = node.content?.length ?? 0;
+        const firstRow = node.content?.[0];
+        const cols =
+          firstRow && typeof firstRow === "object" && "content" in firstRow && Array.isArray(firstRow.content)
+            ? firstRow.content.length
+            : 0;
+        maxRows = Math.max(maxRows, rows);
+        maxCols = Math.max(maxCols, cols);
+      } else if (Array.isArray(node.content)) {
+        visit(node.content);
+      }
     }
-  }
+  };
+  visit(json.content);
   if (maxRows > 0 || maxCols > 0) {
     vscode.postMessage({
       type: "checkTableLimits",
       rows: maxRows,
       cols: maxCols,
     });
+  } else {
+    const warningEl = document.getElementById("table-warning");
+    if (warningEl && !warningEl.classList.contains("hidden")) {
+      warningEl.textContent = "";
+      warningEl.classList.add("hidden");
+    }
   }
 }
 
@@ -6178,10 +6299,15 @@ function setRawParseBanner(failed: boolean, message?: string): void {
 }
 
 window.addEventListener("message", (event) => {
-  const message = event.data;
+  const raw = event.data as unknown;
+  if (!raw || typeof raw !== "object" || typeof (raw as { type?: unknown }).type !== "string") {
+    return;
+  }
+  const message = raw as WebviewOutboundMessage;
   switch (message.type) {
     case "init": {
       readonly = message.readonly;
+      gfmConvertPending = false;
       document.body.setAttribute("data-readonly", String(readonly));
       if (
         message.tablePipeAlignment === "aligned" ||
@@ -6190,15 +6316,13 @@ window.addEventListener("message", (event) => {
         tablePipeAlignment = message.tablePipeAlignment;
       }
       latestMarkdownText = message.markdownText ?? "";
-      editorMode = (message.editorMode as EditorMode) ?? "markdown";
+      editorMode = message.editorMode ?? "markdown";
       const parsedDoc = JSON.parse(message.docJson) as TipTapDoc;
       pendingInitialDoc = parsedDoc;
-      attachCommonHandlers();
 
       // ready must not force a second full init if already initialized —
       // apply content refresh instead of destroying a live editing session.
       if (isEditorInitialized && editor) {
-        editor.setEditable(!readonly && editorMode === "markdown", false);
         applyExternalDoc(parsedDoc);
         syncRawTextFromHost(latestMarkdownText, false);
         setModeUi(editorMode);
@@ -6209,7 +6333,9 @@ window.addEventListener("message", (event) => {
       }
       syncRawTextFromHost(latestMarkdownText, true);
       // Ensure UI matches Host mode after init (DEFAULT may be raw before first paint).
-      setModeUi(editorMode);
+      if (!isEditorInitialized || editorMode === "raw") {
+        setModeUi(editorMode);
+      }
       scheduleCursorStatusUpdate(true);
       renderOutline(true);
       break;
@@ -6237,6 +6363,7 @@ window.addEventListener("message", (event) => {
       }
       const nextDoc = JSON.parse(message.docJson) as TipTapDoc;
       pendingInitialDoc = nextDoc;
+      awaitingRawModeSync = false;
       if (message.isUndoRedo) {
         resetUndoTrackingState();
       }
@@ -6288,6 +6415,9 @@ window.addEventListener("message", (event) => {
       break;
     case "readonlyChanged":
       readonly = message.readonly;
+      if (readonly) {
+        gfmConvertPending = false;
+      }
       document.body.setAttribute("data-readonly", String(readonly));
       setModeUi(editorMode);
       break;

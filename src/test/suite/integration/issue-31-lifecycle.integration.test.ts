@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import { getMarkdownEditorProvider } from '../../../utils/editor-provider-hook';
 import { getExtensionContext } from '../../../utils/extension-context';
 import { isReadonly, setReadonly } from '../../../utils/readonly-state';
-import { getWebviewCspContent } from '../../../utils/csp';
+import { getWebviewCspContent } from '../../helpers/test-utils';
 import { waitFor } from '../../helpers/test-utils';
 
 const VIEW_TYPE = 'md-wysiwyg-editor.wysiwyg';
