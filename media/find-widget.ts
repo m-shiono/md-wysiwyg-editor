@@ -88,20 +88,27 @@ export class RawSearchAdapter implements SearchAdapter {
     };
     this.textarea.addEventListener("input", this.inputHandler);
     if (typeof ResizeObserver !== "undefined") {
-      this.resizeObserver = new ResizeObserver(() => this.syncScroll());
+      this.resizeObserver = new ResizeObserver(() => {
+        this.syncSize();
+        this.syncScroll();
+      });
       this.resizeObserver.observe(this.textarea);
     }
   }
 
-  private syncScroll(): void {
-    if (this.backdrop) {
-      if (this.textarea.clientWidth > 0) {
-        this.backdrop.style.width = `${this.textarea.clientWidth}px`;
-        this.backdrop.style.height = `${this.textarea.clientHeight}px`;
-      }
-      this.backdrop.scrollTop = this.textarea.scrollTop;
-      this.backdrop.scrollLeft = this.textarea.scrollLeft;
+  private syncSize(): void {
+    if (this.backdrop && this.textarea.clientWidth > 0) {
+      this.backdrop.style.width = `${this.textarea.clientWidth}px`;
+      this.backdrop.style.height = `${this.textarea.clientHeight}px`;
     }
+  }
+
+  private syncScroll(): void {
+    if (!this.backdrop || this.matches.length === 0) {
+      return;
+    }
+    this.backdrop.scrollTop = this.textarea.scrollTop;
+    this.backdrop.scrollLeft = this.textarea.scrollLeft;
   }
 
   find(query: SearchQuery, jumpToMatch = false): SearchResult {
@@ -194,6 +201,7 @@ export class RawSearchAdapter implements SearchAdapter {
     }
 
     this.backdrop.innerHTML = html;
+    this.syncSize();
     this.syncScroll();
   }
 
@@ -859,6 +867,8 @@ export class FindWidget {
 
     if (options?.showReplace && !this.isReplaceDisabled()) {
       this.toggleReplace(true);
+    } else if (options?.showReplace === false) {
+      this.toggleReplace(false);
     }
 
     if (options?.initialQuery && this.findInput) {

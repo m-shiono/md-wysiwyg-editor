@@ -7,7 +7,13 @@ import { gfmStrikethroughFromMarkdown, gfmStrikethroughToMarkdown } from 'mdast-
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
 import { gfmTaskListItemFromMarkdown, gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
 import { toMarkdown } from 'mdast-util-to-markdown';
-import { decodeBasicHtmlEntities, escapeHtml, sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
+import {
+  decodeBasicHtmlEntities,
+  escapeHtml,
+  isDangerousUri,
+  sanitizeHtml,
+  stripHtmlTagsToText,
+} from '../utils/sanitize';
 import {
   extractAlignFromAttrString,
   flattenTipTapNodesToText,
@@ -322,14 +328,17 @@ function mdastToTipTap(
   }
 }
 
+const WEBVIEW_IMG_ORIGIN_RE =
+  /^(?:https?:\/\/[^/]*(?:vscode-resource|vscode-cdn)|vscode-webview(?:-resource)?:\/\/)/i;
+
 function cleanImageSrc(src?: string | null, originalSrc?: string | null): string {
-  if (originalSrc && !/vscode-resource|vscode-cdn|vscode-webview/.test(originalSrc)) {
+  if (originalSrc && !WEBVIEW_IMG_ORIGIN_RE.test(originalSrc)) {
     return originalSrc;
   }
   if (!src) {
     return '';
   }
-  if (/vscode-resource|vscode-cdn|vscode-webview/.test(src)) {
+  if (WEBVIEW_IMG_ORIGIN_RE.test(src)) {
     let decoded = src;
     try {
       decoded = decodeURIComponent(src);
@@ -340,17 +349,13 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
     if (imgMatch) {
       return imgMatch[1];
     }
-    const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview:\/\/[^/]+)\/(.+)$/.exec(decoded);
+    const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview(?:-resource)?:\/\/[^/]+)\/(.+)$/i.exec(decoded);
     if (urlMatch) {
       return urlMatch[1];
     }
     return '';
   }
   return src;
-}
-
-function unescapeHtmlAttr(value: string): string {
-  return decodeBasicHtmlEntities(value);
 }
 
 function serializeHtmlImageTag(
@@ -376,19 +381,69 @@ function serializeHtmlImageTag(
   return tag;
 }
 
+function parseTagAttributesMap(attrsStr: string): Map<string, string> {
+  const attrs = new Map<string, string>();
+  let i = 0;
+  const len = attrsStr.length;
+  while (i < len) {
+    while (i < len && /[\s/]/.test(attrsStr[i])) {
+      i++;
+    }
+    const nameStart = i;
+    while (i < len && !/[\s=/>]/.test(attrsStr[i])) {
+      i++;
+    }
+    const rawName = attrsStr.slice(nameStart, i);
+    if (!rawName) {
+      i++;
+      continue;
+    }
+    while (i < len && /\s/.test(attrsStr[i])) {
+      i++;
+    }
+    if (i < len && attrsStr[i] === '=') {
+      i++;
+      while (i < len && /\s/.test(attrsStr[i])) {
+        i++;
+      }
+      let val: string;
+      if (i < len && (attrsStr[i] === '"' || attrsStr[i] === "'")) {
+        const quote = attrsStr[i++];
+        const valStart = i;
+        while (i < len && attrsStr[i] !== quote) {
+          i++;
+        }
+        val = attrsStr.slice(valStart, i);
+        if (i < len) {
+          i++;
+        }
+      } else {
+        const valStart = i;
+        while (i < len && !/[\s>]/.test(attrsStr[i])) {
+          i++;
+        }
+        val = attrsStr.slice(valStart, i);
+      }
+      const key = rawName.toLowerCase();
+      if (!attrs.has(key)) {
+        attrs.set(key, decodeBasicHtmlEntities(val));
+      }
+    }
+  }
+  return attrs;
+}
+
 function parseHtmlImgToTipTapNode(html: string): TipTapNode | null {
-  const match = /<img\b([^>]*)>/i.exec(html);
+  const match = /<img\b((?:"[^"]*"|'[^']*'|[^'">])*)>/i.exec(html);
   if (!match) {
     return null;
   }
   const attrsStr = match[1];
-  const getAttr = (name: string): string | null => {
-    const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrsStr);
-    if (!m) return null;
-    return unescapeHtmlAttr(m[1] ?? m[2] ?? m[3] ?? '');
-  };
+  const attrsMap = parseTagAttributesMap(attrsStr);
+  const getAttr = (name: string): string | null => attrsMap.get(name.toLowerCase()) ?? null;
 
-  const src = getAttr('src') ?? '';
+  const rawSrc = getAttr('src') ?? '';
+  const src = isDangerousUri(rawSrc) ? '' : rawSrc;
   const alt = getAttr('alt') ?? '';
   const title = getAttr('title');
 
@@ -520,9 +575,12 @@ function phrasingToTipTap(nodes: PhrasingContent[]): TipTapNode[] {
             }
             break;
           }
-          if (/^<img\b[^>]*\/?>$/i.test(trimmed)) {
+          if (/^<img\b(?:"[^"]*"|'[^']*'|[^'">])*\/?>$/i.test(trimmed)) {
             const imgNode = parseHtmlImgToTipTapNode(trimmed);
             if (imgNode) {
+              if (marks.length > 0) {
+                imgNode.marks = marks;
+              }
               result.push(imgNode);
               break;
             }
@@ -586,7 +644,7 @@ function htmlToTipTap(node: Html): TipTapNode {
       content: [],
     };
   }
-  if (/^\s*<img\b[^>]*\/?>\s*$/i.test(node.value)) {
+  if (/^\s*<img\b(?:"[^"]*"|'[^']*'|[^'">])*\/?>\s*$/i.test(node.value)) {
     const parsed = parseHtmlImgToTipTapNode(node.value);
     if (parsed) {
       return {
@@ -667,47 +725,143 @@ function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
   };
 }
 
+type TipTapMark = { type: string; attrs?: Record<string, unknown> };
+
+function parseInlineHtmlToTipTap(html: string): TipTapNode[] {
+  const tokenRe = /<(\/?)(strong|b|em|i|del|s|code|a|br)\b((?:"[^"]*"|'[^']*'|[^'">])*)>|(<[^>]+>)/gi;
+  const markStack: TipTapMark[] = [];
+  const out: TipTapNode[] = [];
+  let cursor = 0;
+
+  const pushText = (raw: string): void => {
+    const text = decodeBasicHtmlEntities(raw.replace(/&nbsp;/g, ' '));
+    if (!text) {
+      return;
+    }
+    const node: TipTapNode = { type: 'text', text };
+    if (markStack.length > 0) {
+      node.marks = markStack.map((m) =>
+        m.attrs ? { type: m.type, attrs: { ...m.attrs } } : { type: m.type },
+      );
+    }
+    out.push(node);
+  };
+
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(html)) !== null) {
+    if (match.index > cursor) {
+      pushText(html.slice(cursor, match.index));
+    }
+    cursor = match.index + match[0].length;
+    if (match[4]) {
+      // Other HTML tag — strip markup while keeping surrounding text
+      continue;
+    }
+    const isClose = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const rawAttrs = match[3] ?? '';
+    if (tag === 'br') {
+      out.push({ type: 'hardBreak' });
+      continue;
+    }
+    const markType =
+      tag === 'strong' || tag === 'b'
+        ? 'bold'
+        : tag === 'em' || tag === 'i'
+          ? 'italic'
+          : tag === 'del' || tag === 's'
+            ? 'strike'
+            : tag === 'code'
+              ? 'code'
+              : 'link';
+    if (isClose) {
+      for (let idx = markStack.length - 1; idx >= 0; idx--) {
+        if (markStack[idx].type === markType) {
+          markStack.splice(idx, 1);
+          break;
+        }
+      }
+    } else if (markType === 'link') {
+      const href = parseTagAttributesMap(rawAttrs).get('href') ?? '';
+      if (href && !isDangerousUri(href)) {
+        markStack.push({ type: 'link', attrs: { href, target: '_blank' } });
+      }
+    } else {
+      markStack.push({ type: markType });
+    }
+  }
+  if (cursor < html.length) {
+    pushText(html.slice(cursor));
+  }
+  return out;
+}
+
+function htmlInlineToTipTap(html: string): TipTapNode[] {
+  const parts = html.split(/<br\s*\/?>/i);
+  if (parts.length <= 1) {
+    return [
+      {
+        type: 'paragraph',
+        content: parseInlineHtmlToTipTap(html),
+      },
+    ];
+  }
+  return parts.map((part) => ({
+    type: 'paragraph',
+    content: parseInlineHtmlToTipTap(part),
+  }));
+}
+
 function htmlCellInnerToTipTap(inner: string): TipTapNode[] {
-  const listMatch = inner.match(/<ul\b[^>]*>([\s\S]*?)<\/ul>/i);
+  const listMatch = inner.match(/<(ul|ol)\b[^>]*>([\s\S]*?)<\/\1>/i);
   if (listMatch) {
-    const items = [...listMatch[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => {
+    const isOrdered = listMatch[1].toLowerCase() === 'ol';
+    const beforeHtml = inner.slice(0, listMatch.index ?? 0).trim();
+    const afterHtml = inner.slice((listMatch.index ?? 0) + listMatch[0].length).trim();
+    const items = [...listMatch[2].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => {
       const isCheckbox = /type\s*=\s*["']?checkbox/i.test(m[1]);
-      const text = stripHtmlTagsToText(m[1]).trim();
+      const content = parseInlineHtmlToTipTap(m[1]);
+      if (isCheckbox && content[0]?.type === 'text' && content[0].text) {
+        const trimmedStart = content[0].text.replace(/^\s+/, '');
+        if (trimmedStart) {
+          content[0] = { ...content[0], text: trimmedStart };
+        } else {
+          content.shift();
+        }
+      }
       if (isCheckbox) {
         return {
           type: 'taskItem',
           attrs: { checked: /\bchecked\b/i.test(m[1]) },
-          content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }],
+          content: [{ type: 'paragraph', content }],
         };
       }
       return {
         type: 'listItem',
-        content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }],
+        content: [{ type: 'paragraph', content }],
       };
     });
-    const isTask = items.some((i) => i.type === 'taskItem');
-    return [
-      {
-        type: isTask ? 'taskList' : 'bulletList',
-        content: items,
-      },
-    ];
+    const isTask = !isOrdered && items.some((i) => i.type === 'taskItem');
+    const blocks: TipTapNode[] = [];
+    if (beforeHtml) {
+      const beforeText = stripHtmlTagsToText(beforeHtml.replace(/<br\s*\/?>/gi, '\n')).trim();
+      if (beforeText) {
+        blocks.push(...htmlInlineToTipTap(beforeHtml.replace(/(?:<br\s*\/?>\s*)+$/i, '')));
+      }
+    }
+    blocks.push({
+      type: isOrdered ? 'orderedList' : isTask ? 'taskList' : 'bulletList',
+      content: items,
+    });
+    if (afterHtml) {
+      const afterText = stripHtmlTagsToText(afterHtml.replace(/<br\s*\/?>/gi, '\n')).trim();
+      if (afterText) {
+        blocks.push(...htmlInlineToTipTap(afterHtml.replace(/^(?:\s*<br\s*\/?>)+/i, '')));
+      }
+    }
+    return blocks;
   }
-  const withBreaks = inner.replace(/<br\s*\/?>/gi, '\n');
-  const text = stripHtmlTagsToText(withBreaks);
-  const lines = text.split('\n');
-  if (lines.length <= 1) {
-    return [
-      {
-        type: 'paragraph',
-        content: text ? [{ type: 'text', text }] : [],
-      },
-    ];
-  }
-  return lines.map((line) => ({
-    type: 'paragraph',
-    content: line ? [{ type: 'text', text: line }] : [],
-  }));
+  return htmlInlineToTipTap(inner);
 }
 
 function extractRawText(node: Content): string {
@@ -996,7 +1150,31 @@ function escapeHtmlText(value: string): string {
 }
 
 function extractInlineNodesHtml(nodes: TipTapNode[] | undefined): string {
-  return (nodes ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('');
+  return (nodes ?? [])
+    .map((t) => {
+      if (t.type === 'hardBreak') {
+        return '<br/>';
+      }
+      let html = escapeHtmlText(t.text ?? '');
+      for (const mark of t.marks ?? []) {
+        if (mark.type === 'bold') {
+          html = `<strong>${html}</strong>`;
+        } else if (mark.type === 'italic') {
+          html = `<em>${html}</em>`;
+        } else if (mark.type === 'strike') {
+          html = `<del>${html}</del>`;
+        } else if (mark.type === 'code') {
+          html = `<code>${html}</code>`;
+        } else if (mark.type === 'link') {
+          const href = typeof mark.attrs?.href === 'string' ? mark.attrs.href : '';
+          if (href && !isDangerousUri(href)) {
+            html = `<a href="${escapeHtml(href)}">${html}</a>`;
+          }
+        }
+      }
+      return html;
+    })
+    .join('');
 }
 
 function tipTapTableToHtml(node: TipTapNode): string {
@@ -1019,14 +1197,15 @@ function tipTapTableToHtml(node: TipTapNode): string {
           if (c.type === 'paragraph') {
             return extractInlineNodesHtml(c.content);
           }
-          if (c.type === 'bulletList') {
+          if (c.type === 'bulletList' || c.type === 'orderedList') {
+            const listTag = c.type === 'orderedList' ? 'ol' : 'ul';
             const items = (c.content ?? [])
               .map(
                 (li) =>
                   `<li>${(li.content ?? []).map((p) => extractInlineNodesHtml(p.content)).join('')}</li>`,
               )
               .join('');
-            return `<ul>${items}</ul>`;
+            return `<${listTag}>${items}</${listTag}>`;
           }
           if (c.type === 'taskList') {
             const items = (c.content ?? [])

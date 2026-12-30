@@ -1,5 +1,5 @@
 /** Matches a leading YAML front matter fence (`---` … `---`). */
-const YAML_FRONTMATTER_FENCE_RE = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
+const YAML_FRONTMATTER_FENCE_RE = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/;
 
 interface SplitYamlFrontmatterResult {
   frontmatterBody: string | null;
@@ -16,7 +16,7 @@ export function splitYamlFrontmatter(markdown: string): SplitYamlFrontmatterResu
   if (!match) {
     return { frontmatterBody: null, body: markdown };
   }
-  const frontmatterBody = match[1];
+  const frontmatterBody = match[1] ?? '';
   let body = text.slice(match[0].length);
   if (body.startsWith('\r\n')) {
     body = body.slice(2);

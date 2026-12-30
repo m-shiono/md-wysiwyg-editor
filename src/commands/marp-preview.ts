@@ -93,6 +93,8 @@ export class MarpPreviewManager {
 function wrapPreviewHtml(body: string, cspSource?: string): string {
   const csp = [
     "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
     "style-src 'unsafe-inline'",
     `img-src${cspSource ? ` ${cspSource}` : ''} data: https:`,
     `font-src data:${cspSource ? ` ${cspSource}` : ''}`,

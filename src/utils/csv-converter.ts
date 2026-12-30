@@ -79,7 +79,7 @@ function parseDelimitedRows(
       continue;
     }
 
-    if (char === '"') {
+    if (char === '"' && currentCell.length === 0) {
       inQuotes = true;
       i++;
     } else if (char === delimiter) {

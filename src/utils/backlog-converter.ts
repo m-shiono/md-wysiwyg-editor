@@ -101,7 +101,7 @@ function convertInlineMarkdownToBacklog(text: string): string {
   return text
     .replace(/\*\*([^*]+)\*\*/g, "''$1''")
     .replace(/~~([^~]+)~~/g, '%%$1%%')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
+    .replace(/(?<!!)\[([^[\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
 }
 
 function formatNestedMarker(indent: string, markerChar: string, text: string): string {
@@ -190,7 +190,8 @@ export function markdownToBacklog(markdownText: string): string {
   const lines = markdownText.split(/\r?\n/);
   const resultLines: string[] = [];
 
-  let inCodeBlock = false;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
   let inTable = false;
   const tableLines: string[] = [];
   let inQuote = false;
@@ -217,22 +218,30 @@ export function markdownToBacklog(markdownText: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
 
-    // 1. Code blocks: ```lang ... ``` -> {code:lang} ... {/code}
-    if (line.trim().startsWith('```')) {
-      flushTable();
-      flushQuote();
-      if (!inCodeBlock) {
-        inCodeBlock = true;
-        const codeBlockLang = line.trim().slice(3).trim();
+    // 1. Code blocks: ```lang ... ``` or ~~~lang ... ~~~ -> {code:lang} ... {/code}
+    const trimmed = line.trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0] as '`' | '~';
+      const len = fenceMatch[1].length;
+      if (fenceChar === null) {
+        flushTable();
+        flushQuote();
+        fenceChar = ch;
+        fenceLen = len;
+        const codeBlockLang = fenceMatch[2].trim();
         resultLines.push(codeBlockLang ? `{code:${codeBlockLang}}` : '{code}');
-      } else {
-        inCodeBlock = false;
-        resultLines.push('{/code}');
+        continue;
       }
-      continue;
+      if (ch === fenceChar && len >= fenceLen && fenceMatch[2].trim() === '') {
+        fenceChar = null;
+        fenceLen = 0;
+        resultLines.push('{/code}');
+        continue;
+      }
     }
 
-    if (inCodeBlock) {
+    if (fenceChar !== null) {
       resultLines.push(line);
       continue;
     }

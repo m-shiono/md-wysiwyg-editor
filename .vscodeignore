@@ -17,6 +17,7 @@ node_modules/**
 **/eslint.config.mjs
 **/.gitignore
 *.sh
+**/.DS_Store
 AGENTS.md
 *.vsix
 !dist/extension.js

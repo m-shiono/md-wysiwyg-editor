@@ -19,7 +19,7 @@ export function hasAllowedDisplayImageExtension(decodedPath: string): boolean {
   return ALLOWED_IMAGE_EXTENSIONS.has(extMatch[0].toLowerCase());
 }
 
-const IMAGE_FILENAME_PATTERN = /^image-(\d{4})\.[a-z0-9]+$/i;
+const IMAGE_FILENAME_PATTERN = /^image-(\d{4,})\.[a-z0-9]+$/i;
 
 /** Compute next image sequence from existing filenames in img/ directory. */
 export function getNextImageSequence(filenames: string[]): number {
@@ -31,12 +31,12 @@ export function getNextImageSequence(filenames: string[]): number {
       max = Math.max(max, parseInt(match[1], 10));
     }
   }
-  return Math.min(max + 1, 9999);
+  return max + 1;
 }
 
-/** Format image filename with zero-padded 4-digit sequence. */
+/** Format image filename with zero-padded sequence (minimum 4 digits). */
 export function formatImageFilename(sequence: number, extension: string): string {
-  const seq = Math.max(1, Math.min(sequence, 9999));
+  const seq = Math.max(1, sequence);
   const ext = extension.replace(/^\./, '').toLowerCase();
   return `image-${String(seq).padStart(4, '0')}.${ext}`;
 }

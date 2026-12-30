@@ -28,8 +28,8 @@ export function classifyLinkHref(href: string): ClassifiedLink {
   if (CONTROL_CHAR_RE.test(trimmed)) {
     return { kind: 'unsafe', reason: 'Control characters in href' };
   }
-  if (trimmed.startsWith('//')) {
-    return { kind: 'unsafe', reason: 'Protocol-relative URL blocked' };
+  if (trimmed.startsWith('//') || trimmed.includes('\\')) {
+    return { kind: 'unsafe', reason: 'Protocol-relative URL or backslash blocked' };
   }
 
   if (trimmed.startsWith('#')) {
@@ -66,9 +66,11 @@ export function classifyLinkHref(href: string): ClassifiedLink {
   }
   if (
     CONTROL_CHAR_RE.test(decodedPath) ||
+    decodedPath.includes('\\') ||
+    decodedPath.startsWith('//') ||
     (fragment !== undefined && CONTROL_CHAR_RE.test(fragment))
   ) {
-    return { kind: 'unsafe', reason: 'Control characters in decoded href' };
+    return { kind: 'unsafe', reason: 'Control characters or unsafe path in decoded href' };
   }
   return fragment ? { kind: 'relative', path: decodedPath, fragment } : { kind: 'relative', path: decodedPath };
 }

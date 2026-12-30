@@ -104,18 +104,18 @@ export async function showNativeMarkdownPreview(
     return;
   }
 
+  if (args?.isRawParseFailed === true) {
+    const message =
+      'Cannot open Markdown Preview: Raw Markdown parse failed. Fix the source and save first.';
+    logError(message);
+    void vscode.window.showErrorMessage(message);
+    return;
+  }
+
   const isDirty = args?.isDirty === true;
   if (isDirty) {
     const choice = await promptSaveOrCancelBeforePreview();
     if (choice !== 'Save') {
-      return;
-    }
-
-    if (args?.isRawParseFailed === true) {
-      const message =
-        'Cannot open Markdown Preview: Raw Markdown parse failed. Fix the source and save first.';
-      logError(message);
-      void vscode.window.showErrorMessage(message);
       return;
     }
 
@@ -163,20 +163,7 @@ export function registerNativeMarkdownPreviewCommand(
       uri,
       isDirty: document?.isDirty === true,
       isRawParseFailed: document?.isRawParseFailed === true,
-      save: document
-        ? async () => {
-            const cts = new vscode.CancellationTokenSource();
-            try {
-              if (typeof provider.saveCustomDocument === 'function') {
-                await provider.saveCustomDocument(document, cts.token);
-              } else {
-                await document.save(cts.token);
-              }
-            } finally {
-              cts.dispose();
-            }
-          }
-        : undefined,
+      save: document ? () => provider.saveDocument(document) : undefined,
     });
   };
 

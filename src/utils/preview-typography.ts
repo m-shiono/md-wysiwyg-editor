@@ -28,7 +28,7 @@ interface PreviewTypographyUpdatedMessage {
   lineHeight: number;
 }
 
-const UNSAFE_FONT_FAMILY_CHARS_RE = /[{};<>\\@]/;
+const UNSAFE_FONT_FAMILY_CHARS_RE = /[{};<>\\@()[\]]/;
 const UNSAFE_FONT_FAMILY_COMMENT_RE = /\/\*|\*\//;
 const UNSAFE_FONT_FAMILY_FUNC_RE = /(?:url|expression)\s*\(/i;
 
@@ -55,7 +55,11 @@ export function sanitizePreviewFontFamily(raw: unknown): string {
   if (trimmed.length === 0 || trimmed.length > MAX_PREVIEW_FONT_FAMILY_LENGTH) {
     return DEFAULT_PREVIEW_FONT_FAMILY;
   }
+  const singleQuotes = (trimmed.match(/'/g) ?? []).length;
+  const doubleQuotes = (trimmed.match(/"/g) ?? []).length;
   if (
+    singleQuotes % 2 !== 0 ||
+    doubleQuotes % 2 !== 0 ||
     hasControlCharacter(trimmed) ||
     UNSAFE_FONT_FAMILY_CHARS_RE.test(trimmed) ||
     UNSAFE_FONT_FAMILY_COMMENT_RE.test(trimmed) ||

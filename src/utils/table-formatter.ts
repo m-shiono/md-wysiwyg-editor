@@ -413,13 +413,8 @@ export function findTableBlockAtCursor(text: string, cursorOffset: number): Tabl
   const relativeRow = cursorLineIdx - startLine;
   const cursorLineText = lines[cursorLineIdx];
 
-  // Count pipes before cursor in this line to determine column
-  let pipeCount = 0;
-  for (let i = 0; i < cursorColInLine; i++) {
-    if (isUnescapedPipeAt(cursorLineText, i)) {
-      pipeCount++;
-    }
-  }
+  // Count pipes before cursor in this line to determine column (ignoring pipes inside code spans)
+  const pipeCount = findPipeIndices(cursorLineText, cursorColInLine).length;
   const relativeCol = Math.max(0, pipeCount - 1);
 
   const parsed = tableLines.map(splitRowCells);
@@ -456,8 +451,55 @@ function lineStartOffset(baseOffset: number, lines: string[], lineIndex: number)
 
 function findPipeIndices(line: string, limit = line.length): number[] {
   const indices: number[] = [];
-  for (let i = 0; i < limit; i++) {
-    if (isUnescapedPipeAt(line, i)) {
+  let escaped = false;
+  let codeFenceLen = 0;
+
+  for (let i = 0; i < limit && i < line.length; i++) {
+    const char = line[i];
+    if (codeFenceLen > 0) {
+      if (char === '`') {
+        let j = i;
+        while (j < line.length && line[j] === '`') {
+          j++;
+        }
+        if (j - i === codeFenceLen) {
+          codeFenceLen = 0;
+        }
+        i = j - 1;
+      }
+      continue;
+    }
+
+    if (escaped) {
+      escaped = false;
+    } else if (char === '\\') {
+      escaped = true;
+    } else if (char === '`') {
+      let j = i;
+      while (j < line.length && line[j] === '`') {
+        j++;
+      }
+      const runLen = j - i;
+      // CommonMark §6.1: only open a code span when an exact matching closing run exists on the line
+      let hasClose = false;
+      for (let k = j; k < line.length; k++) {
+        if (line[k] === '`') {
+          let m = k;
+          while (m < line.length && line[m] === '`') {
+            m++;
+          }
+          if (m - k === runLen) {
+            hasClose = true;
+            break;
+          }
+          k = m - 1;
+        }
+      }
+      if (hasClose) {
+        codeFenceLen = runLen;
+      }
+      i = j - 1;
+    } else if (char === '|') {
       indices.push(i);
     }
   }

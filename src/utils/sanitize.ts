@@ -218,7 +218,7 @@ const SAFE_DATA_IMAGE_URI_RE =
 const TAG_HEAD_RE = /<\s*(\/?)\s*([a-zA-Z][\w:-]*)(?=[\s/>]|$)/y;
 
 /** Check whether a URI attribute value uses a disallowed dangerous scheme. */
-function isDangerousUri(value: string): boolean {
+export function isDangerousUri(value: string): boolean {
   const decoded = value
     .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) =>
       String.fromCharCode(parseInt(hex, 16)),
@@ -270,20 +270,206 @@ export function stripHtmlTagsToText(html: string): string {
   return decodeBasicHtmlEntities(html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '));
 }
 
+const SAFE_FONT_SUFFIX_RE = /^\/?[A-Za-z0-9._-]+\.(?:woff2?|ttf|otf)$/i;
+const SAFE_CSS_URL_TOKEN_RE = /^\s*(?:"([^"\\()\r\n]*)"|'([^'\\()\r\n]*)'|([^\s"'\\()\r\n]*))\s*$/;
+const SAFE_FRAGMENT_URL_RE = /^#[^\s"'()\\;{}/*]+$/;
+const SAFE_DATA_CSS_URL_RE =
+  /^data:(?:image\/(?:png|jpe?g|gif|webp)|font\/[a-z0-9.+-]+|application\/(?:x-)?font[a-z0-9.+-]*);(?:charset=[a-z0-9._-]+;)?base64,[A-Za-z0-9+/=%_-]+$/i;
+const CSS_LETTER_ESCAPE_RE = /\\\\|\\([0-9a-fA-F]{1,6})\s?|\\([g-zG-Z])/g;
+const CSS_IMAGE_SET_HEAD_RE =
+  /(?:(?:\\0*2d\s?|\\-|-)webkit(?:\\0*2d\s?|\\-|-))?image(?:\\0*2d\s?|\\-|-)set\s*\(/gi;
+const CSS_MOZ_BINDING_RE = /(?:\\0*2d\s?|\\-|-)moz(?:\\0*2d\s?|\\-|-)binding\s*:/gi;
+const CSS_SRC_HEAD_RE = /(?<![a-z0-9_-])src\s*\(/gi;
+const CSS_URL_HEAD_RE = /url\s*\(/gi;
+
+export interface SanitizeCssOptions {
+  allowDataImagesAndFonts?: boolean;
+  allowedUrlPrefix?: string;
+}
+
+function isAllowedCssUrl(rawUrl: string, options?: SanitizeCssOptions): boolean {
+  const m = SAFE_CSS_URL_TOKEN_RE.exec(rawUrl);
+  if (!m) {
+    return false;
+  }
+  const trimmed = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+  if (!trimmed || SAFE_FRAGMENT_URL_RE.test(trimmed)) {
+    return true;
+  }
+  if (options?.allowDataImagesAndFonts && SAFE_DATA_CSS_URL_RE.test(trimmed)) {
+    return true;
+  }
+  const allowedUrlPrefix = options?.allowedUrlPrefix;
+  if (allowedUrlPrefix && trimmed.startsWith(allowedUrlPrefix)) {
+    const suffix = trimmed.slice(allowedUrlPrefix.length);
+    if (
+      !suffix.includes('..') &&
+      !suffix.includes('?') &&
+      !suffix.includes('#') &&
+      !suffix.includes('\\') &&
+      SAFE_FONT_SUFFIX_RE.test(suffix)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeCssLetterEscapes(css: string): string {
+  return css
+    .replace(/\r\n?|\f/g, '\n')
+    .replace(CSS_LETTER_ESCAPE_RE, (full, hex?: string, letter?: string) => {
+      if (hex !== undefined) {
+        const code = parseInt(hex, 16);
+        if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
+          return String.fromCharCode(code);
+        }
+        return full;
+      }
+      if (letter !== undefined) {
+        return letter;
+      }
+      return full;
+    });
+}
+
+function replaceCssFunctionCalls(
+  css: string,
+  fnHeadRe: RegExp,
+  transform: (full: string, inner: string, closed: boolean) => string,
+): string {
+  fnHeadRe.lastIndex = 0;
+  const out: string[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = fnHeadRe.exec(css)) !== null) {
+    const start = match.index;
+    const openEnd = start + match[0].length;
+    out.push(css.slice(cursor, start));
+
+    let i = openEnd;
+    let depth = 1;
+    let quote: string | null = null;
+    while (i < css.length && depth > 0) {
+      const ch = css[i];
+      if (quote !== null) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) {
+          quote = null;
+        }
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '(') {
+        depth++;
+      } else if (ch === ')') {
+        depth--;
+        if (depth === 0) {
+          break;
+        }
+      }
+      i++;
+    }
+
+    const closed = depth === 0;
+    const endIdx = closed ? i + 1 : css.length;
+    const inner = closed ? css.slice(openEnd, i) : css.slice(openEnd);
+    out.push(transform(css.slice(start, endIdx), inner, closed));
+    cursor = endIdx;
+    fnHeadRe.lastIndex = endIdx;
+  }
+  out.push(css.slice(cursor));
+  return out.join('');
+}
+
+/**
+ * Strip CSS constructs that can break out of a style tag, execute expressions,
+ * or fetch external resources. Runs in strict linear time without unbounded loops.
+ */
+export function sanitizeCss(css: string, options?: SanitizeCssOptions): string {
+  let out = normalizeCssLetterEscapes(css)
+    .replace(/<\/style/gi, ' ')
+    .replace(/<script/gi, ' ')
+    .replace(/@import\b[^;]*;?/gi, ' ')
+    .replace(/expression\s*\(/gi, ' ')
+    .replace(/javascript\s*:/gi, ' ')
+    .replace(/behavior\s*:/gi, ' ')
+    .replace(CSS_MOZ_BINDING_RE, ' ');
+  out = replaceCssFunctionCalls(out, CSS_IMAGE_SET_HEAD_RE, () => 'none');
+  out = replaceCssFunctionCalls(out, CSS_SRC_HEAD_RE, () => 'none');
+  out = replaceCssFunctionCalls(out, CSS_URL_HEAD_RE, (full, inner, closed) =>
+    closed && isAllowedCssUrl(inner, options) ? full : 'none',
+  );
+  return out;
+}
+
+function stripTagBlockLinear(html: string, tagName: string, replacement = ''): string {
+  const openHeadRe = new RegExp(`<\\s*${tagName}(?=[\\s/>])`, 'gi');
+  const closeHeadRe = new RegExp(`<\\s*\\/\\s*${tagName}(?=[\\s/>])`, 'gi');
+  const out: string[] = [];
+  let cursor = 0;
+  let searchCloseFrom = 0;
+  let noMoreClose = false;
+
+  while (cursor < html.length) {
+    openHeadRe.lastIndex = cursor;
+    const openMatch = openHeadRe.exec(html);
+    if (!openMatch) {
+      out.push(html.slice(cursor));
+      break;
+    }
+    const openStart = openMatch.index;
+    const openGt = html.indexOf('>', openStart + openMatch[0].length);
+    out.push(html.slice(cursor, openStart));
+    if (openGt < 0) {
+      if (replacement) {
+        out.push(replacement);
+      }
+      break;
+    }
+    const openEnd = openGt + 1;
+
+    if (!noMoreClose) {
+      closeHeadRe.lastIndex = Math.max(openEnd, searchCloseFrom);
+      const closeMatch = closeHeadRe.exec(html);
+      if (closeMatch) {
+        const closeGt = html.indexOf('>', closeMatch.index + closeMatch[0].length);
+        if (closeGt >= 0) {
+          if (replacement) {
+            out.push(replacement);
+          }
+          cursor = closeGt + 1;
+          searchCloseFrom = cursor;
+          continue;
+        }
+      }
+      noMoreClose = true;
+    }
+    if (replacement) {
+      out.push(replacement);
+    }
+    cursor = openEnd;
+  }
+
+  return out.join('');
+}
+
 function stripDangerousBlocks(html: string, stripStyleAndIframe?: boolean): string {
   let result = html;
-  let prev: string;
-  do {
-    prev = result;
-    result = result.replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '');
-    result = result.replace(/<\s*script\b[^>]*\/?\s*>/gi, '');
+  for (let pass = 0; pass < 3; pass++) {
+    const sep = pass === 0 ? '' : ' ';
+    const prev = result;
+    result = stripTagBlockLinear(result, 'script', sep);
     if (stripStyleAndIframe) {
-      result = result.replace(/<\s*style\b[^>]*>[\s\S]*?<\s*\/\s*style\s*>/gi, '');
-      result = result.replace(/<\s*style\b[^>]*\/?\s*>/gi, '');
-      result = result.replace(/<\s*iframe\b[^>]*>[\s\S]*?<\s*\/\s*iframe\s*>/gi, '');
-      result = result.replace(/<\s*iframe\b[^>]*\/?\s*>/gi, '');
+      result = stripTagBlockLinear(result, 'style', sep);
+      result = stripTagBlockLinear(result, 'iframe', sep);
     }
-  } while (result !== prev);
+    if (result === prev) {
+      break;
+    }
+  }
   return result;
 }
 
@@ -383,8 +569,17 @@ function sanitizeTagAttributes(
     if (policy.uriAttr.has(attrName) && isDangerousUri(value)) {
       continue;
     }
-    const outName = attrName === 'viewbox' ? 'viewBox' : attrName;
-    out.push(` ${outName}="${value.replace(/"/g, '&quot;')}"`);
+    const outName =
+      attrName === 'viewbox'
+        ? 'viewBox'
+        : attrName === 'preserveaspectratio'
+          ? 'preserveAspectRatio'
+          : attrName;
+    const escapedValue = value
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    out.push(` ${outName}="${escapedValue}"`);
   }
 
   return { attrs: out.join(''), selfClosing };
@@ -434,6 +629,7 @@ function findTagEnd(html: string, startIndex: number): number {
 
 function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
   const stripped = stripDangerousBlocks(html, policy.stripStyleAndIframe);
+  const lastGt = stripped.lastIndexOf('>');
   const out: string[] = [];
   let i = 0;
   const len = stripped.length;
@@ -484,7 +680,8 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     TAG_HEAD_RE.lastIndex = lt;
     const headMatch = TAG_HEAD_RE.exec(stripped);
     if (!headMatch) {
-      out.push('<');
+      const nextCh = stripped[lt + 1];
+      out.push(nextCh === '!' || nextCh === '?' || nextCh === '/' ? '&lt;' : '<');
       i = lt + 1;
       continue;
     }
@@ -492,7 +689,7 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     const isClose = headMatch[1] === '/';
     const name = headMatch[2].toLowerCase();
     const afterName = lt + headMatch[0].length;
-    const gt = findTagEnd(stripped, afterName);
+    const gt = afterName <= lastGt ? findTagEnd(stripped, afterName) : -1;
 
     if (gt < 0) {
       // Never abort sanitization of the remainder on unclosed quotes/tags
@@ -506,15 +703,16 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
       continue;
     }
 
+    const outTagName = name === 'foreignobject' ? 'foreignObject' : name;
     if (isClose) {
-      out.push(`</${name}>`);
+      out.push(`</${outTagName}>`);
       i = gt + 1;
       continue;
     }
 
     const rawAttrs = stripped.slice(afterName, gt);
     const { attrs: cleanedAttrs, selfClosing } = sanitizeTagAttributes(name, rawAttrs, policy);
-    out.push(`<${name}${cleanedAttrs}${selfClosing ? ' /' : ''}>`);
+    out.push(`<${outTagName}${cleanedAttrs}${selfClosing ? ' /' : ''}>`);
     i = gt + 1;
   }
 
@@ -528,6 +726,64 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
  */
 export function sanitizeHtml(html: string): string {
   return sanitizeWithPolicy(html, DEFAULT_POLICY);
+}
+
+const MARP_POLICY: SanitizePolicy = {
+  allowedTags: new Set([
+    ...ALLOWED_TAGS,
+    'foreignobject',
+    'section',
+    'header',
+    'footer',
+    'figure',
+    'figcaption',
+    'sup',
+    'sub',
+    'mark',
+    'kbd',
+    'dl',
+    'dt',
+    'dd',
+  ]),
+  allowedAttr: new Set([
+    ...ALLOWED_ATTR,
+    'id',
+    'data-marpit-svg',
+    'data-marpit-pagination',
+    'data-marpit-pagination-total',
+    'data-theme',
+    'preserveaspectratio',
+  ]),
+  booleanAttr: BOOLEAN_ATTR,
+  uriAttr: URI_ATTR,
+  classAllowedTags: new Set([
+    ...CLASS_ALLOWED_TAGS,
+    'section',
+    'header',
+    'footer',
+    'svg',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'ul',
+    'ol',
+    'li',
+    'table',
+    'blockquote',
+    'figure',
+  ]),
+  stripStyleAndIframe: true,
+};
+
+/**
+ * Sanitize Marp-rendered slide HTML while preserving `<foreignObject>`, `<section>`,
+ * and Marpit SVG layout attributes needed for Chromium rendering.
+ */
+export function sanitizeMarpHtml(html: string): string {
+  return sanitizeWithPolicy(html, MARP_POLICY);
 }
 
 /**

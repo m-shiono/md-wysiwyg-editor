@@ -17,6 +17,7 @@ export type WebviewOutboundMessage =
       readonly: boolean;
       editorMode: EditorMode;
       tablePipeAlignment?: TablePipeAlignment;
+      updateEpoch?: number;
     }
   /** docJson omitted for Markdown-originated sync (markdownText only — TC-067). */
   | {
@@ -33,7 +34,7 @@ export type WebviewOutboundMessage =
   | { type: 'tableLimitWarning'; exceeded: boolean; message?: string }
   | { type: 'imageInserted'; relativePath: string; displaySrc?: string }
   | { type: 'rawParseFailed'; failed: boolean; message?: string }
-  | { type: 'modeChanged'; editorMode: EditorMode }
+  | { type: 'modeChanged'; editorMode: EditorMode; updateEpoch?: number }
   | { type: 'previewMarpHtml'; html: string }
   | { type: 'themeUpdated'; kind: 'light' | 'dark' | 'highContrast' }
   | {

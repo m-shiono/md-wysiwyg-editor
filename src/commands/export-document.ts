@@ -116,6 +116,10 @@ export async function convertMarkdownToStandaloneHtml(
 
   // Replace local relative image sources with Base64 data URIs
   // Supports both double and single quotes, and URL-encoded file paths (e.g. %20 for spaces)
+  const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+  const MAX_TOTAL_INLINE_IMAGE_BYTES = 50 * 1024 * 1024;
+  const imageDataUriCache = new Map<string, string>();
+  let totalInlinedBytes = 0;
   const imgRegex = /<img\s+(?:[^>]*?\s)?src=(["'])([^"']+)\1[^>]*>/gi;
   htmlBody = htmlBody.replace(imgRegex, (originalTag: string, quote: string, src: string) => {
     const lowerSrc = src.trim().toLowerCase();
@@ -152,21 +156,33 @@ export async function convertMarkdownToStandaloneHtml(
           if (
             realRel === '..' ||
             realRel.startsWith(`..${path.sep}`) ||
-            path.isAbsolute(realRel) ||
-            !fs.statSync(realFull).isFile()
+            path.isAbsolute(realRel)
           ) {
             return originalTag;
           }
-          const mime =
-            ext === 'svg'
-              ? 'image/svg+xml'
-              : ext === 'jpg'
-                ? 'image/jpeg'
-                : ext === 'ico'
-                  ? 'image/x-icon'
-                  : `image/${ext}`;
-          const b64 = fs.readFileSync(realFull).toString('base64');
-          const dataUri = `data:${mime};base64,${b64}`;
+          let dataUri = imageDataUriCache.get(realFull);
+          if (!dataUri) {
+            const stat = fs.statSync(realFull);
+            if (
+              !stat.isFile() ||
+              stat.size > MAX_INLINE_IMAGE_BYTES ||
+              totalInlinedBytes + stat.size > MAX_TOTAL_INLINE_IMAGE_BYTES
+            ) {
+              return originalTag;
+            }
+            const mime =
+              ext === 'svg'
+                ? 'image/svg+xml'
+                : ext === 'jpg'
+                  ? 'image/jpeg'
+                  : ext === 'ico'
+                    ? 'image/x-icon'
+                    : `image/${ext}`;
+            const b64 = fs.readFileSync(realFull).toString('base64');
+            dataUri = `data:${mime};base64,${b64}`;
+            imageDataUriCache.set(realFull, dataUri);
+            totalInlinedBytes += stat.size;
+          }
           return originalTag.replace(
             new RegExp(`(\\s)src=(${quote})${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\2`, 'i'),
             (_m, ws: string) => `${ws}src=${quote}${dataUri}${quote}`,
@@ -195,7 +211,7 @@ export async function convertMarkdownToStandaloneHtml(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https: http:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; img-src data: https: http:;">
   <title>${title}</title>
   <style>
 ${STANDALONE_HTML_CSS}
@@ -249,25 +265,17 @@ type CliInvocation = {
   source: 'local' | 'path' | 'npx';
 };
 
-function getLocalSearchRoots(
-  context: vscode.ExtensionContext,
-  targetUri: vscode.Uri,
-): string[] {
+function isWorkspaceTrusted(): boolean {
+  return vscode.workspace.isTrusted !== false;
+}
+
+function getLocalSearchRoots(context: vscode.ExtensionContext): string[] {
   const roots: string[] = [];
-  if (targetUri.scheme === 'file' && targetUri.fsPath) {
-    let dir = path.dirname(targetUri.fsPath);
-    for (let i = 0; i < 6; i++) {
-      roots.push(dir);
-      const parent = path.dirname(dir);
-      if (parent === dir) {
-        break;
+  if (isWorkspaceTrusted()) {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      if (folder.uri.scheme === 'file' && folder.uri.fsPath) {
+        roots.push(folder.uri.fsPath);
       }
-      dir = parent;
-    }
-  }
-  for (const folder of vscode.workspace.workspaceFolders ?? []) {
-    if (folder.uri.scheme === 'file' && folder.uri.fsPath) {
-      roots.push(folder.uri.fsPath);
     }
   }
   if (context.extensionPath) {
@@ -309,11 +317,8 @@ function resolveMarpCliPackageEntry(root: string): string | undefined {
   return undefined;
 }
 
-function findLocalMarpInvocation(
-  context: vscode.ExtensionContext,
-  targetUri: vscode.Uri,
-): CliInvocation | undefined {
-  for (const root of getLocalSearchRoots(context, targetUri)) {
+function findLocalMarpInvocation(context: vscode.ExtensionContext): CliInvocation | undefined {
+  for (const root of getLocalSearchRoots(context)) {
     // Resolve @marp-team/marp-cli JS entry via process.execPath on both win32 and POSIX
     // to avoid spawning marp.cmd with shell: false (EINVAL on Windows).
     const pkgEntry = resolveMarpCliPackageEntry(root);
@@ -340,9 +345,8 @@ function findLocalMarpInvocation(
 
 async function resolveMarpCliCommand(
   context: vscode.ExtensionContext,
-  targetUri: vscode.Uri,
 ): Promise<CliInvocation | undefined> {
-  const localInvocation = findLocalMarpInvocation(context, targetUri);
+  const localInvocation = findLocalMarpInvocation(context);
   if (localInvocation) {
     return localInvocation;
   }
@@ -375,15 +379,15 @@ async function ensureCleanForExport(
   const textDoc = vscode.workspace.textDocuments?.find(
     (d) => d.uri.toString() === targetUri.toString(),
   );
-  const isDirty = Boolean(customDoc?.isDirty || textDoc?.isDirty);
-  if (!isDirty) {
-    return true;
-  }
   if (customDoc?.isRawParseFailed) {
     void vscode.window.showErrorMessage(
       'Raw Markdown parse failed. Fix syntax errors before saving or exporting.',
     );
     return false;
+  }
+  const isDirty = Boolean(customDoc?.isDirty || textDoc?.isDirty);
+  if (!isDirty) {
+    return true;
   }
   const choice = await vscode.window.showWarningMessage(
     'Document has unsaved changes. Save before exporting?',
@@ -396,16 +400,7 @@ async function ensureCleanForExport(
   }
   try {
     if (customDoc?.isDirty) {
-      const cts = new vscode.CancellationTokenSource();
-      try {
-        if (typeof provider.saveCustomDocument === 'function') {
-          await provider.saveCustomDocument(customDoc, cts.token);
-        } else {
-          await customDoc.save(cts.token);
-        }
-      } finally {
-        cts.dispose();
-      }
+      await provider.saveDocument(customDoc);
     }
     if (textDoc?.isDirty) {
       await textDoc.save();
@@ -528,7 +523,14 @@ async function runMarpCliExport(
 ): Promise<void> {
   await runCliFileExport({
     command: marpCli.command,
-    args: (outPath) => [...marpCli.prefixArgs, targetUri.fsPath, flag, '-o', outPath],
+    args: (outPath) => [
+      ...marpCli.prefixArgs,
+      '--no-config-file',
+      targetUri.fsPath,
+      flag,
+      '-o',
+      outPath,
+    ],
     cliLabel: 'Marp CLI',
     targetUri,
     format,
@@ -660,26 +662,29 @@ export function registerExportCommands(
       // Check if Marp document
       const text = await getDocumentText(targetUri, provider);
 
-      if (isMarpDocument(text) && targetUri.scheme === 'file') {
-        const marpCli = await resolveMarpCliCommand(context, targetUri);
+      if (isMarpDocument(text) && targetUri.scheme === 'file' && isWorkspaceTrusted()) {
+        const marpCli = await resolveMarpCliCommand(context);
         if (marpCli) {
           await runMarpCliExport(marpCli, targetUri, 'PDF', '--pdf', '.pdf', 'PDF Document');
           return;
         }
       }
 
-      // Fallback: Generate standalone HTML in OS temp dir and open for printing
+      // Fallback: Generate standalone HTML in an exclusive OS temp dir (0700 / 0600) and open for printing
       try {
         const baseDir = getDocumentBaseDir(targetUri);
         const html = await convertMarkdownToStandaloneHtml(text, baseDir);
-        const baseName = path.posix
-          .basename(targetUri.path || targetUri.fsPath || 'document.md')
+        const rawBaseName = path
+          .basename(targetUri.fsPath || targetUri.path || 'document.md')
           .replace(/\.md$/i, '');
-        const tempHtmlPath = path.join(
-          os.tmpdir(),
-          `md-wysiwyg-print-${Date.now()}-${baseName}.html`,
-        );
-        await fs.promises.writeFile(tempHtmlPath, html, 'utf-8');
+        const safeBaseName = rawBaseName.replace(/[^A-Za-z0-9._-]/g, '_') || 'document';
+        const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'md-wysiwyg-print-'));
+        const tempHtmlPath = path.join(tempDir, `${safeBaseName}.html`);
+        await fs.promises.writeFile(tempHtmlPath, html, {
+          encoding: 'utf-8',
+          mode: 0o600,
+          flag: 'wx',
+        });
 
         void vscode.env.openExternal(vscode.Uri.file(tempHtmlPath));
         void vscode.window.showInformationMessage(
@@ -702,6 +707,13 @@ export function registerExportCommands(
 
       if (targetUri.scheme !== 'file') {
         void vscode.window.showWarningMessage('Save document to local disk before exporting to DOCX.');
+        return;
+      }
+
+      if (!isWorkspaceTrusted()) {
+        void vscode.window.showWarningMessage(
+          'External CLI export is disabled in untrusted workspaces. Trust this workspace to export DOCX.',
+        );
         return;
       }
 
@@ -752,7 +764,14 @@ export function registerExportCommands(
         return;
       }
 
-      const marpCli = await resolveMarpCliCommand(context, targetUri);
+      if (!isWorkspaceTrusted()) {
+        void vscode.window.showWarningMessage(
+          'External CLI export is disabled in untrusted workspaces. Trust this workspace to export PPTX.',
+        );
+        return;
+      }
+
+      const marpCli = await resolveMarpCliCommand(context);
       if (!marpCli) {
         void vscode.window.showErrorMessage(
           'Marp CLI is not installed locally and npx is unavailable (offline). Install @marp-team/marp-cli to export PPTX.',

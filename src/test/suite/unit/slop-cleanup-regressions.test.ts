@@ -5,19 +5,24 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   decodeBasicHtmlEntities,
+  sanitizeCss,
   sanitizeExportHtml,
   sanitizeHtml,
+  sanitizeMarpHtml,
   stripHtmlTagsToText,
 } from '../../../utils/sanitize';
+import { splitYamlFrontmatter } from '../../../utils/yaml-frontmatter';
+import { sanitizePreviewFontFamily } from '../../../utils/preview-typography';
 import { parseMarkdown, serializeMarkdown, setParseFailureMock, setSerializeFailureMock } from '../../../serializers/markdown-serializer';
 import { isSmartPasteTsv, csvToMarkdownTable, markdownTableToCsv } from '../../../utils/csv-converter';
 import { updateOrInsertTableOfContents } from '../../../utils/editor-assist';
 import { isSafeImagePath } from '../../../utils/image-numbering';
 import { classifyLinkHref } from '../../../utils/link-navigation';
+import { markdownToBacklog } from '../../../utils/backlog-converter';
 import { renderMarpPreviewFragment } from '../../../utils/marp-render';
 import { PlantUmlRenderer } from '../../../utils/plantuml-renderer';
 import { flattenTipTapNodesToText } from '../../../utils/table-convert';
-import { convertMarkdownToStandaloneHtml } from '../../../commands/export-document';
+import { convertMarkdownToStandaloneHtml, registerExportCommands } from '../../../commands/export-document';
 import {
   calculateStringWidth,
   isDelimiterRow,
@@ -1033,5 +1038,639 @@ suite('slop-cleanup-regressions', () => {
       panelB.dispose();
       mockVscode.clearMockFiles();
     }
+  });
+
+  test('renderMarpPreviewFragment keeps foreignObject/section, strips scripts and external CSS urls', () => {
+    const md = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>',
+      '@import url(https://evil.example/a.css);',
+      'section { background: url(https://evil.example/bg.png); behavior: url(#x); }',
+      '.esc { background: \\75 rl(https://evil.example/e.png); }',
+      '</style>',
+      '',
+      '# Slide 1',
+      '',
+      'Hello',
+      '',
+    ].join('\n');
+    const out = renderMarpPreviewFragment(md, { katexFontPath: 'vscode-webview://local/fonts' });
+    assert.ok(out, 'Marp fragment must be produced');
+    assert.ok(out!.includes('<foreignObject'), 'must preserve <foreignObject> for Chromium SVG rendering');
+    assert.ok(out!.includes('<section'), 'must preserve <section> inside <foreignObject>');
+    assert.ok(!/<script\b/i.test(out!), 'must not emit <script> tags');
+    assert.ok(!/evil\.example/i.test(out!), 'must strip external url() and @import from CSS');
+    assert.ok(!/behavior\s*:/i.test(out!), 'must strip behavior: from CSS');
+    assert.ok(sanitizeMarpHtml('<div class="marpit"><svg><foreignObject><section>ok</section></foreignObject></svg></div>').includes('</foreignObject>'));
+  });
+
+  test('sanitizeHtml/sanitizeExportHtml block HTML5 bogus comment bypass and run in linear time', () => {
+    const bypass = sanitizeHtml('<!<a title="><img src=x onerror=alert(1)>">');
+    assert.ok(!/<img\b/i.test(bypass) || /&lt;img/i.test(bypass), `bogus comment bypass must be neutralized, got: ${bypass}`);
+    assert.ok(!/onerror=/i.test(bypass) || /&lt;a/i.test(bypass) || /&gt;/.test(bypass));
+    assert.strictEqual(sanitizeHtml('1 < 2'), '1 < 2');
+
+    const start = Date.now();
+    sanitizeHtml('<a '.repeat(20000));
+    sanitizeExportHtml('<script>'.repeat(20000));
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed < 500, `Expected linear-time sanitization (<500ms), got ${elapsed}ms`);
+  });
+
+  test('serializer strips javascript: from HTML img, keeps linked img marks, and preserves external vscode-webview path', () => {
+    const unsafeDoc = parseMarkdown('<img src="javascript:alert(1)" onerror="alert(2)" width="200" />\n');
+    const unsafeImg = unsafeDoc.content[0]?.content?.[0];
+    assert.strictEqual(unsafeImg?.attrs?.src, '');
+
+    const linkedMd = '[<img src="img/a.png" alt="a" width="200" />](https://example.com)\n';
+    const linkedDoc = parseMarkdown(linkedMd);
+    const linkedRt = serializeMarkdown(linkedDoc);
+    assert.ok(linkedRt.includes('](https://example.com)'), `Expected preserved link on HTML img, got: ${linkedRt}`);
+
+    const extUrl = 'https://example.com/vscode-webview-guide.png';
+    const extDoc = parseMarkdown(`![guide](${extUrl})\n`);
+    assert.ok(serializeMarkdown(extDoc).includes(extUrl), 'Must not strip non-webview external URLs containing vscode-webview');
+  });
+
+  test('HTML table round-trip preserves orderedList, hardBreak, inline marks, and text before ul', () => {
+    const md = '<table><tr><td>Notes:<br/><ul><li>A</li></ul></td><td><ol><li>One</li><li>Two</li></ol></td></tr></table>\n';
+    const doc = parseMarkdown(md);
+    const rt = serializeMarkdown(doc);
+    assert.ok(rt.includes('Notes:'), `Expected text before <ul> to survive, got: ${rt}`);
+    assert.ok(rt.includes('<ol>'), `Expected <ol> to survive HTML table round-trip, got: ${rt}`);
+  });
+
+  test('updateEpoch sync keeps Preview-undo -> Visual edit working and getActiveUri respects activeTextEditor', async () => {
+    const context = (
+      vscode as unknown as {
+        createMockExtensionContext: (p: string) => vscode.ExtensionContext;
+      }
+    ).createMockExtensionContext('/tmp/ext-epoch');
+    const provider = new MarkdownEditorProvider(
+      context,
+      {
+        updatePreview: async () => undefined,
+        dispose: () => undefined,
+      } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+    );
+    const uri = vscode.Uri.file('/tmp/epoch-sync.md');
+    mockVscode.setMockFile(uri, '# Start\n');
+    const panel = (
+      vscode as unknown as {
+        createMockWebviewPanel: (vt: string, title: string) => vscode.WebviewPanel;
+      }
+    ).createMockWebviewPanel(MarkdownEditorProvider.viewType, 'epoch.md');
+    const posted: Array<Record<string, unknown>> = [];
+    const origPost = panel.webview.postMessage.bind(panel.webview);
+    panel.webview.postMessage = async (msg: unknown) => {
+      posted.push(msg as Record<string, unknown>);
+      return origPost(msg);
+    };
+    try {
+      const doc = await provider.openCustomDocument(
+        uri,
+        { backupId: undefined } as unknown as vscode.CustomDocumentOpenContext,
+        {} as vscode.CancellationToken,
+      );
+      await provider.resolveCustomEditor(doc, panel, {} as vscode.CancellationToken);
+      await provider.deliverWebviewMessageForTest(uri, { type: 'ready' });
+      const editedDoc = parseMarkdown('# Edited\n');
+      await provider.deliverWebviewMessageForTest(uri, {
+        type: 'update',
+        docJson: JSON.stringify(editedDoc),
+        epoch: 0,
+      });
+      await provider.deliverWebviewMessageForTest(uri, { type: 'setMode', editorMode: 'preview' });
+      await provider.deliverWebviewMessageForTest(uri, { type: 'requestUndo' });
+      posted.length = 0;
+      await provider.deliverWebviewMessageForTest(uri, { type: 'setMode', editorMode: 'markdown' });
+      const modeMsg = posted.find((m) => m.type === 'modeChanged');
+      assert.ok(typeof modeMsg?.updateEpoch === 'number' && (modeMsg!.updateEpoch as number) >= 1);
+
+      const secondEdit = parseMarkdown('# After Preview Undo\n');
+      await provider.deliverWebviewMessageForTest(uri, {
+        type: 'update',
+        docJson: JSON.stringify(secondEdit),
+        epoch: modeMsg!.updateEpoch as number,
+      });
+      assert.ok(doc.markdownText.includes('After Preview Undo'));
+
+      // getActiveUri must not return background custom editor when activeTextEditor is set
+      const origActive = vscode.window.activeTextEditor;
+      (vscode.window as unknown as { activeTextEditor: unknown }).activeTextEditor = {
+        document: { uri: vscode.Uri.file('/tmp/other.md') },
+      };
+      try {
+        assert.strictEqual(provider.getActiveUri(), undefined);
+      } finally {
+        (vscode.window as unknown as { activeTextEditor: unknown }).activeTextEditor = origActive;
+      }
+    } finally {
+      panel.dispose();
+      mockVscode.clearMockFiles();
+    }
+  });
+
+  test('MarkdownDocument keeps preserveRawText on revert-to-saved and backup does not mutate _markdownText', async () => {
+    const uri = vscode.Uri.file('/tmp/raw-preserve.md');
+    const initial = '* item\n';
+    mockVscode.setMockFile(uri, initial);
+    const doc = await MarkdownDocument.create(uri, undefined);
+    assert.ok(doc);
+    doc!.updateDoc(parseMarkdown('# temp\n'), 'Temp edit');
+    doc!.updateDoc(parseMarkdown(initial), 'Back to saved');
+    await doc!.backup(vscode.Uri.file('/tmp/raw-preserve-backup.md'));
+    assert.strictEqual(doc!.markdownText, initial);
+    await doc!.save({} as vscode.CancellationToken);
+    assert.strictEqual(doc!.markdownText, initial, 'must preserve original * bullet on save');
+    mockVscode.clearMockFiles();
+  });
+
+  test('splitYamlFrontmatter empty/blank lines, navigateTable code-span pipe, TOC inside fence, fontFamily', () => {
+    const emptyFm = splitYamlFrontmatter('---\n---\n# Hi\n');
+    assert.strictEqual(emptyFm.frontmatterBody, '');
+    assert.strictEqual(emptyFm.body, '# Hi\n');
+
+    const blankFm = splitYamlFrontmatter('---\ntitle: a\n---\n\n\n# Hi\n');
+    assert.strictEqual(blankFm.frontmatterBody, 'title: a');
+    assert.ok(blankFm.body.startsWith('\n# Hi\n'));
+
+    const pipeRow = '| `a|b` | c |\n| --- | --- |\n| x | y |\n';
+    const nav = navigateTable(pipeRow, 10, 'next');
+    assert.ok(nav && nav.updatedText.includes('`a|b`'));
+
+    const tocInFence = '```md\n<!-- TOC -->\n<!-- /TOC -->\n```\n\n# Heading\n';
+    const withToc = updateOrInsertTableOfContents(tocInFence);
+    assert.ok(withToc.startsWith('<!-- TOC -->'), 'must insert TOC outside fenced code block');
+
+    assert.notStrictEqual(sanitizePreviewFontFamily('Arial('), 'Arial(');
+    assert.notStrictEqual(sanitizePreviewFontFamily("'Unclosed"), "'Unclosed");
+  });
+
+  test('untrusted workspace blocks PlantUML rendering and CLI exports', async () => {
+    const origTrusted = Object.getOwnPropertyDescriptor(vscode.workspace, 'isTrusted');
+    Object.defineProperty(vscode.workspace, 'isTrusted', {
+      configurable: true,
+      value: false,
+    });
+    const ctx = (
+      vscode as unknown as {
+        createMockExtensionContext: (p: string) => vscode.ExtensionContext;
+      }
+    ).createMockExtensionContext('/tmp/ext-untrusted');
+    const provider = new MarkdownEditorProvider(
+      ctx,
+      {
+        updatePreview: async () => undefined,
+        dispose: () => undefined,
+      } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+    );
+    const expDisps = registerExportCommands(ctx, provider);
+    const uri = vscode.Uri.file('/tmp/untrusted.md');
+    mockVscode.setMockFile(uri, '---\nmarp: true\n---\n# Slide\n');
+    const panel = (
+      vscode as unknown as {
+        createMockWebviewPanel: (vt: string, title: string) => vscode.WebviewPanel;
+      }
+    ).createMockWebviewPanel(MarkdownEditorProvider.viewType, 'untrusted.md');
+    const posted: Array<Record<string, unknown>> = [];
+    const origPost = panel.webview.postMessage.bind(panel.webview);
+    panel.webview.postMessage = async (msg: unknown) => {
+      posted.push(msg as Record<string, unknown>);
+      return origPost(msg);
+    };
+    try {
+      const doc = await provider.openCustomDocument(
+        uri,
+        { backupId: undefined } as unknown as vscode.CustomDocumentOpenContext,
+        {} as vscode.CancellationToken,
+      );
+      await provider.resolveCustomEditor(doc, panel, {} as vscode.CancellationToken);
+      await provider.deliverWebviewMessageForTest(uri, {
+        type: 'renderPlantUml',
+        id: 'u1',
+        source: '@startuml\nA -> B\n@enduml',
+      });
+      const pumlReply = posted.find((m) => m.type === 'plantUmlRendered' && m.id === 'u1');
+      assert.strictEqual(pumlReply?.available, false);
+      assert.strictEqual(pumlReply?.svg, '');
+
+      await vscode.commands.executeCommand('md-wysiwyg-editor.exportPptx', uri);
+    } finally {
+      if (origTrusted) {
+        Object.defineProperty(vscode.workspace, 'isTrusted', origTrusted);
+      } else {
+        delete (vscode.workspace as { isTrusted?: boolean }).isTrusted;
+      }
+      expDisps.forEach((d) => d.dispose());
+      panel.dispose();
+      mockVscode.clearMockFiles();
+    }
+  });
+
+  test('applyPreviewMarpHtml moves <style> to nonced #preview-marp-style element', () => {
+    const doc = parseMarkdown('---\nmarp: true\n---\n\n# Slide\n');
+    const harness = bootEditorWebviewInJsdom({
+      initMessage: {
+        docJson: JSON.stringify(doc),
+        markdownText: '---\nmarp: true\n---\n\n# Slide\n',
+        editorMode: 'preview',
+      },
+    });
+    try {
+      harness.window.document.body.setAttribute('data-csp-nonce', 'testnonce123');
+      harness.sendHostMessage({
+        type: 'previewMarpHtml',
+        html: '<style>section{color:red}</style><div class="marpit"><svg><foreignObject><section>Slide</section></foreignObject></svg></div>',
+      });
+      const styleEl = harness.window.document.getElementById('preview-marp-style');
+      assert.ok(styleEl, '#preview-marp-style must be created');
+      assert.strictEqual(styleEl!.getAttribute('nonce'), 'testnonce123');
+      assert.ok(styleEl!.textContent?.includes('section{color:red}'));
+      const marpRoot = harness.window.document.getElementById('preview-marp-root');
+      assert.ok(!marpRoot?.querySelector('style'), '#preview-marp-root must not contain un-nonced <style>');
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('raw mode opened directly attaches paste handler and posts pasteImage', async () => {
+    const doc = parseMarkdown('# Raw\n');
+    const harness = bootEditorWebviewInJsdom({
+      initMessage: {
+        docJson: JSON.stringify(doc),
+        markdownText: '# Raw\n',
+        editorMode: 'raw',
+      },
+    });
+    try {
+      const ev = new harness.window.Event('paste', { bubbles: true, cancelable: true }) as {
+        defaultPrevented: boolean;
+      };
+      const winWithBlob = harness.window as unknown as {
+        Blob?: new (parts: string[], options?: { type?: string }) => unknown;
+      };
+      const fakeFile = winWithBlob.Blob
+        ? new winWithBlob.Blob(['png'], { type: 'image/png' })
+        : new Blob(['png'], { type: 'image/png' });
+      Object.defineProperty(ev, 'clipboardData', {
+        value: {
+          getData: () => '',
+          items: [{ type: 'image/png', getAsFile: () => fakeFile }],
+        },
+      });
+      harness.window.document.dispatchEvent(ev);
+      assert.strictEqual(ev.defaultPrevented, true, 'raw mode must handle image paste');
+      await new Promise((r) => setTimeout(r, 30));
+      assert.ok(
+        harness.postedMessages.some((m) => m.type === 'pasteImage' && m.mime === 'image/png'),
+        'raw mode image paste must post pasteImage message to Host',
+      );
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  test('PlantUmlRenderer.isAvailable passes -D, -jar, and jarPath in JAR mode', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'puml-jar-check-'));
+    const jarPath = path.join(tmpDir, 'plantuml.jar');
+    const fakeJavaPath = path.join(tmpDir, 'java');
+    const argsLogPath = path.join(tmpDir, 'java-args.json');
+    fs.writeFileSync(jarPath, 'dummy');
+    fs.writeFileSync(
+      fakeJavaPath,
+      [
+        '#!/usr/bin/env node',
+        'const fs = require("fs");',
+        `fs.writeFileSync(${JSON.stringify(argsLogPath)}, JSON.stringify(process.argv.slice(2)));`,
+        'process.exit(0);',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const origPath = process.env.PATH;
+    process.env.PATH = `${tmpDir}${path.delimiter}${origPath ?? ''}`;
+    try {
+      const renderer = new PlantUmlRenderer(() => ({ jarPath }));
+      const available = await renderer.isAvailable();
+      assert.strictEqual(available, true);
+      const args = JSON.parse(fs.readFileSync(argsLogPath, 'utf8')) as string[];
+      assert.deepStrictEqual(args, [
+        '-DPLANTUML_SECURITY_PROFILE=SANDBOX',
+        '-jar',
+        jarPath,
+        '-version',
+      ]);
+    } finally {
+      process.env.PATH = origPath;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('sanitizeCss blocks image-set and font path traversal while preserving valid CSS escapes', () => {
+    const md = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>',
+      '.t { background: image-set("https://evil.example/x.png" 1x); }',
+      '.trav { background: url("vscode-webview://local/fonts/../../../secret.png"); }',
+      '.quote::before { content: "\\\\"; }',
+      '.esc\\.class { color: red; }',
+      '</style>',
+      '',
+      '# Slide',
+      '',
+    ].join('\n');
+    const out = renderMarpPreviewFragment(md, { katexFontPath: 'vscode-webview://local/fonts' }) ?? '';
+    assert.ok(!/evil\.example/i.test(out), 'must block image-set external URL');
+    assert.ok(!/secret\.png/i.test(out), 'must block allowedUrlPrefix traversal');
+    assert.ok(out.includes('content:"\\\\"') || out.includes('content: "\\\\"'), 'must preserve escaped backslash');
+    assert.ok(out.includes('.esc\\.class'), 'must preserve escaped class selector');
+  });
+
+  test('stripDangerousBlocks runs linearly when closing tag precedes many opening tags', () => {
+    const start = Date.now();
+    sanitizeHtml('</script>' + '<script>'.repeat(20000));
+    sanitizeExportHtml('</style>' + '<style>'.repeat(20000));
+    const elapsed = Date.now() - start;
+    assert.ok(elapsed < 300, `Expected linear-time stripDangerousBlocks (<300ms), got ${elapsed}ms`);
+  });
+
+  test('HTML table inline marks round-trip and parseHtmlImgToTipTapNode resists alt attr spoofing', () => {
+    const tableMd =
+      '<table>\n  <tr>\n    <td><strong>bold</strong> <em>italic</em> <del>del</del> <code>code</code> <a href="https://example.com">link</a></td>\n  </tr>\n</table>\n';
+    const rt = serializeMarkdown(parseMarkdown(tableMd));
+    assert.ok(rt.includes('<strong>bold</strong>'));
+    assert.ok(rt.includes('<em>italic</em>'));
+    assert.ok(rt.includes('<del>del</del>'));
+    assert.ok(rt.includes('<code>code</code>'));
+    assert.ok(rt.includes('<a href="https://example.com">link</a>'));
+
+    const spoofDoc = parseMarkdown('<img alt="x src=https://evil.example/p.png" src="img/good.png" />\n');
+    assert.strictEqual(spoofDoc.content[0]?.content?.[0]?.attrs?.src, 'img/good.png');
+
+    const gtAltDoc = parseMarkdown('<img src="img/a.png" alt="a > b" width="50%" />\n');
+    assert.strictEqual(gtAltDoc.content[0]?.type, 'paragraph');
+    assert.strictEqual(gtAltDoc.content[0]?.content?.[0]?.type, 'image');
+  });
+
+  test('markdownToBacklog preserves linked images and classifyLinkHref blocks encoded backslashes', () => {
+    assert.strictEqual(
+      markdownToBacklog('[![alt](img/a.png)](https://x.com)'),
+      '[![alt](img/a.png)](https://x.com)',
+    );
+    assert.strictEqual(
+      classifyLinkHref('%5c%5cevil.com%5cshare%5cfoo.md').kind,
+      'unsafe',
+    );
+  });
+
+  test('sanitizeCss handles unclosed url/image-set, escaped hyphens, nested parens, and hex escapes', () => {
+    const unclosedUrlMd = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>.unclosed-url { background: url("https://evil.example/eof.png"</style>',
+      '',
+      '# Slide',
+      '',
+    ].join('\n');
+    const unclosedUrlOut = renderMarpPreviewFragment(unclosedUrlMd, { katexFontPath: 'vscode-webview://local/fonts' }) ?? '';
+    assert.ok(!/evil\.example/i.test(unclosedUrlOut), `must strip unclosed url(): ${unclosedUrlOut}`);
+
+    const unclosedIsMd = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>.unclosed-is { background: image-set("https://evil.example/is.png" 1x</style>',
+      '',
+      '# Slide',
+      '',
+    ].join('\n');
+    const unclosedIsOut = renderMarpPreviewFragment(unclosedIsMd, { katexFontPath: 'vscode-webview://local/fonts' }) ?? '';
+    assert.ok(!/evil\.example/i.test(unclosedIsOut), `must strip unclosed image-set(): ${unclosedIsOut}`);
+
+    const md = [
+      '---',
+      'marp: true',
+      '---',
+      '',
+      '<style>',
+      '.esc-h1 { background: image\\-set("https://evil.example/h1.png" 1x); }',
+      '.esc-h2 { background: image\\2d set("https://evil.example/h2.png" 1x); }',
+      '.esc-wk { background: \\-webkit\\-image\\-set("https://evil.example/wk.png" 1x); }',
+      '.esc-mb { \\-moz\\-binding: url("https://evil.example/mb.xml"); }',
+      '.nested { background: image-set(url("https://evil.example/nested.png") 1x); color: red; }',
+      '.nl::before { content: "\\a"; }',
+      '.nbsp::before { content: "\\a0"; }',
+      '.icon::before { content: "\\e001"; }',
+      '.qc::before { content: "\\\\a"; }',
+      '.q::before { content: "\\""; }',
+      '.esc\\.class { color: blue; }',
+      '</style>',
+      '',
+      '# Slide',
+      '',
+    ].join('\n');
+    const out = renderMarpPreviewFragment(md, { katexFontPath: 'vscode-webview://local/fonts' }) ?? '';
+    assert.ok(!/evil\.example/i.test(out), `must strip all evil.example URLs: ${out}`);
+    assert.ok(!out.includes('none 1x)'), `nested image-set must not leave stray ): ${out}`);
+    assert.ok(out.includes('color:red') || out.includes('color: red'), 'nested image-set must preserve following decl');
+    assert.ok(out.includes('content:"\\a"') || out.includes('content: "\\a"'), 'must preserve \\a hex escape');
+    assert.ok(out.includes('content:"\\a0"') || out.includes('content: "\\a0"'), 'must preserve \\a0 hex escape');
+    assert.ok(out.includes('content:"\\e001"') || out.includes('content: "\\e001"'), 'must preserve \\e001 hex escape');
+    assert.ok(out.includes('content:"\\\\a"') || out.includes('content: "\\\\a"'), 'must preserve \\\\a');
+    assert.ok(out.includes('content:"\\""') || out.includes('content: "\\""'), 'must preserve \\"');
+    assert.ok(out.includes('.esc\\.class'), 'must preserve escaped class selector');
+  });
+
+  test('webview CSSOM style guard and shared sanitizeCss block all P0-P3 CSS bypasses and stay linear', async () => {
+    const md = '```plantuml\nA -> B\n```\n';
+    const doc = parseMarkdown(md);
+    const harness = bootEditorWebviewInJsdom({
+      initMessage: {
+        docJson: JSON.stringify(doc),
+        markdownText: md,
+        editorMode: 'markdown',
+      },
+    });
+    try {
+      let req: { type?: string; id?: string } | undefined;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        req = harness.postedMessages.find((m) => m.type === 'renderPlantUml');
+        if (req) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(req && typeof req.id === 'string', 'webview should request PlantUML render');
+      harness.sendHostMessage({
+        type: 'plantUmlRendered',
+        id: req.id,
+        available: true,
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect id="r1" style="background:url(https://evil.example/x;y);behavior:url(#x);color:red"/><rect id="r2" style="background:url(https://evil.example/eof.png"/></svg>',
+      });
+      const r1 = harness.window.document.getElementById('r1') as unknown as {
+        style: { getPropertyValue: (p: string) => string };
+      } | null;
+      const r2 = harness.window.document.getElementById('r2') as unknown as {
+        style: { getPropertyValue: (p: string) => string };
+      } | null;
+      assert.ok(r1 && r2, 'PlantUML rects should be rendered');
+      assert.strictEqual(r1!.style.getPropertyValue('background'), '', 'semicolon-split url( must be blocked');
+      assert.strictEqual(r1!.style.getPropertyValue('behavior'), '', 'behavior property must be blocked');
+      assert.strictEqual(r1!.style.getPropertyValue('color'), 'red', 'safe declaration must still apply');
+      assert.strictEqual(r2!.style.getPropertyValue('background'), '', 'unclosed url( at EOF must be blocked');
+    } finally {
+      harness.dispose();
+    }
+
+    // P0: url() call-swallowing bypasses
+    const swallowCases = [
+      'section { content: "url(#"; background: url(https://evil.example/5); --x: ")"; }',
+      'section { --a: url(#(); background: url(https://evil.example/1); --b: ); }',
+      'section { --a: url(#\\(); background: url(https://evil.example/3); --b: ); }',
+      'section { --a: url(data:image/png;(); background: url(https://evil.example/9); --b: ); }',
+      '/* url(#( */ a { background: url(https://evil.example/4); } /* )) */',
+    ];
+    for (const c of swallowCases) {
+      assert.ok(
+        !/evil\.example/i.test(sanitizeCss(c, { allowDataImagesAndFonts: true })),
+        `sanitizeCss must block url() call-swallowing: ${c}`,
+      );
+    }
+
+    // P1: CRLF hex escape + P2: src() blocking + unclosed/escaped/nested image-set
+    const bypassCases = [
+      '.a{background:url("https://evil.example/x.png"',
+      '.a{background:image-set("https://evil.example/x.png" 1x',
+      '.a{background:image\\-set("https://evil.example/x.png" 1x)}',
+      '.a{background:image\\2d set("https://evil.example/x.png" 1x)}',
+      'a { background-image: image\\2d\r\nset("https://evil.example/6" 1x); }',
+      'a { background-image: \\2d\r\nwebkit\\2d\r\nimage\\2d\r\nset("https://evil.example/7" 1x); }',
+      'a { background-image: src("https://evil.example/8"); }',
+    ];
+    for (const c of bypassCases) {
+      assert.ok(!/evil\.example/i.test(sanitizeCss(c)), `sanitizeCss must block bypass: ${c}`);
+    }
+    assert.ok(!/moz-binding/i.test(sanitizeCss('a { \\2d\r\nmoz\\2d\r\nbinding: foo; }')));
+
+    const nestedOut = sanitizeCss('.a{background:image-set(url("https://evil.example/x.png") 1x);color:red}');
+    assert.ok(!/evil\.example/i.test(nestedOut) && !nestedOut.includes('none 1x)') && nestedOut.includes('color:red'));
+    assert.strictEqual(sanitizeCss('.a::before{content:"\\a"}'), '.a::before{content:"\\a"}');
+    assert.strictEqual(sanitizeCss('.a::before{content:"\\e001"}'), '.a::before{content:"\\e001"}');
+    assert.strictEqual(sanitizeCss('.a::before{content:"\\\\a"}'), '.a::before{content:"\\\\a"}');
+    assert.strictEqual(sanitizeCss('.a{fill:url(#grad-1)}'), '.a{fill:url(#grad-1)}');
+
+    // P1: O(n) performance check on adversarial inputs
+    const t0 = Date.now();
+    sanitizeCss('</st'.repeat(7000) + 'yle'.repeat(7000));
+    sanitizeCss('expression'.repeat(5000) + '(');
+    sanitizeHtml('<script '.repeat(40000));
+    sanitizeHtml('<scr'.repeat(40000) + '<script>' + 'ipt>'.repeat(40000));
+    const elapsed = Date.now() - t0;
+    assert.ok(elapsed < 500, `Expected linear-time sanitization (<500ms), got ${elapsed}ms`);
+  });
+
+  test('saveDocument handles failed file:// save once and untitled Save As succeeds without error', async () => {
+    const uri = vscode.Uri.parse('file:///tmp/save-fail-no-dup.md');
+    mockVscode.setMockFile(uri, '# initial\n');
+    const doc = await MarkdownDocument.create(uri, undefined);
+    assert.ok(doc, 'MarkdownDocument.create should succeed');
+    doc.applyRawSource('# dirty\n');
+    assert.strictEqual(doc.isDirty, true);
+
+    const mockApi = vscode as unknown as {
+      createMockExtensionContext: () => vscode.ExtensionContext;
+      createMockWebviewPanel: (vt: string, title: string) => vscode.WebviewPanel;
+    };
+    const ctx = mockApi.createMockExtensionContext();
+    const panel = mockApi.createMockWebviewPanel(MarkdownEditorProvider.viewType, 'save-fail-no-dup.md');
+    const provider = new MarkdownEditorProvider(
+      ctx,
+      {
+        updatePreview: () => {},
+        onDocumentClosed: () => {},
+      } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+    );
+
+    let saveCalls = 0;
+    const origSave = doc.save.bind(doc);
+    doc.save = async () => {
+      saveCalls++;
+      throw new Error('disk full');
+    };
+    const origExecute = vscode.commands.executeCommand;
+    vscode.commands.executeCommand = (async (cmd: string, ...args: unknown[]) => {
+      if (cmd === 'workbench.action.files.save') {
+        try {
+          await provider.saveCustomDocument(doc, {
+            isCancellationRequested: false,
+            onCancellationRequested: () => ({ dispose: () => {} }),
+          } as vscode.CancellationToken);
+        } catch {
+          // VS Code surfaces the error and leaves the document dirty.
+        }
+        return undefined;
+      }
+      return origExecute.call(vscode.commands, cmd, ...args);
+    }) as typeof vscode.commands.executeCommand;
+
+    const untitledUri = vscode.Uri.parse('untitled:Untitled-SaveAs.md');
+    const untitledDoc = await MarkdownDocument.create(untitledUri, undefined);
+    assert.ok(untitledDoc, 'untitled MarkdownDocument.create should succeed');
+    untitledDoc.applyRawSource('# unsaved\n');
+
+    try {
+      await provider.resolveCustomEditor(doc, panel, {} as vscode.CancellationToken);
+      await assert.rejects(
+        () => provider.saveDocument(doc),
+        /Save cancelled or failed/,
+      );
+      assert.strictEqual(saveCalls, 1, 'document.save() must not be called twice on failed file:// save');
+
+      // untitled Save As to a file:// destination clears dirty state
+      const destUri = vscode.Uri.parse('file:///tmp/untitled-saved.md');
+      await untitledDoc.saveAs(destUri, {
+        isCancellationRequested: false,
+        onCancellationRequested: () => ({ dispose: () => {} }),
+      } as vscode.CancellationToken);
+      assert.strictEqual(untitledDoc.isDirty, false, 'untitled Save As must clear isDirty on success');
+    } finally {
+      doc.save = origSave;
+      vscode.commands.executeCommand = origExecute;
+      panel.dispose();
+      untitledDoc.dispose();
+      doc.dispose();
+      for (const d of ctx.subscriptions) {
+        d.dispose();
+      }
+      mockVscode.clearMockFiles();
+    }
+  });
+
+  test('stripTagBlockLinear handles HTML5 end tags and preserves hyphenated tags like style-guide', () => {
+    assert.strictEqual(
+      sanitizeExportHtml('<script>alert(1)</script foo><p>ok</p>'),
+      '<p>ok</p>',
+    );
+    assert.strictEqual(
+      sanitizeExportHtml('<style>body{color:red}</style/bar><p>ok</p>'),
+      '<p>ok</p>',
+    );
+    assert.strictEqual(
+      sanitizeHtml('<script>alert(1)</script foo><p>ok</p>'),
+      '<p>ok</p>',
+    );
+    assert.strictEqual(
+      sanitizeExportHtml('<style-guide>x</style-guide><p>KEEP ME</p><style>body{color:red}</style>'),
+      'x<p>KEEP ME</p>',
+    );
   });
 });

@@ -85,14 +85,18 @@ export function buildModeSwitchMessages(
   docJson: string,
   markdownText: string,
   marpOptions?: MarpRenderOptions,
+  updateEpoch?: number,
 ): WebviewOutboundMessage[] {
-  const messages: WebviewOutboundMessage[] = [{ type: 'modeChanged', editorMode: mode }];
+  const epochField = updateEpoch !== undefined ? { updateEpoch } : {};
+  const messages: WebviewOutboundMessage[] = [
+    { type: 'modeChanged', editorMode: mode, ...epochField },
+  ];
   if (mode === 'preview') {
     messages.push(...buildPreviewProjectionMessages(mode, docJson, markdownText, marpOptions));
   } else if (shouldProjectDocJsonOnModeSwitch(mode)) {
-    messages.push({ type: 'docUpdated', docJson, markdownText });
+    messages.push({ type: 'docUpdated', docJson, markdownText, ...epochField });
   } else {
-    messages.push({ type: 'docUpdated', markdownText });
+    messages.push({ type: 'docUpdated', markdownText, ...epochField });
   }
   return messages;
 }

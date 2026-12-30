@@ -347,11 +347,16 @@ suite('mermaid-readable-viewport', () => {
       /padding\s*:\s*config\.flowchart\.padding|padding\s*:\s*15/.test(editorSrc),
       'both mermaid.initialize paths must pass flowchart.padding from config',
     );
-    // Both initializeMermaidTheme and registerMermaidThemeRuntime.initialize
+    // Both initial load (getMermaid) and runtime theme switch share applyMermaidThemeToInstance
     const initializeBlocks = editorSrc.match(/mermaid\.initialize\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
     assert.ok(
-      initializeBlocks.length >= 2,
-      'expected both mermaid.initialize call sites',
+      initializeBlocks.length >= 1,
+      'expected mermaid.initialize inside applyMermaidThemeToInstance',
+    );
+    const applyCalls = editorSrc.match(/applyMermaidThemeToInstance\s*\(/g) ?? [];
+    assert.ok(
+      applyCalls.length >= 3,
+      'expected applyMermaidThemeToInstance definition plus both initial and runtime call sites',
     );
     for (const block of initializeBlocks) {
       assert.ok(

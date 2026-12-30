@@ -9,7 +9,11 @@ import {
   resetDefaultPlantUmlRendererCache,
 } from '../utils/plantuml-renderer';
 import { isReadonly } from '../utils/readonly-state';
-import { checkTableLimits, convertTableToGfmAtIndex } from '../utils/table-convert';
+import {
+  checkTableLimits,
+  convertTableToGfmAtIndex,
+  inferTableFormat,
+} from '../utils/table-convert';
 import { type TablePipeAlignment } from '../utils/table-formatter';
 import { WYSIWYG_VIEW_TYPE } from '../utils/editor-switch-guard';
 import {
@@ -82,7 +86,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   private readonly _minUpdateEpoch = new Map<string, number>();
   private readonly _fileWatchers = new Map<string, vscode.FileSystemWatcher>();
   private readonly _reloadDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readonly _savingUris = new Set<string>();
+  private readonly _savingCounts = new Map<string, number>();
+  private readonly _saveAttemptCounts = new Map<string, number>();
   private readonly _selfSaveSuppressUntil = new Map<string, number>();
   private readonly _messageQueues = new Map<string, Promise<void>>();
   private readonly _vscodeEditStates = new Map<
@@ -126,6 +131,21 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this.context.subscriptions.push(
       this._onDidChangeCustomDocument,
       this._statusBarItem,
+      ...((
+        vscode.workspace as unknown as {
+          onDidGrantWorkspaceTrust?: (listener: () => void) => vscode.Disposable;
+        }
+      ).onDidGrantWorkspaceTrust
+        ? [
+            (
+              vscode.workspace as unknown as {
+                onDidGrantWorkspaceTrust: (listener: () => void) => vscode.Disposable;
+              }
+            ).onDidGrantWorkspaceTrust(() => {
+              resetDefaultPlantUmlRendererCache();
+            }),
+          ]
+        : []),
       vscode.window.onDidChangeActiveTextEditor((editor) => {
         if (editor) {
           this._activeUriKey = undefined;
@@ -185,6 +205,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             entry.resolve();
           }
           this._pendingSaveFlushes.clear();
+          this._savingCounts.clear();
+          this._selfSaveSuppressUntil.clear();
+          this._saveAttemptCounts.clear();
           for (const entry of this._pendingDiagnostics.values()) {
             clearTimeout(entry.timer);
             entry.reject(new Error('Editor provider disposed before diagnostic response'));
@@ -200,7 +223,11 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     openContext: vscode.CustomDocumentOpenContext,
     _token: vscode.CancellationToken,
   ): Promise<MarkdownDocument> {
-    const doc = await MarkdownDocument.create(uri, openContext.backupId);
+    const doc = await MarkdownDocument.create(
+      uri,
+      openContext.backupId,
+      openContext.untitledDocumentData,
+    );
     if (!doc) {
       logError(
         `openCustomDocument fallback empty document for ${uri.toString()}`,
@@ -543,12 +570,13 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       clearTimeout(timer);
       this._reloadDebounceTimers.delete(key);
     }
-    this._savingUris.delete(key);
+    this._savingCounts.delete(key);
     this._selfSaveSuppressUntil.delete(key);
+    this._saveAttemptCounts.delete(key);
   }
 
   private isSelfSaveSuppressed(key: string): boolean {
-    if (this._savingUris.has(key)) {
+    if ((this._savingCounts.get(key) ?? 0) > 0) {
       return true;
     }
     const until = this._selfSaveSuppressUntil.get(key);
@@ -609,10 +637,14 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     destination: vscode.Uri | undefined,
     cancellation: vscode.CancellationToken,
   ): Promise<void> {
+    const docKey = document.uri.toString();
+    const isSameFile = !destination || destination.toString() === docKey;
+    if (isSameFile || document.uri.scheme === 'untitled') {
+      this._saveAttemptCounts.set(docKey, (this._saveAttemptCounts.get(docKey) ?? 0) + 1);
+    }
     if (cancellation.isCancellationRequested) {
       return;
     }
-    const docKey = document.uri.toString();
     const pendingClean = this._cleanSyncPromises.get(docKey);
     if (pendingClean) {
       await pendingClean.catch(() => undefined);
@@ -621,9 +653,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     if (cancellation.isCancellationRequested) {
       return;
     }
-    const isSameFile = !destination || destination.toString() === docKey;
     if (isSameFile) {
-      this._savingUris.add(docKey);
+      this._savingCounts.set(docKey, (this._savingCounts.get(docKey) ?? 0) + 1);
     }
     try {
       if (destination) {
@@ -638,7 +669,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       }
     } finally {
       if (isSameFile) {
-        this._savingUris.delete(docKey);
+        const nextCount = (this._savingCounts.get(docKey) ?? 1) - 1;
+        if (nextCount > 0) {
+          this._savingCounts.set(docKey, nextCount);
+        } else {
+          this._savingCounts.delete(docKey);
+        }
         this._selfSaveSuppressUntil.set(
           docKey,
           Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS,
@@ -663,6 +699,34 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   }
 
   async saveDocument(document: MarkdownDocument): Promise<void> {
+    const key = document.uri.toString();
+    if (this.findActivePanel(key)) {
+      const wasInFlight = (this._savingCounts.get(key) ?? 0) > 0;
+      const saveAttemptsBefore = this._saveAttemptCounts.get(key) ?? 0;
+      let commandRan = false;
+      try {
+        await vscode.commands.executeCommand('workbench.action.files.save');
+        commandRan = true;
+      } catch {
+        // Fallback below when command is unavailable (e.g. unit tests)
+      }
+      if (!document.isDirty) {
+        return;
+      }
+      const attemptedViaCommand = (this._saveAttemptCounts.get(key) ?? 0) > saveAttemptsBefore;
+      // If VS Code already attempted the save, the panel closed mid-save, or an untitled
+      // Save As was cancelled, do not fall through to saveCustomDocument.
+      if (
+        attemptedViaCommand ||
+        !this._openDocuments.has(key) ||
+        (commandRan &&
+          (document.uri.scheme === 'untitled' ||
+            (this._savingCounts.get(key) ?? 0) > 0 ||
+            wasInFlight))
+      ) {
+        throw new Error('Save cancelled or failed.');
+      }
+    }
     const cts = new vscode.CancellationTokenSource();
     try {
       await this.saveCustomDocument(document, cts.token);
@@ -783,6 +847,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       if (activeTab.input.viewType === MarkdownEditorProvider.viewType) {
         return activeTab.input.uri;
       }
+      return undefined;
+    }
+    if (activeTab?.input !== undefined || vscode.window.activeTextEditor) {
+      return undefined;
     }
     const activePanel = this.findActivePanel();
     if (activePanel) {
@@ -1011,6 +1079,13 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
     const mode = this.modeStateForPanel(document, panel).mode;
     if (mode === 'preview') {
+      if (options?.updateEpoch !== undefined) {
+        this.postMessage(panel.webview, {
+          type: 'modeChanged',
+          editorMode: mode,
+          updateEpoch: options.updateEpoch,
+        });
+      }
       this.postPreviewProjection(document, panel.webview, mode);
     } else {
       this.postDisplayMessage(document, panel.webview, {
@@ -1084,6 +1159,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           readonly,
           editorMode: modeState.mode,
           tablePipeAlignment: document.getTablePipeAlignment(),
+          ...(this._minUpdateEpoch.get(document.uri.toString()) !== undefined
+            ? { updateEpoch: this._minUpdateEpoch.get(document.uri.toString()) }
+            : {}),
         });
         this.postThemeUpdated(panel.webview);
         if (modeState.mode === 'preview') {
@@ -1122,11 +1200,13 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         {
           const next = modeState.setMode(message.editorMode);
+          const minEpoch = this._minUpdateEpoch.get(document.uri.toString());
           for (const outbound of buildModeSwitchMessages(
             next,
             document.docJson,
             document.markdownText,
             buildMarpRenderOptions(this.context.extensionUri, panel.webview, vscode.Uri.joinPath),
+            minEpoch,
           )) {
             this.postDisplayMessage(document, panel.webview, outbound);
           }
@@ -1227,7 +1307,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'insertToc':
-        if (readonly) {
+        if (readonly || !acceptsWebviewContentUpdate(modeState.mode)) {
           return;
         }
         {
@@ -1242,7 +1322,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
-              origin: 'raw',
             });
             this.afterDocumentEdit(document, panel, false);
           }
@@ -1438,10 +1517,16 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     if (typeof message.id !== 'string' || typeof message.source !== 'string') {
       return;
     }
+    if ((vscode.workspace as { isTrusted?: boolean }).isTrusted === false) {
+      this.postMessage(panel.webview, {
+        type: 'plantUmlRendered',
+        id: message.id,
+        svg: '',
+        available: false,
+      });
+      return;
+    }
     const renderer = getDefaultPlantUmlRenderer(() => {
-      if ((vscode.workspace as { isTrusted?: boolean }).isTrusted === false) {
-        return {};
-      }
       const config = vscode.workspace.getConfiguration('md-wysiwyg-editor');
       return {
         jarPath: config.get<string>('plantuml.jarPath', ''),
@@ -1475,6 +1560,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
       return;
     }
+    const initialText = document.markdownText;
     // Show modal warning OUTSIDE _messageQueues so edits and saves are not blocked.
     const answer = await vscode.window.showWarningMessage(
       'リッチ内容（改行・リスト・チェックボックス等）はプレーンテキストに flatten されます。続行しますか？',
@@ -1495,8 +1581,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
         return;
       }
+      const currentMinEpoch = this._minUpdateEpoch.get(key) ?? 0;
+      const docChangedDuringModal = document.markdownText !== initialText;
+      const messageEpochStale =
+        typeof message.epoch === 'number' && !shouldAcceptWebviewUpdate(message.epoch, currentMinEpoch);
       let source = document.doc;
-      if (typeof message.docJson === 'string') {
+      if (!docChangedDuringModal && !messageEpochStale && typeof message.docJson === 'string') {
         try {
           source = jsonToDoc(message.docJson);
         } catch (err) {
@@ -1505,13 +1595,28 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           return;
         }
       }
-      if (typeof message.epoch === 'number') {
-        this._minUpdateEpoch.set(key, message.epoch);
+      const targetTable = source.content.filter((n) => n.type === 'table')[message.tableIndex];
+      if (!targetTable || inferTableFormat(targetTable.attrs) !== 'html') {
+        this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+        return;
       }
+      const nextEpoch = Math.max(currentMinEpoch, message.epoch ?? 0) + 1;
+      this._minUpdateEpoch.set(key, nextEpoch);
       document.updateDoc(
         convertTableToGfmAtIndex(source, message.tableIndex),
         'Convert table to GFM',
+        { syncWebview: false },
       );
+      const panels = this._panelsByUri.get(key);
+      if (panels) {
+        for (const p of panels) {
+          this.projectDocumentToPanel(document, p, { updateEpoch: nextEpoch });
+        }
+      }
+      void this.marpManager.updatePreview(document.uri, document.markdownText);
+      if (this._activeUriKey === key) {
+        this.updateStatusBar();
+      }
     });
     this._messageQueues.set(key, next);
     await next;
@@ -1523,7 +1628,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     message: Extract<WebviewInboundMessage, { type: 'pasteImage' }>,
     readonly: boolean,
   ): Promise<void> {
-    if (readonly) {
+    if (readonly || !acceptsWebviewContentUpdate(this.modeStateForPanel(document, panel).mode)) {
       return;
     }
 

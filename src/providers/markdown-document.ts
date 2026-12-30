@@ -13,14 +13,14 @@ import { MAX_UNDO_HISTORY } from '../utils/undo-grouping';
 import { normalizeTablePipeAlignment, type TablePipeAlignment } from '../utils/table-formatter';
 import type { EditorSelectionSnapshot } from '../webviews/messages';
 
-export interface UpdateDocOptions {
+interface UpdateDocOptions {
   syncWebview?: boolean;
   undoGroupId?: string;
   selectionBefore?: EditorSelectionSnapshot;
   selectionAfter?: EditorSelectionSnapshot;
 }
 
-export interface UndoRedoContext {
+interface UndoRedoContext {
   selection?: EditorSelectionSnapshot;
   isUndoRedo: true;
 }
@@ -43,13 +43,19 @@ export class MarkdownDocument implements vscode.CustomDocument {
   static async create(
     uri: vscode.Uri,
     backupId: string | undefined,
+    untitledDocumentData?: Uint8Array,
   ): Promise<MarkdownDocument | undefined> {
     if (uri.scheme === 'untitled' && !backupId) {
       const existing = vscode.workspace.textDocuments.find(
         (d) => d.uri.toString() === uri.toString(),
       );
-      const initialText = existing ? existing.getText() : '';
-      return new MarkdownDocument(uri, Buffer.from(initialText, 'utf8'));
+      if (existing) {
+        return new MarkdownDocument(uri, Buffer.from(existing.getText(), 'utf8'));
+      }
+      if (untitledDocumentData) {
+        return new MarkdownDocument(uri, untitledDocumentData);
+      }
+      return new MarkdownDocument(uri, Buffer.from('', 'utf8'));
     }
     try {
       const source = backupId ? vscode.Uri.parse(backupId) : uri;
@@ -218,7 +224,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
       void vscode.window.showErrorMessage('Failed to save: file write error');
       throw error;
     }
-    if (targetResource.toString() === this._uri.toString()) {
+    if (targetResource.toString() === this._uri.toString() || this._uri.scheme === 'untitled') {
       this._markdownText = output;
       this._isDirty = false;
       this._savedMarkdownText = output;
@@ -283,7 +289,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
     const serialized = serializeMarkdown(this._doc, this.getSerializeOptions());
     const output = this._preserveRawText ? this._markdownText : serialized;
-    this._markdownText = output;
     await vscode.workspace.fs.writeFile(destination, Buffer.from(output, 'utf8'));
   }
 
@@ -447,7 +452,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     const effectiveMarkdownText = matchesSaved ? this._savedMarkdownText : serialized;
 
     this._markdownText = effectiveMarkdownText;
-    this._preserveRawText = false;
+    this._preserveRawText = matchesSaved;
     this.commitHistoryEdit(
       label,
       {
@@ -459,7 +464,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
       {
         doc: newDoc,
         markdownText: effectiveMarkdownText,
-        preserveRawText: false,
+        preserveRawText: matchesSaved,
         selection: options?.selectionAfter,
       },
       options,

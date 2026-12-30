@@ -30,7 +30,7 @@ import {
   handleSmartUrlPaste,
   type OutlineHeadingItem,
 } from "../src/utils/editor-assist";
-import { escapeHtml } from "../src/utils/sanitize";
+import { escapeHtml, sanitizeCss } from "../src/utils/sanitize";
 import { classifyLinkHref } from "../src/utils/link-navigation";
 import {
   detectSlashTrigger,
@@ -354,19 +354,6 @@ async function ensureElkLayoutRegistered(source: string): Promise<void> {
 }
 
 /**
- * Strip dangerous CSS constructs before Host-nonce reinjection (AD-002).
- * Does not pass through arbitrary user/Mermaid-source CSS via HTML string concat.
- */
-function sanitizeMermaidPresentationCss(css: string): string {
-  return css
-    .replace(/@import\b[^;]*;?/gi, "")
-    .replace(/expression\s*\(/gi, "(")
-    .replace(/javascript\s*:/gi, "")
-    .replace(/-moz-binding\s*:/gi, "moz-binding-blocked:")
-    .replace(/behavior\s*:/gi, "behavior-blocked:");
-}
-
-/**
  * Extract Mermaid presentation <style> from render SVG; reinject under .mermaid-preview
  * with Host-identical CSP nonce (AD-002). SVG inline styles are CSP-blocked without nonce.
  */
@@ -375,7 +362,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
   const svgWithoutStyles = svg.replace(
     /<style[^>]*>([\s\S]*?)<\/style>/gi,
     (_match, css: string) => {
-      const cleaned = sanitizeMermaidPresentationCss(css);
+      const cleaned = sanitizeCss(css);
       if (cleaned.trim()) {
         styleChunks.push(cleaned);
       }
@@ -519,23 +506,7 @@ registerMermaidThemeRuntime({
   initialize: (config: MermaidThemeConfig) => {
     latestMermaidThemeConfig = config;
     if (mermaidInstance) {
-      const mermaid = mermaidInstance;
-      try {
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: config.theme as any,
-          themeVariables: config.themeVariables,
-          securityLevel: "strict",
-          suppressErrorRendering: true,
-          flowchart: {
-            wrappingWidth: config.flowchart.wrappingWidth,
-            padding: config.flowchart.padding,
-            htmlLabels: true,
-          },
-        });
-      } catch (err) {
-        console.error("Mermaid runtime initialization failed:", err);
-      }
+      applyMermaidThemeToInstance(mermaidInstance, config);
     }
   },
   scheduleRerender: scheduleMermaidThemeRerender,
@@ -564,6 +535,7 @@ let suppressRawUpdate = false;
 let isEditorInitialized = false;
 let latestMarkdownText = "";
 let rawSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let rawOutlineTimer: ReturnType<typeof setTimeout> | undefined;
 let rawUpdateTimer: ReturnType<typeof setTimeout> | undefined;
 const VISUAL_UPDATE_DEBOUNCE_MS = 120;
 let visualUpdateTimer: ReturnType<typeof setTimeout> | undefined;
@@ -684,6 +656,28 @@ const HtmlTableExtension = Extension.create({
   },
 });
 
+function extractEditableText(el: HTMLElement): string {
+  let result = "";
+  el.childNodes.forEach((child, idx) => {
+    if (child.nodeType === Node.TEXT_NODE) {
+      result += child.textContent ?? "";
+    } else if (child instanceof HTMLElement) {
+      const tag = child.tagName.toUpperCase();
+      if (tag === "BR") {
+        result += "\n";
+      } else if (tag === "DIV" || tag === "P") {
+        if (idx > 0 && !result.endsWith("\n")) {
+          result += "\n";
+        }
+        result += extractEditableText(child);
+      } else {
+        result += extractEditableText(child);
+      }
+    }
+  });
+  return result;
+}
+
 const FrontmatterNode = TipTapNode.create({
   name: "frontmatter",
   group: "block",
@@ -723,6 +717,7 @@ const FrontmatterNode = TipTapNode.create({
 
       let isFmComposing = false;
       let fmInputTimer: ReturnType<typeof setTimeout> | undefined;
+      let lastNodeText = (node.attrs.text as string) ?? "";
 
       const syncAttrs = () => {
         if (readonly || editorMode !== "markdown") {
@@ -732,7 +727,7 @@ const FrontmatterNode = TipTapNode.create({
           clearTimeout(fmInputTimer);
           fmInputTimer = undefined;
         }
-        const next = code.textContent ?? "";
+        const next = extractEditableText(code);
         const pos = getPos();
         if (typeof pos !== "number") {
           return;
@@ -740,8 +735,10 @@ const FrontmatterNode = TipTapNode.create({
         const currentText =
           (tiptapEditor.state.doc.nodeAt(pos)?.attrs?.text as string | undefined) ?? "";
         if (next === currentText) {
+          lastNodeText = next;
           return;
         }
+        lastNodeText = next;
         tiptapEditor.commands.command(({ tr }) => {
           tr.setNodeMarkup(pos, undefined, { text: next });
           return true;
@@ -754,6 +751,30 @@ const FrontmatterNode = TipTapNode.create({
         code.contentEditable = editable ? "true" : "false";
       };
       refreshEditable();
+
+      code.addEventListener("keydown", (event: KeyboardEvent) => {
+        if (readonly || editorMode !== "markdown") {
+          return;
+        }
+        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount > 0) {
+            const range = sel.getRangeAt(0);
+            if (!code.contains(range.commonAncestorContainer)) {
+              return;
+            }
+            range.deleteContents();
+            const nl = document.createTextNode("\n");
+            range.insertNode(nl);
+            range.setStartAfter(nl);
+            range.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          code.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
 
       code.addEventListener("compositionstart", () => {
         isFmComposing = true;
@@ -783,16 +804,23 @@ const FrontmatterNode = TipTapNode.create({
           if (updatedNode.type.name !== "frontmatter") {
             return false;
           }
-          if (fmInputTimer) {
-            clearTimeout(fmInputTimer);
-            fmInputTimer = undefined;
-          }
           const text = (updatedNode.attrs.text as string) ?? "";
-          if (code.textContent !== text) {
-            code.textContent = text;
+          if (text !== lastNodeText) {
+            if (fmInputTimer) {
+              clearTimeout(fmInputTimer);
+              fmInputTimer = undefined;
+            }
+            lastNodeText = text;
+            if (extractEditableText(code) !== text) {
+              code.textContent = text;
+            }
           }
           refreshEditable();
           return true;
+        },
+        stopEvent(event: Event) {
+          const target = event.target as Node | null;
+          return !!target && code.contains(target);
         },
         ignoreMutation() {
           return true;
@@ -815,7 +843,10 @@ const HtmlBlockNode = TipTapNode.create({
   selectable: true,
   addAttributes() {
     return {
-      html: { default: "" },
+      html: {
+        default: "",
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-html") ?? "",
+      },
     };
   },
   parseHTML() {
@@ -899,6 +930,82 @@ function createCodeBlockPreviewNodeView(options: {
   };
 }
 
+function isSafeCssDeclarationValue(value: string): boolean {
+  if (
+    value.includes("\\") ||
+    /(?:expression\s*\(|javascript\s*:|(?:-webkit-)?image-set\s*\(|src\s*\()/i.test(
+      value,
+    )
+  ) {
+    return false;
+  }
+  const urlHeadRe = /url\s*\(/gi;
+  let m: RegExpExecArray | null;
+  while ((m = urlHeadRe.exec(value)) !== null) {
+    const start = m.index + m[0].length;
+    const closeIdx = value.indexOf(")", start);
+    if (closeIdx === -1) {
+      return false;
+    }
+    const inner = value.slice(start, closeIdx);
+    if (inner.includes("(")) {
+      return false;
+    }
+    const cleaned = inner.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+    if (!cleaned.startsWith("#")) {
+      return false;
+    }
+    urlHeadRe.lastIndex = closeIdx + 1;
+  }
+  return true;
+}
+
+function renderSanitizedWithCssomStyles(
+  target: HTMLElement,
+  sanitizedHtml: string,
+): void {
+  const template = document.createElement("template");
+  template.innerHTML = sanitizedHtml;
+  const pendingStyles: Array<{ el: HTMLElement | SVGElement; cssText: string }> = [];
+  template.content.querySelectorAll("[style]").forEach((node) => {
+    const cssText = node.getAttribute("style") ?? "";
+    node.removeAttribute("style");
+    if (cssText) {
+      pendingStyles.push({ el: node as HTMLElement | SVGElement, cssText });
+    }
+  });
+  target.textContent = "";
+  target.appendChild(template.content);
+  for (const { el, cssText } of pendingStyles) {
+    for (const decl of cssText.split(";")) {
+      const colonIdx = decl.indexOf(":");
+      if (colonIdx <= 0) {
+        continue;
+      }
+      const prop = decl.slice(0, colonIdx).trim();
+      const rawVal = decl.slice(colonIdx + 1).trim();
+      const propLower = prop.toLowerCase();
+      if (
+        !prop ||
+        !rawVal ||
+        !/^[a-z-]+$/i.test(prop) ||
+        propLower === "behavior" ||
+        propLower === "-moz-binding"
+      ) {
+        continue;
+      }
+      const importantMatch = /!\s*important\s*$/i.exec(rawVal);
+      const val = importantMatch
+        ? rawVal.slice(0, importantMatch.index).trim()
+        : rawVal;
+      const priority = importantMatch ? "important" : "";
+      if (val && isSafeCssDeclarationValue(val)) {
+        el.style?.setProperty(prop, val, priority);
+      }
+    }
+  }
+}
+
 /**
  * CodeBlock with Mermaid NodeView so fence source stays a TipTap node and
  * ordinary text edits do not wipe the diagram via lossy HTML round-trip.
@@ -926,9 +1033,12 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 displayMode: true,
                 throwOnError: false,
               });
-              preview.innerHTML = DOMPurify.sanitize(html, {
-                USE_PROFILES: { svg: true, html: true },
-              });
+              renderSanitizedWithCssomStyles(
+                preview,
+                DOMPurify.sanitize(html, {
+                  USE_PROFILES: { svg: true, html: true },
+                }),
+              );
             } catch (err) {
               preview.innerHTML = `<div class="katex-error">${escapeHtml(String(err))}</div>`;
             }
@@ -953,7 +1063,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           }
           previewRef.style.display = "";
           if (svg) {
-            previewRef.innerHTML = sanitizePlantUmlSvg(svg);
+            renderSanitizedWithCssomStyles(previewRef, sanitizePlantUmlSvg(svg));
           } else {
             previewRef.innerHTML =
               '<div class="plantuml-error">PlantUML render error</div>';
@@ -979,6 +1089,9 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
               setTimeout(() => {
                 plantUmlTimers.delete(viewId);
                 if (!source.trim()) {
+                  if (latestPlantUmlReqId) {
+                    plantUmlCallbacks.delete(latestPlantUmlReqId);
+                  }
                   latestPlantUmlReqId = "";
                   preview.style.display = "none";
                   preview.innerHTML = "";
@@ -1093,7 +1206,11 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         }
       };
 
+      let destroyed = false;
       const fit = (): void => {
+        if (destroyed) {
+          return;
+        }
         if (viewport.clientWidth > 16 && viewport.clientHeight > 16) {
           const svgEl = preview.querySelector("svg");
           if (svgEl) {
@@ -1176,6 +1293,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         mermaidTimers.set(
           viewId,
           setTimeout(async () => {
+            mermaidTimers.delete(viewId);
+            if (destroyed) {
+              return;
+            }
             try {
               const renderSource = buildMermaidRenderSource(source);
               if (!renderSource.trim()) {
@@ -1184,13 +1305,19 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 return;
               }
               await ensureElkLayoutRegistered(renderSource);
+              if (destroyed) {
+                return;
+              }
               const mermaid = await getMermaid();
+              if (destroyed) {
+                return;
+              }
               const renderId = `${viewId}-svg-${++renderSeq}`;
               const thisSeq = renderSeq;
 
               const { svg: renderedSvg } = await queueMermaidRender(
                 async () => {
-                  if (thisSeq !== renderSeq) {
+                  if (destroyed || thisSeq !== renderSeq) {
                     throw new Error("__MERMAID_RENDER_SUPERSEDED__");
                   }
                   try {
@@ -1207,7 +1334,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 },
               );
 
-              if (thisSeq !== renderSeq) {
+              if (destroyed || thisSeq !== renderSeq) {
                 return;
               }
 
@@ -1226,7 +1353,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 fit();
               });
             } catch (err) {
-              if (String(err).includes("__MERMAID_RENDER_SUPERSEDED__")) {
+              if (destroyed || String(err).includes("__MERMAID_RENDER_SUPERSEDED__")) {
                 return;
               }
               preview.innerHTML = `<div class="mermaid-error">${escapeHtml(String(err))}</div>`;
@@ -1278,6 +1405,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           return !target || !code.contains(target);
         },
         destroy: () => {
+          destroyed = true;
           renderSeq++;
           code.removeEventListener("input", onSourceInput);
           resizeObserver?.disconnect();
@@ -1325,6 +1453,7 @@ function sanitizePlantUmlSvg(svg: string): string {
     USE_PROFILES: { svg: true, svgFilters: true, html: true },
     ADD_TAGS: ["foreignObject"],
     ADD_ATTR: ["xmlns"],
+    FORBID_TAGS: ["form", "input", "textarea", "button", "select", "option"],
     HTML_INTEGRATION_POINTS: { foreignobject: true },
   });
 }
@@ -2000,15 +2129,26 @@ function updateRawLineNumbers(activeLine?: number): void {
     activeLine ?? computeLineColumnFromOffset(text, raw.selectionStart).line;
 
   if (lineCount !== lastRawLineCount) {
-    const frag = document.createDocumentFragment();
-    for (let i = 1; i <= lineCount; i++) {
-      const div = document.createElement("div");
-      div.className = i === currentLine ? "line-num active-line" : "line-num";
-      div.textContent = String(i);
-      frag.appendChild(div);
+    if (lineCount > lastRawLineCount) {
+      const frag = document.createDocumentFragment();
+      for (let i = lastRawLineCount + 1; i <= lineCount; i++) {
+        const div = document.createElement("div");
+        div.className = "line-num";
+        div.textContent = String(i);
+        frag.appendChild(div);
+      }
+      gutter.appendChild(frag);
+    } else {
+      while (gutter.children.length > lineCount && gutter.lastElementChild) {
+        gutter.removeChild(gutter.lastElementChild);
+      }
     }
-    gutter.textContent = "";
-    gutter.appendChild(frag);
+    if (lastRawActiveLine >= 1 && lastRawActiveLine <= gutter.children.length) {
+      gutter.children[lastRawActiveLine - 1]?.classList.remove("active-line");
+    }
+    if (currentLine >= 1 && currentLine <= gutter.children.length) {
+      gutter.children[currentLine - 1]?.classList.add("active-line");
+    }
     lastRawLineCount = lineCount;
     lastRawActiveLine = currentLine;
   } else if (currentLine !== lastRawActiveLine) {
@@ -2126,6 +2266,10 @@ function setActiveOutlineItem(index: number): void {
 }
 
 function renderOutline(force = false): void {
+  if (rawOutlineTimer) {
+    clearTimeout(rawOutlineTimer);
+    rawOutlineTimer = undefined;
+  }
   if (!isOutlineOpen && !force) {
     return;
   }
@@ -2904,7 +3048,17 @@ function applyPreviewMarpHtml(html: string): void {
   const editorEl = getEditorRoot();
   previewSurface = "marp";
   if (marpRoot) {
-    marpRoot.innerHTML = html;
+    const styleChunks: string[] = [];
+    const htmlWithoutStyles = html.replace(
+      /<style\b[^>]*>([\s\S]*?)<\/style>/gi,
+      (_m, css: string) => {
+        styleChunks.push(css);
+        return "";
+      },
+    );
+    const marpStyleEl = getOrCreateNonceStyle("preview-marp-style");
+    marpStyleEl.textContent = styleChunks.join("\n");
+    marpRoot.innerHTML = htmlWithoutStyles;
     marpRoot.classList.remove("hidden");
   }
   if (editorEl) {
@@ -2918,6 +3072,7 @@ function applyPreviewTipTap(): void {
   const marpRoot = document.getElementById("preview-marp-root");
   const editorEl = getEditorRoot();
   previewSurface = "tiptap";
+  document.getElementById("preview-marp-style")?.remove();
   if (marpRoot) {
     marpRoot.innerHTML = "";
     marpRoot.classList.add("hidden");
@@ -2954,7 +3109,7 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
     if (!code) {
       return;
     }
-    const next = code.textContent ?? "";
+    const next = extractEditableText(code);
     const current = (node.attrs.text as string) ?? "";
     if (next !== current) {
       tr.setNodeMarkup(pos, undefined, { text: next });
@@ -3002,6 +3157,7 @@ function setModeUi(mode: EditorMode): void {
   const marpRoot = document.getElementById("preview-marp-root");
 
   if (mode !== "preview") {
+    document.getElementById("preview-marp-style")?.remove();
     if (marpRoot) {
       marpRoot.innerHTML = "";
       marpRoot.classList.add("hidden");
@@ -3092,6 +3248,12 @@ function getFindWidget(): FindWidget {
     findWidget.onMutate = () => {
       if (editorMode === "markdown") {
         postDocUpdate();
+      } else if (editorMode === "raw") {
+        pendingRawGroupId = rawUndoTracker.nextGroupId({
+          kind: "command",
+          timestamp: Date.now(),
+        });
+        flushPendingRawUpdate(true);
       }
     };
   }
@@ -4424,6 +4586,21 @@ function attachCommonHandlers(): void {
       flushActiveEditorEdits(true);
     }
   });
+  window.addEventListener("resize", () => {
+    hideImagePopover();
+    hideLinkPopover();
+    hideSlashMenu();
+  });
+  document.getElementById("editor")?.addEventListener(
+    "scroll",
+    () => {
+      hideImagePopover();
+      hideLinkPopover();
+      hideSlashMenu();
+    },
+    { passive: true },
+  );
+  attachPasteHandler();
 }
 
 function ensureTipTapInitialized(): void {
@@ -5124,7 +5301,13 @@ function attachRawEditorHandlers(): void {
     triggerRawUpdate(false);
     updateRawLineNumbers();
     scheduleCursorStatusUpdate();
-    renderOutline();
+    if (rawOutlineTimer) {
+      clearTimeout(rawOutlineTimer);
+    }
+    rawOutlineTimer = setTimeout(() => {
+      rawOutlineTimer = undefined;
+      renderOutline();
+    }, 150);
   });
 
   raw.addEventListener("scroll", () => {
@@ -5134,9 +5317,16 @@ function attachRawEditorHandlers(): void {
     }
   });
 
-  const syncRawCursorAndStatus = (): void => {
+  const syncRawCursorAndStatus = (event?: Event): void => {
     if (editorMode === "raw") {
-      updateRawLineNumbers();
+      const isNavKey =
+        event?.type === "keyup" &&
+        /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(
+          (event as KeyboardEvent).key,
+        );
+      if (event?.type !== "keyup" || isNavKey) {
+        updateRawLineNumbers();
+      }
       scheduleCursorStatusUpdate();
       updateActiveOutlineFromPosition();
     }
@@ -6082,7 +6272,11 @@ function attachTableContextMenuHandlers(): void {
     }
     const target = event.target as HTMLElement | null;
     const cell = target?.closest("td, th");
-    if (!cell) {
+    const isEditableTableCell =
+      !!cell &&
+      !!cell.closest("#editor .ProseMirror table") &&
+      !cell.closest("[data-html-block], .mermaid-preview, .plantuml-preview");
+    if (!isEditableTableCell) {
       closeTableContextMenu();
       return;
     }
@@ -6090,7 +6284,7 @@ function attachTableContextMenuHandlers(): void {
     event.preventDefault();
     event.stopPropagation();
 
-    const payload = getSelectedClipboardPayload();
+    let payload = getSelectedClipboardPayload();
     if (!payload) {
       const pos = editor.view.posAtCoords({
         left: event.clientX,
@@ -6100,6 +6294,15 @@ function attachTableContextMenuHandlers(): void {
         editor.chain().focus().setTextSelection(pos.pos).run();
       } else {
         editor.chain().focus().run();
+      }
+    } else if (!editor.isActive("table")) {
+      const pos = editor.view.posAtCoords({
+        left: event.clientX,
+        top: event.clientY,
+      });
+      if (pos) {
+        editor.chain().focus().setTextSelection(pos.pos).run();
+        payload = null;
       }
     }
 
@@ -6126,7 +6329,20 @@ function attachPasteHandler(): void {
   }
   pasteHandlerAttached = true;
   document.addEventListener("paste", (event) => {
-    if (readonly || editorMode !== "markdown" || !event.clipboardData) {
+    if (
+      event.defaultPrevented ||
+      readonly ||
+      (editorMode !== "markdown" && editorMode !== "raw") ||
+      !event.clipboardData
+    ) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest?.(
+        "#find-widget input, #link-input-bar input, #image-popover input",
+      )
+    ) {
       return;
     }
 
@@ -6135,7 +6351,7 @@ function attachPasteHandler(): void {
     // 同時にプレビュー用 image/png が含まれることがあるが、テキストがある場合は通常ペーストへ委譲する。
     const clipboardData = event.clipboardData;
     if (shouldDelegateToTextPaste(clipboardData)) {
-      if (editor) {
+      if (editorMode === "markdown" && editor) {
         const plainText = clipboardData.getData("text/plain") ?? "";
         const htmlText = clipboardData.getData("text/html") ?? "";
         const inCodeBlock = editor.isActive("codeBlock");
@@ -6264,7 +6480,18 @@ window.addEventListener("message", (event) => {
       }
       latestMarkdownText = message.markdownText ?? "";
       editorMode = message.editorMode ?? "markdown";
-      const parsedDoc = JSON.parse(message.docJson) as TipTapDoc;
+      if (typeof message.updateEpoch === "number") {
+        updateEpoch = Math.max(updateEpoch, message.updateEpoch);
+      }
+      if (typeof message.docJson !== "string") {
+        break;
+      }
+      let parsedDoc: TipTapDoc;
+      try {
+        parsedDoc = JSON.parse(message.docJson) as TipTapDoc;
+      } catch {
+        break;
+      }
       pendingInitialDoc = parsedDoc;
 
       // ready must not force a second full init if already initialized —
@@ -6308,7 +6535,12 @@ window.addEventListener("message", (event) => {
         renderOutline();
         break;
       }
-      const nextDoc = JSON.parse(message.docJson) as TipTapDoc;
+      let nextDoc: TipTapDoc;
+      try {
+        nextDoc = JSON.parse(message.docJson) as TipTapDoc;
+      } catch {
+        break;
+      }
       pendingInitialDoc = nextDoc;
       awaitingRawModeSync = false;
       if (message.isUndoRedo) {
@@ -6353,8 +6585,15 @@ window.addEventListener("message", (event) => {
       gfmConvertPending = false;
       break;
     case "modeChanged":
-      if (message.editorMode) {
-        applyMode(message.editorMode as EditorMode, false);
+      if (typeof message.updateEpoch === "number") {
+        updateEpoch = Math.max(updateEpoch, message.updateEpoch);
+      }
+      if (
+        message.editorMode === "preview" ||
+        message.editorMode === "markdown" ||
+        message.editorMode === "raw"
+      ) {
+        applyMode(message.editorMode, false);
       }
       break;
     case "rawParseFailed":

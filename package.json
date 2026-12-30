@@ -14,6 +14,12 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "PlantUML rendering and external CLI document exports (PDF via Marp CLI, DOCX via Pandoc, PPTX via Marp CLI) are disabled in untrusted workspaces."
+    }
+  },
   "categories": [
     "Other"
   ],

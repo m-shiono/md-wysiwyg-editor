@@ -14,6 +14,8 @@ interface PlantUmlExecutionOptions {
 
 const MAX_CACHE_ENTRIES = 100;
 
+const MAX_PLANTUML_SVG_BYTES = 5 * 1024 * 1024;
+
 export class PlantUmlRenderer {
   private cache = new Map<string, string>();
   private availabilityCache: boolean | null = null;
@@ -43,7 +45,10 @@ export class PlantUmlRenderer {
     if (config.jarPath && config.jarPath.trim() !== '') {
       const jar = config.jarPath.trim();
       if (fs.existsSync(jar)) {
-        return { command: 'java', args: ['-jar', jar, '-tsvg', '-pipe'] };
+        return {
+          command: 'java',
+          args: ['-DPLANTUML_SECURITY_PROFILE=SANDBOX', '-jar', jar, '-tsvg', '-pipe'],
+        };
       }
     }
 
@@ -51,7 +56,10 @@ export class PlantUmlRenderer {
     const envJar = process.env.PLANTUML_JAR;
     if (envJar && envJar.trim() !== '') {
       if (fs.existsSync(envJar.trim())) {
-        return { command: 'java', args: ['-jar', envJar.trim(), '-tsvg', '-pipe'] };
+        return {
+          command: 'java',
+          args: ['-DPLANTUML_SECURITY_PROFILE=SANDBOX', '-jar', envJar.trim(), '-tsvg', '-pipe'],
+        };
       }
     }
 
@@ -79,8 +87,8 @@ export class PlantUmlRenderer {
     // Test run with -version
     return new Promise<boolean>((resolve) => {
       try {
-        const testArgs = execInfo.command === 'java' 
-          ? [execInfo.args[0], execInfo.args[1], '-version']
+        const testArgs = execInfo.command === 'java'
+          ? [execInfo.args[0], execInfo.args[1], execInfo.args[2], '-version']
           : ['-version'];
 
         const proc = child_process.spawn(execInfo.command, testArgs, {
@@ -157,6 +165,10 @@ export class PlantUmlRenderer {
       try {
         proc = child_process.spawn(execInfo.command, execInfo.args, {
           stdio: ['pipe', 'pipe', 'ignore'],
+          env: {
+            ...process.env,
+            PLANTUML_SECURITY_PROFILE: 'SANDBOX',
+          },
         });
       } catch {
         return resolve('');
@@ -176,7 +188,21 @@ export class PlantUmlRenderer {
         finish('reject', new Error(`PlantUML render timeout after ${timeoutMs}ms`));
       }, timeoutMs);
 
+      let stdoutBytes = 0;
       proc.stdout?.on('data', (chunk: Buffer) => {
+        if (settled) {
+          return;
+        }
+        stdoutBytes += chunk.byteLength;
+        if (stdoutBytes > MAX_PLANTUML_SVG_BYTES) {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          finish('reject', new Error(`PlantUML SVG output exceeded ${MAX_PLANTUML_SVG_BYTES} bytes`));
+          return;
+        }
         stdout += chunk.toString('utf-8');
       });
 
@@ -247,6 +273,8 @@ let defaultInstance: PlantUmlRenderer | null = null;
 export function getDefaultPlantUmlRenderer(configGetter?: () => PlantUmlConfig): PlantUmlRenderer {
   if (!defaultInstance) {
     defaultInstance = new PlantUmlRenderer(configGetter);
+  } else if (configGetter) {
+    (defaultInstance as unknown as { configGetter: () => PlantUmlConfig }).configGetter = configGetter;
   }
   return defaultInstance;
 }

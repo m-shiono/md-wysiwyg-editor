@@ -117,9 +117,11 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
         path.resolve(process.cwd(), 'media/editor.ts'),
         'utf8',
       );
+      const modeChangedBlock = /case "modeChanged":([\s\S]*?)break;/.exec(editorSrc);
+      assert.ok(modeChangedBlock, 'case "modeChanged": block must exist in media/editor.ts');
       assert.ok(
-        /case "modeChanged":\s*if \(message\.editorMode\) \{\s*applyMode\(/.test(editorSrc),
-        'editor.ts must unconditionally apply mode on modeChanged message',
+        /applyMode\(\s*message\.editorMode\s*,\s*false\s*\)/.test(modeChangedBlock![1]),
+        'editor.ts must call applyMode(message.editorMode, false) inside case "modeChanged"',
       );
     });
   });

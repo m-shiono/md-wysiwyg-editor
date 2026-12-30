@@ -448,7 +448,68 @@ export function updateOrInsertTableOfContents(markdown: string): string {
   const tocBlock = generateTableOfContents(markdown);
   const tocRegex = /<!--\s*TOC\s*-->[\s\S]*?<!--\s*\/TOC\s*-->/i;
 
-  if (tocRegex.test(markdown)) {
+  // Locate an existing TOC marker block outside CommonMark fenced code blocks
+  let matchStart = -1;
+  let matchEnd = -1;
+  const lineStarts: number[] = [];
+  const lineTexts: string[] = [];
+  {
+    let pos = 0;
+    while (pos <= markdown.length) {
+      const nl = markdown.indexOf('\n', pos);
+      const end = nl === -1 ? markdown.length : nl;
+      lineStarts.push(pos);
+      lineTexts.push(markdown.slice(pos, end));
+      if (nl === -1) {
+        break;
+      }
+      pos = nl + 1;
+    }
+  }
+  let fenceState: CodeFenceState = null;
+  let openTocStart = -1;
+  for (let i = 0; i < lineTexts.length; i++) {
+    const line = lineTexts[i];
+    const stepped = stepCodeFenceState(line, fenceState);
+    if (stepped.isFenceLine) {
+      fenceState = stepped.next;
+      continue;
+    }
+    if (fenceState !== null) {
+      continue;
+    }
+    if (openTocStart < 0) {
+      const openMatch = /<!--\s*TOC\s*-->/i.exec(line);
+      if (openMatch) {
+        openTocStart = lineStarts[i] + openMatch.index;
+        const sameLineClose = /<!--\s*\/TOC\s*-->/i.exec(
+          line.slice(openMatch.index + openMatch[0].length),
+        );
+        if (sameLineClose) {
+          matchStart = openTocStart;
+          matchEnd =
+            openTocStart +
+            openMatch[0].length +
+            sameLineClose.index +
+            sameLineClose[0].length;
+          break;
+        }
+      }
+    } else {
+      const closeMatch = /<!--\s*\/TOC\s*-->/i.exec(line);
+      if (closeMatch) {
+        matchStart = openTocStart;
+        matchEnd = lineStarts[i] + closeMatch.index + closeMatch[0].length;
+        break;
+      }
+    }
+  }
+
+  if (matchStart >= 0 && matchEnd >= matchStart) {
+    return markdown.slice(0, matchStart) + tocBlock + markdown.slice(matchEnd);
+  }
+  // Defensive fallback only if no fenced code block exists
+  if (fenceState === null && !/^\s*(?:`{3,}|~{3,})/m.test(markdown) && tocRegex.test(markdown)) {
     return markdown.replace(tocRegex, () => tocBlock);
   }
 

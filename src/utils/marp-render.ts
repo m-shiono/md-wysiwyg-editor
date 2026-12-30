@@ -1,26 +1,10 @@
 import { Marp } from '@marp-team/marp-core';
 import katexPlugin from '@marp-team/marp-core/plugins/katex';
 import hljs from 'highlight.js/lib/common';
-import { sanitizeHtml } from './sanitize';
+import { sanitizeCss, sanitizeMarpHtml } from './sanitize';
 import { isMarpDocument } from './is-marp-document';
 
 export const NO_MARP_MESSAGE = 'No Marp slides detected';
-
-/** Strip CSS constructs that can break out of a style tag or execute expressions. */
-function sanitizeCss(css: string): string {
-  let out = css;
-  let prev: string;
-  do {
-    prev = out;
-    out = out
-      .replace(/<\/style/gi, '')
-      .replace(/<script/gi, '')
-      .replace(/expression\s*\(/gi, '')
-      .replace(/javascript\s*:/gi, '')
-      .replace(/@import/gi, '');
-  } while (out !== prev);
-  return out;
-}
 
 export interface MarpRenderOptions {
   /**
@@ -70,7 +54,7 @@ function highlightCode(code: string, lang: string): string {
  * jsDelivr CDN) because the webview CSP only allows local fonts.
  */
 function createMarp(options: MarpRenderOptions): Marp {
-  return new Marp({ markdown: { highlight: highlightCode } }).use(
+  return new Marp({ script: false, markdown: { highlight: highlightCode } }).use(
     katexPlugin({ fontPath: options.katexFontPath ?? false }),
   );
 }
@@ -96,7 +80,11 @@ export function renderMarpPreviewFragment(
   }
   const marp = createMarp(options);
   const { html, css } = marp.render(markdownText);
-  const sanitized = sanitizeHtml(html);
-  const safeCss = sanitizeCss(css) + HLJS_CSS;
+  const sanitized = sanitizeMarpHtml(html);
+  const safeCss =
+    sanitizeCss(css, {
+      allowDataImagesAndFonts: true,
+      allowedUrlPrefix: options.katexFontPath,
+    }) + HLJS_CSS;
   return `<style>${safeCss}</style>${sanitized}`;
 }

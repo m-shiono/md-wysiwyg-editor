@@ -4,6 +4,7 @@ const MERMAID_SANITIZE_CONFIG = {
   USE_PROFILES: { svg: true, svgFilters: true, html: true },
   ADD_TAGS: ['foreignObject'],
   ADD_ATTR: ['xmlns'],
+  FORBID_TAGS: ['form', 'input', 'textarea', 'button', 'select', 'option'],
   // foreignObject 内の XHTML ラベルを空シェルにしない（mermaid-contrast-readable P0）
   HTML_INTEGRATION_POINTS: { foreignobject: true },
 };
