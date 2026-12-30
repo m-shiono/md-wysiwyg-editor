@@ -8,6 +8,49 @@ export function normalizeTablePipeAlignment(value: unknown): TablePipeAlignment 
   return value === 'compact' ? 'compact' : 'aligned';
 }
 
+const WIDE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x1100, 0x115f], [0x231a, 0x231b], [0x23e9, 0x23ec], [0x23f0, 0x23f3], [0x25fd, 0x25fe],
+  [0x2614, 0x2615], [0x2648, 0x2653], [0x267f, 0x267f], [0x2693, 0x2693], [0x26a1, 0x26a1],
+  [0x26aa, 0x26ab], [0x26bd, 0x26be], [0x26c4, 0x26c5], [0x26ce, 0x26ce], [0x26d4, 0x26d4],
+  [0x26ea, 0x26ea], [0x26f2, 0x26f3], [0x26f5, 0x26f5], [0x26fa, 0x26fa], [0x26fd, 0x26fd],
+  [0x2705, 0x2705], [0x270a, 0x270b], [0x2728, 0x2728], [0x274c, 0x274e], [0x2753, 0x2755],
+  [0x2757, 0x2757], [0x2795, 0x2797], [0x27b0, 0x27b0], [0x27bf, 0x27bf], [0x2b1b, 0x2b1c],
+  [0x2b50, 0x2b50], [0x2b55, 0x2b55], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff],
+  [0xfe10, 0xfe19], [0xfe30, 0xfe6f], [0xff01, 0xff60], [0xffe0, 0xffe6], [0x1f000, 0x1f9ff],
+  [0x20000, 0x3ffff],
+];
+
+function isWideCodePoint(codePoint: number): boolean {
+  if (codePoint < 0x1100 || codePoint === 0x303f) {
+    return false;
+  }
+  let lo = 0;
+  let hi = WIDE_RANGES.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const range = WIDE_RANGES[mid];
+    if (codePoint < range[0]) {
+      hi = mid - 1;
+    } else if (codePoint > range[1]) {
+      lo = mid + 1;
+    } else {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function padMatrixColumns(rows: string[][], minCols = 1): string[][] {
+  const maxCols = Math.max(...rows.map((r) => r.length), minCols);
+  return rows.map((row) => {
+    const filled = [...row];
+    while (filled.length < maxCols) {
+      filled.push('');
+    }
+    return filled;
+  });
+}
+
 /**
  * Calculate visual display width of a string considering East Asian Width and Unicode code points.
  * Full-width characters (Hiragana, Katakana, CJK Ideographs, full-width punctuation/ascii,
@@ -23,8 +66,7 @@ export function calculateStringWidth(str: string): number {
     }
 
     // Advance index by 2 if surrogate pair (codePoint >= 0x10000), else 1
-    const charLen = codePoint >= 0x10000 ? 2 : 1;
-    i += charLen;
+    i += codePoint >= 0x10000 ? 2 : 1;
 
     // Zero-width characters (combining marks, zero-width spaces, variation selectors)
     if (
@@ -38,57 +80,7 @@ export function calculateStringWidth(str: string): number {
       continue;
     }
 
-    // Full-width ranges:
-    // - East Asian Wide & Fullwidth (CJK Radicals, Ideographs, Hangul, Fullwidth ASCII, etc.)
-    // - Supplementary Ideographic Planes (U+20000 - U+3FFFF)
-    // - Common Emoji ranges (U+1F300 - U+1F9FF, U+2600 - U+27BF, etc.)
-    if (
-      (codePoint >= 0x1100 && codePoint <= 0x115f) ||
-      (codePoint >= 0x231a && codePoint <= 0x231b) ||
-      (codePoint >= 0x23e9 && codePoint <= 0x23ec) ||
-      (codePoint >= 0x23f0 && codePoint <= 0x23f3) ||
-      (codePoint >= 0x25fd && codePoint <= 0x25fe) ||
-      (codePoint >= 0x2614 && codePoint <= 0x2615) ||
-      (codePoint >= 0x2648 && codePoint <= 0x2653) ||
-      (codePoint >= 0x267f && codePoint <= 0x267f) ||
-      (codePoint >= 0x2693 && codePoint <= 0x2693) ||
-      (codePoint >= 0x26a1 && codePoint <= 0x26a1) ||
-      (codePoint >= 0x26aa && codePoint <= 0x26ab) ||
-      (codePoint >= 0x26bd && codePoint <= 0x26be) ||
-      (codePoint >= 0x26c4 && codePoint <= 0x26c5) ||
-      (codePoint >= 0x26ce && codePoint <= 0x26ce) ||
-      (codePoint >= 0x26d4 && codePoint <= 0x26d4) ||
-      (codePoint >= 0x26ea && codePoint <= 0x26ea) ||
-      (codePoint >= 0x26f2 && codePoint <= 0x26f3) ||
-      (codePoint >= 0x26f5 && codePoint <= 0x26f5) ||
-      (codePoint >= 0x26fa && codePoint <= 0x26fa) ||
-      (codePoint >= 0x26fd && codePoint <= 0x26fd) ||
-      (codePoint >= 0x2705 && codePoint <= 0x2705) ||
-      (codePoint >= 0x270a && codePoint <= 0x270b) ||
-      (codePoint >= 0x2728 && codePoint <= 0x2728) ||
-      (codePoint >= 0x274c && codePoint <= 0x274e) ||
-      (codePoint >= 0x2753 && codePoint <= 0x2755) ||
-      (codePoint >= 0x2757 && codePoint <= 0x2757) ||
-      (codePoint >= 0x2795 && codePoint <= 0x2797) ||
-      (codePoint >= 0x27b0 && codePoint <= 0x27b0) ||
-      (codePoint >= 0x27bf && codePoint <= 0x27bf) ||
-      (codePoint >= 0x2b1b && codePoint <= 0x2b1c) ||
-      (codePoint >= 0x2b50 && codePoint <= 0x2b50) ||
-      (codePoint >= 0x2b55 && codePoint <= 0x2b55) ||
-      (codePoint >= 0x2e80 && codePoint <= 0xa4cf && codePoint !== 0x303f) ||
-      (codePoint >= 0xac00 && codePoint <= 0xd7a3) ||
-      (codePoint >= 0xf900 && codePoint <= 0xfaff) ||
-      (codePoint >= 0xfe10 && codePoint <= 0xfe19) ||
-      (codePoint >= 0xfe30 && codePoint <= 0xfe6f) ||
-      (codePoint >= 0xff01 && codePoint <= 0xff60) ||
-      (codePoint >= 0xffe0 && codePoint <= 0xffe6) ||
-      (codePoint >= 0x1f000 && codePoint <= 0x1f9ff) ||
-      (codePoint >= 0x20000 && codePoint <= 0x3ffff)
-    ) {
-      width += 2;
-    } else {
-      width += 1;
-    }
+    width += isWideCodePoint(codePoint) ? 2 : 1;
   }
   return width;
 }
@@ -291,18 +283,9 @@ export function formatMarkdownTable(
     return tableSource;
   }
 
-  // Parse lines into 2D cell array
-  const parsedRows: string[][] = lines.map(splitRowCells);
-  const columnCount = Math.max(...parsedRows.map((r) => r.length), 1);
-
-  // Normalize all rows to have columnCount cells
-  const normalizedRows = parsedRows.map((row) => {
-    const filled = [...row];
-    while (filled.length < columnCount) {
-      filled.push('');
-    }
-    return filled;
-  });
+  // Parse lines into 2D cell array and normalize column count
+  const normalizedRows = padMatrixColumns(lines.map(splitRowCells));
+  const columnCount = normalizedRows[0].length;
 
   // Identify delimiter row index (usually index 1)
   let delimiterIndex = -1;
@@ -463,6 +446,28 @@ interface TableNavigationResult {
   };
 }
 
+function lineStartOffset(baseOffset: number, lines: string[], lineIndex: number): number {
+  let offset = baseOffset;
+  for (let i = 0; i < lineIndex; i++) {
+    offset += lines[i].length + 1;
+  }
+  return offset;
+}
+
+function findPipeIndices(line: string, limit = line.length): number[] {
+  const indices: number[] = [];
+  for (let i = 0; i < limit; i++) {
+    if (isUnescapedPipeAt(line, i)) {
+      indices.push(i);
+    }
+  }
+  return indices;
+}
+
+function normalizeEol(source: string, formatted: string): string {
+  return source.includes('\r\n') ? formatted.replace(/\n/g, '\r\n') : formatted;
+}
+
 /**
  * Handle Tab / Shift+Tab or formatting in a Markdown table.
  * When direction is 'stay', table is aligned while preserving the exact cursor position within the cell.
@@ -479,32 +484,21 @@ export function navigateTable(
   }
 
   const tableLines = block.tableText.split('\n');
+  const formatted = normalizeEol(block.tableText, formatMarkdownTable(block.tableText, alignment));
+  const formattedLines = formatted.split('\n');
 
   if (direction === 'stay') {
-    const eol = block.tableText.includes('\r\n') ? '\r\n' : '\n';
-    const rawFormatted = formatMarkdownTable(block.tableText, alignment);
-    const formatted = eol === '\r\n' ? rawFormatted.replace(/\n/g, '\r\n') : rawFormatted;
-    const formattedLines = formatted.split('\n');
     const targetRow = Math.min(block.cursorRow, formattedLines.length - 1);
 
     // Calculate cursor line offset in document before format
-    let lineStartOffsetInDoc = block.startOffset;
-    for (let i = 0; i < targetRow; i++) {
-      lineStartOffsetInDoc += tableLines[i].length + 1;
-    }
+    const lineStartOffsetInDoc = lineStartOffset(block.startOffset, tableLines, targetRow);
     const cursorInRawLine = Math.max(0, cursorOffset - lineStartOffsetInDoc);
     const rawLine = tableLines[targetRow].replace(/\r$/, '');
 
     // Count pipes before cursor in rawLine to identify cell
-    let pipesFound = 0;
-    let lastPipeIdx = -1;
-    for (let i = 0; i < cursorInRawLine && i < rawLine.length; i++) {
-      if (isUnescapedPipeAt(rawLine, i)) {
-        pipesFound++;
-        lastPipeIdx = i;
-      }
-    }
-    const colIdx = Math.max(0, pipesFound - 1);
+    const rawPipes = findPipeIndices(rawLine, Math.min(cursorInRawLine, rawLine.length));
+    const colIdx = Math.max(0, rawPipes.length - 1);
+    const lastPipeIdx = rawPipes.length > 0 ? rawPipes[rawPipes.length - 1] : -1;
 
     // Count non-space characters in cell before cursor
     let nonSpaceBeforeCursor = 0;
@@ -516,27 +510,12 @@ export function navigateTable(
 
     // Find corresponding cell in formattedLine
     const formattedLine = formattedLines[targetRow].replace(/\r$/, '');
-    let newPipeCount = 0;
-    let targetPipeIdx = -1;
-    for (let i = 0; i < formattedLine.length; i++) {
-      if (isUnescapedPipeAt(formattedLine, i)) {
-        newPipeCount++;
-        if (newPipeCount === colIdx + 1) {
-          targetPipeIdx = i;
-          break;
-        }
-      }
-    }
+    const formattedPipes = findPipeIndices(formattedLine);
+    const targetPipeIdx = formattedPipes[colIdx] ?? -1;
 
     let cellOffsetInFormattedLine: number;
     if (targetPipeIdx !== -1) {
-      let targetNextPipeIdx = formattedLine.indexOf('|', targetPipeIdx + 1);
-      while (targetNextPipeIdx > 0 && !isUnescapedPipeAt(formattedLine, targetNextPipeIdx)) {
-        targetNextPipeIdx = formattedLine.indexOf('|', targetNextPipeIdx + 1);
-      }
-      if (targetNextPipeIdx === -1) {
-        targetNextPipeIdx = formattedLine.length;
-      }
+      const targetNextPipeIdx = formattedPipes[colIdx + 1] ?? formattedLine.length;
 
       const formattedCell = formattedLine.slice(targetPipeIdx + 1, targetNextPipeIdx);
       if (nonSpaceBeforeCursor === 0) {
@@ -567,11 +546,8 @@ export function navigateTable(
       cellOffsetInFormattedLine = Math.min(cursorInRawLine, formattedLine.length);
     }
 
-    let newOffsetBeforeLine = block.startOffset;
-    for (let i = 0; i < targetRow; i++) {
-      newOffsetBeforeLine += formattedLines[i].length + 1;
-    }
-    const newCursorOffset = newOffsetBeforeLine + cellOffsetInFormattedLine;
+    const newCursorOffset =
+      lineStartOffset(block.startOffset, formattedLines, targetRow) + cellOffsetInFormattedLine;
 
     const updatedText =
       text.slice(0, block.startOffset) + formatted + text.slice(block.endOffset);
@@ -586,11 +562,6 @@ export function navigateTable(
       },
     };
   }
-
-  const eol = block.tableText.includes('\r\n') ? '\r\n' : '\n';
-  const rawFormatted = formatMarkdownTable(block.tableText, alignment);
-  const formatted = eol === '\r\n' ? rawFormatted.replace(/\n/g, '\r\n') : rawFormatted;
-  const formattedLines = formatted.split('\n');
 
   let targetRow = block.cursorRow;
   let targetCol = block.cursorCol;
@@ -630,8 +601,10 @@ export function navigateTable(
   }
 
   // Re-format if a row was appended
-  const rawFinalTable = formatMarkdownTable(formattedLines.join('\n'), alignment);
-  const finalTable = eol === '\r\n' ? rawFinalTable.replace(/\n/g, '\r\n') : rawFinalTable;
+  const finalTable = normalizeEol(
+    block.tableText,
+    formatMarkdownTable(formattedLines.join('\n'), alignment),
+  );
   const finalLines = finalTable.split('\n');
 
   // Clamp targetRow
@@ -639,25 +612,13 @@ export function navigateTable(
 
   // Find cursor offset for target cell: right after the (targetCol + 1)-th pipe + 1 space
   const targetLine = finalLines[targetRow].replace(/\r$/, '');
-  let pipesFound = 0;
-  let cellOffsetInLine = 0;
-
-  for (let i = 0; i < targetLine.length; i++) {
-    if (isUnescapedPipeAt(targetLine, i)) {
-      pipesFound++;
-      if (pipesFound === targetCol + 1) {
-        cellOffsetInLine = i + 2; // after '| '
-        break;
-      }
-    }
-  }
+  const targetPipes = findPipeIndices(targetLine);
+  const cellOffsetInLine = targetCol < targetPipes.length ? targetPipes[targetCol] + 2 : 0;
 
   // Calculate global cursor offset
-  let offsetBeforeTargetLine = block.startOffset;
-  for (let i = 0; i < targetRow; i++) {
-    offsetBeforeTargetLine += finalLines[i].length + 1;
-  }
-  const newCursorOffset = offsetBeforeTargetLine + Math.min(cellOffsetInLine, targetLine.length);
+  const newCursorOffset =
+    lineStartOffset(block.startOffset, finalLines, targetRow) +
+    Math.min(cellOffsetInLine, targetLine.length);
 
   const updatedText =
     text.slice(0, block.startOffset) + finalTable + text.slice(block.endOffset);

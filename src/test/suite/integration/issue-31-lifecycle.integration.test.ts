@@ -3,8 +3,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { getMarkdownEditorProvider } from '../../../utils/editor-provider-hook';
-import { getExtensionContext } from '../../../utils/extension-context';
+import {
+  getExtensionContext,
+  getMarkdownEditorProvider,
+} from '../../../utils/extension-hooks';
 import { isReadonly, setReadonly } from '../../../utils/readonly-state';
 import { getWebviewCspContent } from '../../helpers/test-utils';
 import { waitFor } from '../../helpers/test-utils';

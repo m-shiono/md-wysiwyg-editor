@@ -75,6 +75,17 @@ function createMarp(options: MarpRenderOptions): Marp {
   );
 }
 
+/** Build Marp render options pointing KaTeX fonts at the extension's media/fonts URI. */
+export function buildMarpRenderOptions<TUri>(
+  extensionUri: TUri,
+  webview: { asWebviewUri: (uri: TUri) => { toString(): string } },
+  joinPath: (base: TUri, ...segments: string[]) => TUri,
+): MarpRenderOptions {
+  return {
+    katexFontPath: webview.asWebviewUri(joinPath(extensionUri, 'media', 'fonts')).toString(),
+  };
+}
+
 /** Render sanitized Marp body fragment (style + slides) from markdownText. */
 export function renderMarpPreviewFragment(
   markdownText: string,

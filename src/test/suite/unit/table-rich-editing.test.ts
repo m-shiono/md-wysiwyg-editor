@@ -14,9 +14,12 @@ import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serial
 import * as tableConvert from '../../../utils/table-convert';
 import * as csvConverter from '../../../utils/csv-converter';
 import { sanitizeHtml } from '../../../utils/sanitize';
-import { checkTableLimits, TABLE_SOFT_LIMIT_MESSAGE } from '../../../utils/table-limits';
+import { checkTableLimits, TABLE_SOFT_LIMIT_MESSAGE } from '../../../utils/table-convert';
 
-const { parseMarkdown, serializeMarkdown, convertTableToHtml, convertTableToGfm } = serializer;
+import { convertTableToHtml } from '../../helpers/serializer-test-helpers';
+
+const { parseMarkdown, serializeMarkdown } = serializer;
+const convertTableToGfm = tableConvert.convertTableToGfmAtIndex;
 
 function readRepoFile(...parts: string[]): string {
   return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
@@ -406,20 +409,24 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
       { op: 'alignRight', label: 'Align Right' },
     ];
 
+    const sharedOpsMatch = providerSrc.match(/const tableOpButtons = `([\s\S]*?)`;/);
+    const sharedOps = sharedOpsMatch?.[1] ?? '';
     const tableMenuMatch = providerSrc.match(/<div id="table-menu-panel"[\s\S]*?<\/div>/);
     const contextMenuMatch = providerSrc.match(/<div id="table-context-menu"[\s\S]*?<\/div>/);
     assert.ok(tableMenuMatch, '#table-menu-panel must exist');
     assert.ok(contextMenuMatch, '#table-context-menu must exist');
+    const resolvedTableMenu = tableMenuMatch![0].replace('${tableOpButtons}', sharedOps);
+    const resolvedContextMenu = contextMenuMatch![0].replace('${tableOpButtons}', sharedOps);
 
     for (const { op, label } of requiredMenuOps) {
       assert.ok(
-        tableMenuMatch![0].includes(`data-table-op="${op}"`) &&
-          tableMenuMatch![0].includes(label),
+        resolvedTableMenu.includes(`data-table-op="${op}"`) &&
+          resolvedTableMenu.includes(label),
         `#table-menu-panel must contain ${op} (${label})`,
       );
       assert.ok(
-        contextMenuMatch![0].includes(`data-table-op="${op}"`) &&
-          contextMenuMatch![0].includes(label),
+        resolvedContextMenu.includes(`data-table-op="${op}"`) &&
+          resolvedContextMenu.includes(label),
         `#table-context-menu must contain ${op} (${label})`,
       );
     }

@@ -47,6 +47,28 @@ export class RawSearchAdapter implements SearchAdapter {
   private isInternalEdit = false;
   public onResultsChanged?: (result: SearchResult) => void;
 
+  private runInternalEdit(fn: () => void): void {
+    this.isInternalEdit = true;
+    try {
+      fn();
+    } finally {
+      this.isInternalEdit = false;
+    }
+  }
+
+  private stepIndex(delta: number): SearchResult {
+    if (this.matches.length === 0) {
+      return { total: 0, current: 0 };
+    }
+    this.currentIndex = (this.currentIndex + delta + this.matches.length) % this.matches.length;
+    this.renderBackdrop();
+    this.highlightCurrent();
+    return {
+      total: this.matches.length,
+      current: this.currentIndex + 1,
+    };
+  }
+
   constructor(textarea: HTMLTextAreaElement) {
     this.textarea = textarea;
     this.backdrop = document.getElementById("raw-search-backdrop");
@@ -128,30 +150,11 @@ export class RawSearchAdapter implements SearchAdapter {
   }
 
   next(): SearchResult {
-    if (this.matches.length === 0) {
-      return { total: 0, current: 0 };
-    }
-    this.currentIndex = (this.currentIndex + 1) % this.matches.length;
-    this.renderBackdrop();
-    this.highlightCurrent();
-    return {
-      total: this.matches.length,
-      current: this.currentIndex + 1,
-    };
+    return this.stepIndex(1);
   }
 
   previous(): SearchResult {
-    if (this.matches.length === 0) {
-      return { total: 0, current: 0 };
-    }
-    this.currentIndex =
-      (this.currentIndex - 1 + this.matches.length) % this.matches.length;
-    this.renderBackdrop();
-    this.highlightCurrent();
-    return {
-      total: this.matches.length,
-      current: this.currentIndex + 1,
-    };
+    return this.stepIndex(-1);
   }
 
   private renderBackdrop(): void {
@@ -243,12 +246,9 @@ export class RawSearchAdapter implements SearchAdapter {
     }
 
     // Trigger input event so Document synchronizes without double re-search
-    this.isInternalEdit = true;
-    try {
+    this.runInternalEdit(() => {
       this.textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    } finally {
-      this.isInternalEdit = false;
-    }
+    });
 
     return true;
   }
@@ -265,12 +265,9 @@ export class RawSearchAdapter implements SearchAdapter {
     }
     const count = this.matches.length;
     this.textarea.value = val;
-    this.isInternalEdit = true;
-    try {
+    this.runInternalEdit(() => {
       this.textarea.dispatchEvent(new Event("input", { bubbles: true }));
-    } finally {
-      this.isInternalEdit = false;
-    }
+    });
 
     this.matches = [];
     this.currentIndex = -1;
@@ -392,11 +389,20 @@ export class TipTapSearchAdapter implements SearchAdapter {
     };
   }
 
-  next(): SearchResult {
+  private runInternalEdit(fn: () => void): void {
+    this.isInternalEdit = true;
+    try {
+      fn();
+    } finally {
+      this.isInternalEdit = false;
+    }
+  }
+
+  private stepIndex(delta: number): SearchResult {
     if (this.matches.length === 0) {
       return { total: 0, current: 0 };
     }
-    this.currentIndex = (this.currentIndex + 1) % this.matches.length;
+    this.currentIndex = (this.currentIndex + delta + this.matches.length) % this.matches.length;
     this.updateDecorations();
     this.scrollCurrentIntoView();
     return {
@@ -405,18 +411,12 @@ export class TipTapSearchAdapter implements SearchAdapter {
     };
   }
 
+  next(): SearchResult {
+    return this.stepIndex(1);
+  }
+
   previous(): SearchResult {
-    if (this.matches.length === 0) {
-      return { total: 0, current: 0 };
-    }
-    this.currentIndex =
-      (this.currentIndex - 1 + this.matches.length) % this.matches.length;
-    this.updateDecorations();
-    this.scrollCurrentIntoView();
-    return {
-      total: this.matches.length,
-      current: this.currentIndex + 1,
-    };
+    return this.stepIndex(-1);
   }
 
   private scrollCurrentIntoView(): void {
@@ -475,12 +475,9 @@ export class TipTapSearchAdapter implements SearchAdapter {
     } catch {
       // Ignore if selection position is invalid for node boundary
     }
-    this.isInternalEdit = true;
-    try {
+    this.runInternalEdit(() => {
       this.editor.view.dispatch(tr);
-    } finally {
-      this.isInternalEdit = false;
-    }
+    });
 
     return true;
   }
@@ -496,12 +493,9 @@ export class TipTapSearchAdapter implements SearchAdapter {
       const m = this.matches[i];
       tr = tr.insertText(replaceText, m.from, m.to);
     }
-    this.isInternalEdit = true;
-    try {
+    this.runInternalEdit(() => {
       this.editor.view.dispatch(tr);
-    } finally {
-      this.isInternalEdit = false;
-    }
+    });
 
     this.matches = [];
     this.currentIndex = -1;
@@ -623,11 +617,11 @@ export class MarpSearchAdapter implements SearchAdapter {
     };
   }
 
-  next(): SearchResult {
+  private stepIndex(delta: number): SearchResult {
     if (this.matches.length === 0) {
       return { total: 0, current: 0 };
     }
-    this.currentIndex = (this.currentIndex + 1) % this.matches.length;
+    this.currentIndex = (this.currentIndex + delta + this.matches.length) % this.matches.length;
     this.highlightCurrent();
     return {
       total: this.matches.length,
@@ -635,17 +629,12 @@ export class MarpSearchAdapter implements SearchAdapter {
     };
   }
 
+  next(): SearchResult {
+    return this.stepIndex(1);
+  }
+
   previous(): SearchResult {
-    if (this.matches.length === 0) {
-      return { total: 0, current: 0 };
-    }
-    this.currentIndex =
-      (this.currentIndex - 1 + this.matches.length) % this.matches.length;
-    this.highlightCurrent();
-    return {
-      total: this.matches.length,
-      current: this.currentIndex + 1,
-    };
+    return this.stepIndex(-1);
   }
 
   private highlightCurrent(): void {
@@ -828,8 +817,12 @@ export class FindWidget {
     this.updateReadonlyState();
   }
 
+  private isReplaceDisabled(): boolean {
+    return this.isReadonly || this.currentMode === "preview";
+  }
+
   private updateReadonlyState(): void {
-    const disableReplace = this.isReadonly || this.currentMode === "preview";
+    const disableReplace = this.isReplaceDisabled();
     if (disableReplace) {
       this.toggleReplace(false);
       if (this.toggleReplaceBtn) {
@@ -843,7 +836,7 @@ export class FindWidget {
   }
 
   toggleReplace(open: boolean): void {
-    if (this.isReadonly || this.currentMode === "preview") {
+    if (this.isReplaceDisabled()) {
       open = false;
     }
     this.isReplaceOpen = open;
@@ -864,7 +857,7 @@ export class FindWidget {
     this.widgetEl?.classList.remove("hidden");
     this.updateReadonlyState();
 
-    if (options?.showReplace && !this.isReadonly && this.currentMode !== "preview") {
+    if (options?.showReplace && !this.isReplaceDisabled()) {
       this.toggleReplace(true);
     }
 
@@ -944,7 +937,7 @@ export class FindWidget {
   }
 
   replace(): void {
-    if (this.isReadonly || this.currentMode === "preview") {
+    if (this.isReplaceDisabled()) {
       return;
     }
     if (this.adapter && this.replaceInput) {
@@ -957,7 +950,7 @@ export class FindWidget {
   }
 
   replaceAll(): void {
-    if (this.isReadonly || this.currentMode === "preview") {
+    if (this.isReplaceDisabled()) {
       return;
     }
     if (this.adapter && this.replaceInput) {

@@ -8,9 +8,9 @@ import { MarpPreviewManager } from '../../../commands/marp-preview';
 import { convertMarkdownToStandaloneHtml, registerExportCommands } from '../../../commands/export-document';
 import { showNativeMarkdownPreview } from '../../../commands/native-markdown-preview';
 import { registerEditorSwitchGuard } from '../../../utils/editor-switch-guard';
-import { rewriteImageSrcForDisplay } from '../../../utils/image-uri-rewrite';
+import { getAllowedImageRoots, rewriteImageSrcForDisplay } from '../../../utils/image-uri-rewrite';
 import { isSafeImagePath } from '../../../utils/image-numbering';
-import { shouldAcceptWebviewUpdate } from '../../../utils/webview-update-epoch';
+import { shouldAcceptWebviewUpdate } from '../../../utils/editor-mode';
 import { getReadonlyKey } from '../../../utils/readonly-state';
 import { getWebviewCspContent } from '../../helpers/test-utils';
 import { getOutputChannel, OUTPUT_CHANNEL_NAME } from '../../../utils/logger';
@@ -258,8 +258,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     const manager = new MarpPreviewManager(ctx);
     await manager.show(remoteMdUri, '---\nmarp: true\n---\n\n![img](img/arch.png)\n');
     const provider = new MarkdownEditorProvider(ctx, manager);
-    const remoteRoot = (provider as unknown as { getWorkspaceImgRoots: (u: vscode.Uri) => vscode.Uri[] })
-      .getWorkspaceImgRoots(remoteMdUri);
+    const remoteRoot = getAllowedImageRoots(remoteMdUri);
     assert.strictEqual(remoteRoot[0].scheme, 'vscode-remote');
     assert.strictEqual(remoteRoot[0].authority, 'ssh-remote+devbox');
 
@@ -447,8 +446,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
     });
 
-    const roots = (provider as unknown as { getWorkspaceImgRoots: (u: vscode.Uri) => vscode.Uri[] })
-      .getWorkspaceImgRoots(untitledUri);
+    const roots = getAllowedImageRoots(untitledUri);
     assert.strictEqual(roots.length, 0, 'untitled document should not invent filesystem img root');
 
     panel.webview.simulateReceiveMessage({ type: 'ready' });

@@ -11,11 +11,11 @@ import rehypeRaw from 'rehype-raw';
 import rehypeStringify from 'rehype-stringify';
 import { isMarpDocument } from '../utils/is-marp-document';
 import { splitYamlFrontmatter } from '../utils/yaml-frontmatter';
-import { escapeHtml, sanitizeExportHtml } from '../utils/sanitize';
+import { decodeBasicHtmlEntities, escapeHtml, sanitizeExportHtml } from '../utils/sanitize';
 import { hasAllowedDisplayImageExtension } from '../utils/image-numbering';
 import { extractOutlineHeadings } from '../utils/editor-assist';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
-import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
+import { getMarkdownEditorProvider } from '../utils/extension-hooks';
 import { logError } from '../utils/logger';
 
 const STANDALONE_HTML_CSS = `
@@ -128,10 +128,7 @@ export async function convertMarkdownToStandaloneHtml(
       return originalTag;
     }
     try {
-      const entityDecoded = src
-        .replace(/&amp;/g, '&')
-        .replace(/&#39;/g, "'")
-        .replace(/&quot;/g, '"');
+      const entityDecoded = decodeBasicHtmlEntities(src);
       const rawPath = entityDecoded.split('?')[0].split('#')[0];
       let cleanSrc = rawPath;
       try {
@@ -240,32 +237,10 @@ export function checkCommandAvailable(
   args: string[] = ['--version'],
   timeoutMs = 10000,
 ): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    let proc: child_process.ChildProcess | undefined;
-    const finish = (ok: boolean): void => {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        resolve(ok);
-      }
-    };
-    const timer = setTimeout(() => {
-      try {
-        proc?.kill();
-      } catch {
-        /* ignore */
-      }
-      finish(false);
-    }, timeoutMs);
-    try {
-      proc = child_process.spawn(command, args, { stdio: 'ignore', shell: false });
-      proc.on('error', () => finish(false));
-      proc.on('close', (code) => finish(code === 0));
-    } catch {
-      finish(false);
-    }
-  });
+  return runSpawnCommand(command, args, command, timeoutMs, false).then(
+    () => true,
+    () => false,
+  );
 }
 
 type CliInvocation = {
@@ -443,22 +418,29 @@ async function ensureCleanForExport(
   }
 }
 
+const MAX_CAPTURED_STDERR = 8192;
+
 function runSpawnCommand(
   command: string,
   args: string[],
   label: string,
   timeoutMs = 30000,
+  captureStderr = true,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     const proc = child_process.spawn(command, args, {
       shell: false,
-      stdio: ['ignore', 'ignore', 'pipe'],
+      stdio: captureStderr ? ['ignore', 'ignore', 'pipe'] : 'ignore',
     });
     let stderr = '';
-    proc.stderr?.on('data', (chunk: Buffer | string) => {
-      stderr += chunk.toString();
-    });
+    if (captureStderr) {
+      proc.stderr?.on('data', (chunk: Buffer | string) => {
+        if (stderr.length < MAX_CAPTURED_STDERR) {
+          stderr += chunk.toString().slice(0, MAX_CAPTURED_STDERR - stderr.length);
+        }
+      });
+    }
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
@@ -494,6 +476,48 @@ function runSpawnCommand(
   });
 }
 
+async function runCliFileExport(options: {
+  command: string;
+  args: (outputPath: string) => string[];
+  cliLabel: string;
+  targetUri: vscode.Uri;
+  format: string;
+  ext: string;
+  filterLabel: string;
+  progressTitle: string;
+  failureSuffix?: string;
+}): Promise<void> {
+  const defaultUri = getDefaultExportUri(options.targetUri, options.ext);
+  const saveUri = await vscode.window.showSaveDialog({
+    defaultUri,
+    filters: { [options.filterLabel]: [options.ext.slice(1)] },
+    saveLabel: `Export ${options.format}`,
+  });
+  if (!saveUri) {
+    return;
+  }
+  if (saveUri.scheme !== 'file') {
+    void vscode.window.showWarningMessage(`Save ${options.format} to a local file path.`);
+    return;
+  }
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: options.progressTitle },
+      async () => {
+        await runSpawnCommand(options.command, options.args(saveUri.fsPath), options.cliLabel);
+        void vscode.window.showInformationMessage(
+          `Exported ${options.format}: ${path.basename(saveUri.fsPath)}`,
+        );
+      },
+    );
+  } catch (err) {
+    logError(`${options.cliLabel} ${options.format} export failed: ${err}`);
+    const errText = String(err).replace(/\.$/, '');
+    const suffix = options.failureSuffix ? `. ${options.failureSuffix}` : '';
+    void vscode.window.showErrorMessage(`Export ${options.format} failed: ${errText}${suffix}`);
+  }
+}
+
 async function runMarpCliExport(
   marpCli: CliInvocation,
   targetUri: vscode.Uri,
@@ -502,39 +526,17 @@ async function runMarpCliExport(
   ext: '.pdf' | '.pptx',
   filterLabel: string,
 ): Promise<void> {
-  const defaultUri = getDefaultExportUri(targetUri, ext);
-  const saveUri = await vscode.window.showSaveDialog({
-    defaultUri,
-    filters: { [filterLabel]: [ext.slice(1)] },
-    saveLabel: `Export ${format}`,
+  await runCliFileExport({
+    command: marpCli.command,
+    args: (outPath) => [...marpCli.prefixArgs, targetUri.fsPath, flag, '-o', outPath],
+    cliLabel: 'Marp CLI',
+    targetUri,
+    format,
+    ext,
+    filterLabel,
+    progressTitle: `Exporting Marp ${format}...`,
+    failureSuffix: 'If offline, install @marp-team/marp-cli locally.',
   });
-  if (!saveUri) {
-    return;
-  }
-  if (saveUri.scheme !== 'file') {
-    void vscode.window.showWarningMessage(`Save ${format} to a local file path.`);
-    return;
-  }
-  try {
-    await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: `Exporting Marp ${format}...` },
-      async () => {
-        await runSpawnCommand(
-          marpCli.command,
-          [...marpCli.prefixArgs, targetUri.fsPath, flag, '-o', saveUri.fsPath],
-          'Marp CLI',
-        );
-        void vscode.window.showInformationMessage(
-          `Exported ${format}: ${path.basename(saveUri.fsPath)}`,
-        );
-      },
-    );
-  } catch (err) {
-    logError(`Marp ${format} export failed: ${err}`);
-    void vscode.window.showErrorMessage(
-      `Export ${format} failed: ${err}. If offline, install @marp-team/marp-cli locally.`,
-    );
-  }
 }
 
 export function registerExportCommands(
@@ -545,6 +547,18 @@ export function registerExportCommands(
 
   const getTargetUri = (uri?: vscode.Uri): vscode.Uri | undefined => {
     return uri ?? provider.getActiveUri() ?? vscode.window.activeTextEditor?.document.uri;
+  };
+
+  const prepareExportTarget = async (uri?: vscode.Uri): Promise<vscode.Uri | undefined> => {
+    const targetUri = getTargetUri(uri);
+    if (!targetUri) {
+      void vscode.window.showWarningMessage('Open a Markdown file first to export.');
+      return undefined;
+    }
+    if (!(await ensureCleanForExport(targetUri, provider))) {
+      return undefined;
+    }
+    return targetUri;
   };
 
   // Main Export Menu
@@ -598,13 +612,8 @@ export function registerExportCommands(
   // 1. Export HTML
   disposables.push(
     vscode.commands.registerCommand('md-wysiwyg-editor.exportHtml', async (uri?: vscode.Uri) => {
-      const targetUri = getTargetUri(uri);
+      const targetUri = await prepareExportTarget(uri);
       if (!targetUri) {
-        void vscode.window.showWarningMessage('Open a Markdown file first to export.');
-        return;
-      }
-
-      if (!(await ensureCleanForExport(targetUri, provider))) {
         return;
       }
 
@@ -643,13 +652,8 @@ export function registerExportCommands(
   // 2. Export PDF
   disposables.push(
     vscode.commands.registerCommand('md-wysiwyg-editor.exportPdf', async (uri?: vscode.Uri) => {
-      const targetUri = getTargetUri(uri);
+      const targetUri = await prepareExportTarget(uri);
       if (!targetUri) {
-        void vscode.window.showWarningMessage('Open a Markdown file first to export.');
-        return;
-      }
-
-      if (!(await ensureCleanForExport(targetUri, provider))) {
         return;
       }
 
@@ -691,13 +695,8 @@ export function registerExportCommands(
   // 3. Export DOCX
   disposables.push(
     vscode.commands.registerCommand('md-wysiwyg-editor.exportDocx', async (uri?: vscode.Uri) => {
-      const targetUri = getTargetUri(uri);
+      const targetUri = await prepareExportTarget(uri);
       if (!targetUri) {
-        void vscode.window.showWarningMessage('Open a Markdown file first to export.');
-        return;
-      }
-
-      if (!(await ensureCleanForExport(targetUri, provider))) {
         return;
       }
 
@@ -718,51 +717,24 @@ export function registerExportCommands(
         return;
       }
 
-      const defaultUri = getDefaultExportUri(targetUri, '.docx');
-      const saveUri = await vscode.window.showSaveDialog({
-        defaultUri,
-        filters: { 'Word Document': ['docx'] },
-        saveLabel: 'Export DOCX',
+      await runCliFileExport({
+        command: 'pandoc',
+        args: (outPath) => [targetUri.fsPath, '-f', 'markdown', '-t', 'docx', '-o', outPath],
+        cliLabel: 'Pandoc',
+        targetUri,
+        format: 'DOCX',
+        ext: '.docx',
+        filterLabel: 'Word Document',
+        progressTitle: 'Exporting DOCX via Pandoc...',
       });
-      if (!saveUri) {
-        return;
-      }
-      if (saveUri.scheme !== 'file') {
-        void vscode.window.showWarningMessage('Save DOCX to a local file path.');
-        return;
-      }
-
-      try {
-        await vscode.window.withProgress(
-          { location: vscode.ProgressLocation.Notification, title: 'Exporting DOCX via Pandoc...' },
-          async () => {
-            await runSpawnCommand(
-              'pandoc',
-              [targetUri.fsPath, '-f', 'markdown', '-t', 'docx', '-o', saveUri.fsPath],
-              'Pandoc',
-            );
-            void vscode.window.showInformationMessage(
-              `Exported DOCX: ${path.basename(saveUri.fsPath)}`,
-            );
-          },
-        );
-      } catch (err) {
-        logError(`Pandoc DOCX export failed: ${err}`);
-        void vscode.window.showErrorMessage(`Export DOCX failed: ${err}`);
-      }
     }),
   );
 
   // 4. Export PPTX
   disposables.push(
     vscode.commands.registerCommand('md-wysiwyg-editor.exportPptx', async (uri?: vscode.Uri) => {
-      const targetUri = getTargetUri(uri);
+      const targetUri = await prepareExportTarget(uri);
       if (!targetUri) {
-        void vscode.window.showWarningMessage('Open a Markdown file first to export.');
-        return;
-      }
-
-      if (!(await ensureCleanForExport(targetUri, provider))) {
         return;
       }
 

@@ -3,17 +3,15 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { MarkdownDocument } from './markdown-document';
 import { MarpPreviewManager } from '../commands/marp-preview';
-import {
-  convertTableToGfm,
-  jsonToDoc,
-} from '../serializers/markdown-serializer';
+import { jsonToDoc } from '../serializers/markdown-serializer';
 import {
   getDefaultPlantUmlRenderer,
   resetDefaultPlantUmlRendererCache,
 } from '../utils/plantuml-renderer';
 import { isReadonly } from '../utils/readonly-state';
-import { checkTableLimits } from '../utils/table-limits';
-import { normalizeTablePipeAlignment, type TablePipeAlignment } from '../utils/table-formatter';
+import { checkTableLimits, convertTableToGfmAtIndex } from '../utils/table-convert';
+import { type TablePipeAlignment } from '../utils/table-formatter';
+import { WYSIWYG_VIEW_TYPE } from '../utils/editor-switch-guard';
 import {
   formatImageFilename,
   getNextImageSequence,
@@ -27,17 +25,20 @@ import {
   EditorModeState,
   isEditorMode,
   resolveConfiguredEditorMode,
+  shouldAcceptWebviewUpdate,
   type EditorMode,
 } from '../utils/editor-mode';
-import { buildModeSwitchMessages } from '../utils/editor-mode-sync';
 import {
   applyDisplayUriRewrite,
+  buildModeSwitchMessages,
   buildPreviewProjectionMessages,
 } from '../utils/preview-projection';
-import { getAllowedImageRoots, type WebviewUriResolver } from '../utils/image-uri-rewrite';
-import type { MarpRenderOptions } from '../utils/marp-render';
-import { shouldAcceptWebviewUpdate } from '../utils/webview-update-epoch';
-import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/theme-sync';
+import {
+  createWebviewUriResolver,
+  getAllowedImageRoots,
+} from '../utils/image-uri-rewrite';
+import { buildMarpRenderOptions } from '../utils/marp-render';
+import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/mermaid-theme';
 import {
   buildPreviewTypographyStyleTag,
   buildPreviewTypographyUpdatedMessage,
@@ -50,7 +51,7 @@ import type {
   WebviewOutboundMessage,
 } from '../webviews/messages';
 import { showNativeMarkdownPreview } from '../commands/native-markdown-preview';
-import { setMarkdownEditorProvider } from '../utils/editor-provider-hook';
+import { setMarkdownEditorProvider } from '../utils/extension-hooks';
 import {
   countDocumentStats,
   formatStatusBarText,
@@ -63,7 +64,7 @@ import {
 import { updateOrInsertTableOfContents } from '../utils/editor-assist';
 
 export class MarkdownEditorProvider implements vscode.CustomEditorProvider<MarkdownDocument> {
-  static readonly viewType = 'md-wysiwyg-editor.wysiwyg';
+  static readonly viewType = WYSIWYG_VIEW_TYPE;
   private static readonly EXTERNAL_CHANGE_DEBOUNCE_MS = 250;
   private static readonly SELF_SAVE_SUPPRESS_MS = 500;
 
@@ -72,17 +73,13 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   >();
   readonly onDidChangeCustomDocument = this._onDidChangeCustomDocument.event;
 
-  private readonly _openPanels = new Map<string, vscode.WebviewPanel>();
   private readonly _panelsByUri = new Map<string, Set<vscode.WebviewPanel>>();
   private readonly _readyPanels = new WeakSet<vscode.WebviewPanel>();
   private readonly _panelModeStates = new WeakMap<vscode.WebviewPanel, EditorModeState>();
   private readonly _docSubscriptions = new Map<string, vscode.Disposable[]>();
   private readonly _openDocuments = new Map<string, MarkdownDocument>();
-  private readonly _modeStates = new Map<string, EditorModeState>();
   /** Convert bumps this; older webview `update` messages must not restore HTML. */
   private readonly _minUpdateEpoch = new Map<string, number>();
-  private readonly _readyUris = new Set<string>();
-  private readonly _webviewHtml = new Map<string, string>();
   private readonly _fileWatchers = new Map<string, vscode.FileSystemWatcher>();
   private readonly _reloadDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly _savingUris = new Set<string>();
@@ -104,7 +101,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   private _activeUriKey: string | undefined;
   private readonly _cursorStatuses = new Map<
     string,
-    { mode: EditorMode; line: number; column?: number; selectedText?: string }
+    { line: number; column?: number; selectedText?: string }
   >();
   private readonly _pendingDiagnostics = new Map<
     string,
@@ -156,7 +153,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           }
           if (event.affectsConfiguration('md-wysiwyg-editor.table', document.uri)) {
             document.clearTablePipeAlignmentOverride();
-            const alignment = this.readTablePipeAlignment(document.uri);
+            const alignment = document.getTablePipeAlignment();
             for (const panel of panelSet) {
               this.postMessage(panel.webview, {
                 type: 'tablePipeAlignmentUpdated',
@@ -226,7 +223,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       this._panelsByUri.set(key, panelSet);
     }
     panelSet.add(webviewPanel);
-    this._openPanels.set(key, webviewPanel);
     this._openDocuments.set(key, document);
     const modeState = this.modeStateForPanel(document, webviewPanel, true);
 
@@ -234,21 +230,19 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       enableScripts: true,
       localResourceRoots: [
         vscode.Uri.joinPath(this.context.extensionUri, 'media'),
-        ...this.getWorkspaceImgRoots(document.uri),
+        ...getAllowedImageRoots(document.uri),
       ],
     };
 
     const readonly = isReadonly(this.context, document.uri);
     this.updateReadonlyBadge(webviewPanel, readonly);
-    const html = this.getHtml(
+    webviewPanel.webview.html = this.getHtml(
       webviewPanel.webview,
       readonly,
       modeState.mode,
       document.uri,
       document.getTablePipeAlignment(),
     );
-    this._webviewHtml.set(key, html);
-    webviewPanel.webview.html = html;
 
     // Init only after webview posts `ready` — messages sent before the script
     // loads are dropped by VS Code.
@@ -261,19 +255,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         return;
       }
       const message = raw as WebviewInboundMessage;
-      if (message.type === 'renderPlantUml') {
-        void this.handleRenderPlantUml(webviewPanel, message).catch((err) => {
-          logError('Unhandled renderPlantUml error', err);
-        });
-        return;
-      }
-      if (message.type === 'requestConvertToGfm') {
-        void this.handleRequestConvertToGfm(document, webviewPanel, message).catch((err) => {
-          logError('Unhandled requestConvertToGfm error', err);
-        });
-        return;
-      }
-      void this.enqueueMessage(document, webviewPanel, message).catch((err) => {
+      void this.dispatchInboundMessage(document, webviewPanel, message).catch((err) => {
         logError(`Unhandled webview message error (${message.type})`, err);
       });
     });
@@ -282,22 +264,19 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
 
     const viewStateSub = webviewPanel.onDidChangeViewState((event) => {
       if (event.webviewPanel.active) {
-        this._openPanels.set(key, webviewPanel);
-        const panelState = this._panelModeStates.get(webviewPanel);
-        if (panelState) {
-          this._modeStates.set(key, panelState);
+        const panelSet = this._panelsByUri.get(key);
+        if (panelSet) {
+          panelSet.delete(webviewPanel);
+          panelSet.add(webviewPanel);
         }
         this._activeUriKey = key;
         this.updateStatusBar();
         if (this._pendingCleanSync.has(key)) {
           void this.syncCleanStateWithVsCode(document, webviewPanel);
         }
-      } else if (this._activeUriKey === key) {
-        const remainingActive = this.findActivePanel(key);
-        if (!remainingActive) {
-          this._activeUriKey = undefined;
-          this.updateStatusBar();
-        }
+      } else if (this._activeUriKey === key && !this.findActivePanel(key)) {
+        this._activeUriKey = undefined;
+        this.updateStatusBar();
       }
     });
 
@@ -321,14 +300,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       if (set) {
         set.delete(webviewPanel);
         if (set.size > 0) {
-          if (this._openPanels.get(key) === webviewPanel) {
-            const nextPanel = Array.from(set)[set.size - 1]!;
-            this._openPanels.set(key, nextPanel);
-            const nextModeState = this._panelModeStates.get(nextPanel);
-            if (nextModeState) {
-              this._modeStates.set(key, nextModeState);
-            }
-          }
           if (this._activeUriKey === key && !this.findActivePanel(key)) {
             this._activeUriKey = undefined;
             this.updateStatusBar();
@@ -346,12 +317,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         this._docSubscriptions.delete(key);
       }
       this.disposeFileWatcher(key);
-      this._openPanels.delete(key);
       this._openDocuments.delete(key);
-      this._modeStates.delete(key);
       this._minUpdateEpoch.delete(key);
-      this._readyUris.delete(key);
-      this._webviewHtml.delete(key);
       this._messageQueues.delete(key);
       this._cursorStatuses.delete(key);
       this._vscodeEditStates.delete(key);
@@ -452,7 +419,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         state.saveDepth !== null &&
         state.undoDepth !== state.saveDepth
       ) {
-        const panel = this.findActivePanel(key) ?? this._openPanels.get(key);
+        const panel = this.getPrimaryPanel(key);
         if (panel) {
           void this.syncCleanStateWithVsCode(document, panel);
         }
@@ -489,7 +456,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         });
       }),
       document.onDidReturnToClean(() => {
-        const panel = this.findActivePanel(key) ?? this._openPanels.get(key);
+        const panel = this.getPrimaryPanel(key);
         if (panel) {
           void this.syncCleanStateWithVsCode(document, panel);
         }
@@ -497,46 +464,18 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       document.onDidContentChange(() => {
         const undoRedoCtx = document.activeUndoRedoContext;
         const panels = this._panelsByUri.get(key);
+        let nextEpoch: number | undefined;
         if (undoRedoCtx) {
-          const nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
+          nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
           this._minUpdateEpoch.set(key, nextEpoch);
-          if (panels) {
-            for (const panel of panels) {
-              const mode = this.modeStateForPanel(document, panel).mode;
-              if (mode === 'preview') {
-                this.postPreviewProjection(document, panel.webview, mode);
-              } else {
-                this.postDisplayMessage(document, panel.webview, {
-                  type: 'docUpdated',
-                  docJson: document.docJson,
-                  markdownText: document.markdownText,
-                  updateEpoch: nextEpoch,
-                  selection: undoRedoCtx.selection,
-                  isUndoRedo: true,
-                });
-              }
-            }
-          }
-        } else if (panels) {
-          for (const panel of panels) {
-            const mode = this.modeStateForPanel(document, panel).mode;
-            if (mode === 'preview') {
-              this.postPreviewProjection(document, panel.webview, mode);
-            } else {
-              this.postDisplayMessage(document, panel.webview, {
-                type: 'docUpdated',
-                docJson: document.docJson,
-                markdownText: document.markdownText,
-              });
-            }
-          }
         }
-        // Content mutations clear Raw-fail state — keep webview banner in sync.
-        if (!document.isRawParseFailed && panels) {
+        if (panels) {
           for (const panel of panels) {
-            this.postMessage(panel.webview, {
-              type: 'rawParseFailed',
-              failed: false,
+            this.projectDocumentToPanel(document, panel, {
+              updateEpoch: nextEpoch,
+              selection: undoRedoCtx?.selection,
+              isUndoRedo: Boolean(undoRedoCtx),
+              syncRawParseBanner: !document.isRawParseFailed,
             });
           }
         }
@@ -665,44 +604,15 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
   }
 
-  async saveCustomDocument(
+  private async performSave(
     document: MarkdownDocument,
-    cancellation: vscode.CancellationToken,
-  ): Promise<void> {
-    if (cancellation.isCancellationRequested) {
-      return;
-    }
-    const key = document.uri.toString();
-    const pendingClean = this._cleanSyncPromises.get(key);
-    if (pendingClean) {
-      await pendingClean.catch(() => undefined);
-    }
-    await this.flushWebviewBeforeSave(document);
-    if (cancellation.isCancellationRequested) {
-      return;
-    }
-    this._savingUris.add(key);
-    try {
-      await document.save(cancellation);
-      const state = this.getVsCodeEditState(key);
-      state.saveDepth = state.undoDepth;
-      this._pendingCleanSync.delete(key);
-    } finally {
-      this._savingUris.delete(key);
-      this._selfSaveSuppressUntil.set(key, Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS);
-    }
-  }
-
-  async saveCustomDocumentAs(
-    document: MarkdownDocument,
-    destination: vscode.Uri,
+    destination: vscode.Uri | undefined,
     cancellation: vscode.CancellationToken,
   ): Promise<void> {
     if (cancellation.isCancellationRequested) {
       return;
     }
     const docKey = document.uri.toString();
-    const destKey = destination.toString();
     const pendingClean = this._cleanSyncPromises.get(docKey);
     if (pendingClean) {
       await pendingClean.catch(() => undefined);
@@ -711,12 +621,16 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     if (cancellation.isCancellationRequested) {
       return;
     }
-    const isSameFile = destKey === docKey;
+    const isSameFile = !destination || destination.toString() === docKey;
     if (isSameFile) {
       this._savingUris.add(docKey);
     }
     try {
-      await document.saveAs(destination, cancellation);
+      if (destination) {
+        await document.saveAs(destination, cancellation);
+      } else {
+        await document.save(cancellation);
+      }
       if (isSameFile) {
         const docState = this.getVsCodeEditState(docKey);
         docState.saveDepth = docState.undoDepth;
@@ -730,6 +644,30 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           Date.now() + MarkdownEditorProvider.SELF_SAVE_SUPPRESS_MS,
         );
       }
+    }
+  }
+
+  async saveCustomDocument(
+    document: MarkdownDocument,
+    cancellation: vscode.CancellationToken,
+  ): Promise<void> {
+    await this.performSave(document, undefined, cancellation);
+  }
+
+  async saveCustomDocumentAs(
+    document: MarkdownDocument,
+    destination: vscode.Uri,
+    cancellation: vscode.CancellationToken,
+  ): Promise<void> {
+    await this.performSave(document, destination, cancellation);
+  }
+
+  async saveDocument(document: MarkdownDocument): Promise<void> {
+    const cts = new vscode.CancellationTokenSource();
+    try {
+      await this.saveCustomDocument(document, cts.token);
+    } finally {
+      cts.dispose();
     }
   }
 
@@ -823,6 +761,22 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     };
   }
 
+  private getPrimaryPanel(key: string): vscode.WebviewPanel | undefined {
+    const active = this.findActivePanel(key);
+    if (active) {
+      return active;
+    }
+    const set = this._panelsByUri.get(key);
+    if (!set || set.size === 0) {
+      return undefined;
+    }
+    let last: vscode.WebviewPanel | undefined;
+    for (const panel of set) {
+      last = panel;
+    }
+    return last;
+  }
+
   getActiveUri(): vscode.Uri | undefined {
     const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (activeTab?.input instanceof vscode.TabInputCustom) {
@@ -838,10 +792,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
       }
     }
-    for (const [uriStr] of this._openPanels) {
-      return vscode.Uri.parse(uriStr);
-    }
-    return undefined;
+    const firstKey = this._panelsByUri.keys().next().value;
+    return firstKey ? vscode.Uri.parse(firstKey) : undefined;
   }
 
   /**
@@ -871,7 +823,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   }
 
   getEditorMode(uri: vscode.Uri): EditorMode {
-    return this._modeStates.get(uri.toString())?.mode ?? DEFAULT_EDITOR_MODE;
+    const panel = this.getPrimaryPanel(uri.toString());
+    return (panel ? this._panelModeStates.get(panel)?.mode : undefined) ?? DEFAULT_EDITOR_MODE;
   }
 
   /** Integration tests / Host commands: open Document for a custom editor tab. */
@@ -879,15 +832,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     return this._openDocuments.get(uri.toString());
   }
 
-  /** Integration tests: open Document for a custom editor tab. */
-  getOpenDocumentForTest(uri: vscode.Uri): MarkdownDocument | undefined {
-    return this.getOpenDocument(uri);
-  }
-
   /** Integration tests: return rendered Webview HTML for an open custom editor tab. */
   getWebviewHtmlForTest(uri: vscode.Uri): string | undefined {
-    const key = uri.toString();
-    return this._webviewHtml.get(key) ?? this._openPanels.get(key)?.webview.html;
+    return this.getPrimaryPanel(uri.toString())?.webview.html;
   }
 
   /** Integration tests: request live DOM & Mermaid render diagnostics from Webview. */
@@ -898,7 +845,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     const key = uri.toString();
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const panel = this._openPanels.get(key);
+      const panel = this.getPrimaryPanel(key);
       if (panel && this._readyPanels.has(panel)) {
         const requestId = `diag-${++this._diagnosticSeq}`;
         const remaining = Math.max(500, deadline - Date.now());
@@ -933,12 +880,27 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     message: WebviewInboundMessage,
   ): Promise<void> {
     const key = uri.toString();
-    const panel = this._openPanels.get(key);
+    const panel = this.getPrimaryPanel(key);
     const document = this._openDocuments.get(key);
     if (!panel || !document) {
       throw new Error(`No open custom editor for ${key}`);
     }
-    await this.enqueueMessage(document, panel, message);
+    await this.dispatchInboundMessage(document, panel, message);
+  }
+
+  private dispatchInboundMessage(
+    document: MarkdownDocument,
+    panel: vscode.WebviewPanel,
+    message: WebviewInboundMessage,
+  ): Promise<void> {
+    switch (message.type) {
+      case 'renderPlantUml':
+        return this.handleRenderPlantUml(panel, message);
+      case 'requestConvertToGfm':
+        return this.handleRequestConvertToGfm(document, panel, message);
+      default:
+        return this.enqueueMessage(document, panel, message);
+    }
   }
 
   private enqueueMessage(
@@ -974,10 +936,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     panel.title = readonly ? `${baseTitle} (Readonly)` : baseTitle;
   }
 
-  private getWorkspaceImgRoots(documentUri: vscode.Uri): vscode.Uri[] {
-    return getAllowedImageRoots(documentUri);
-  }
-
   private postMessage(webview: vscode.Webview, message: WebviewOutboundMessage): void {
     void webview.postMessage(message);
   }
@@ -1000,12 +958,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     });
   }
 
-  /** Read and normalize `md-wysiwyg-editor.table.pipeAlignment` setting for a document scope. */
-  private readTablePipeAlignment(documentUri?: vscode.Uri): TablePipeAlignment {
-    const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', documentUri);
-    return normalizeTablePipeAlignment(config.get<unknown>('table.pipeAlignment', 'aligned'));
-  }
-
   /** Host → Webview `previewTypographyUpdated` on `markdown.preview.*` change (AD-002). */
   private postPreviewTypographyUpdated(documentUri: vscode.Uri, webview: vscode.Webview): void {
     this.postMessage(
@@ -1021,42 +973,54 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   ): void {
     this.postMessage(
       webview,
-      applyDisplayUriRewrite(message, document.uri, this.webviewUriResolver(webview)),
+      applyDisplayUriRewrite(message, document.uri, createWebviewUriResolver(webview)),
     );
-  }
-
-  /** Webview-local URI of the bundled KaTeX fonts, for Marp math rendering. */
-  private marpRenderOptions(webview: vscode.Webview): MarpRenderOptions {
-    return {
-      katexFontPath: webview
-        .asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'fonts'))
-        .toString(),
-    };
-  }
-
-  private webviewUriResolver(webview: vscode.Webview): WebviewUriResolver {
-    return {
-      asWebviewUri: (uri) =>
-        webview.asWebviewUri(
-          uri instanceof vscode.Uri ? uri : vscode.Uri.parse(uri.toString()),
-        ),
-    };
   }
 
   private postPreviewProjection(
     document: MarkdownDocument,
     webview: vscode.Webview,
-    modeOverride?: EditorMode,
+    modeOverride: EditorMode,
   ): void {
-    const mode = modeOverride ?? this.modeStateFor(document).mode;
     // Three-point Preview Marp: isMarpDocument → previewMarpHtml (Side Preview must not remove).
     for (const message of buildPreviewProjectionMessages(
-      mode,
+      modeOverride,
       document.docJson,
       document.markdownText,
-      this.marpRenderOptions(webview),
+      buildMarpRenderOptions(this.context.extensionUri, webview, vscode.Uri.joinPath),
     )) {
       this.postDisplayMessage(document, webview, message);
+    }
+  }
+
+  private projectDocumentToPanel(
+    document: MarkdownDocument,
+    panel: vscode.WebviewPanel,
+    options?: {
+      updateEpoch?: number;
+      selection?: Extract<WebviewOutboundMessage, { type: 'docUpdated' }>['selection'];
+      isUndoRedo?: boolean;
+      syncRawParseBanner?: boolean;
+    },
+  ): void {
+    if (options?.syncRawParseBanner) {
+      this.postMessage(panel.webview, {
+        type: 'rawParseFailed',
+        failed: document.isRawParseFailed,
+      });
+    }
+    const mode = this.modeStateForPanel(document, panel).mode;
+    if (mode === 'preview') {
+      this.postPreviewProjection(document, panel.webview, mode);
+    } else {
+      this.postDisplayMessage(document, panel.webview, {
+        type: 'docUpdated',
+        docJson: document.docJson,
+        markdownText: document.markdownText,
+        ...(options?.updateEpoch !== undefined ? { updateEpoch: options.updateEpoch } : {}),
+        ...(options?.selection !== undefined ? { selection: options.selection } : {}),
+        ...(options?.isUndoRedo ? { isUndoRedo: true } : {}),
+      });
     }
   }
 
@@ -1067,12 +1031,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       return;
     }
     const document = this._openDocuments.get(key);
-    const panel = this._openPanels.get(key);
+    const panel = this.getPrimaryPanel(key);
     if (!document || !panel) {
       this._statusBarItem.hide();
       return;
     }
-    const mode = this.modeStateFor(document).mode;
+    const mode = this._panelModeStates.get(panel)?.mode ?? DEFAULT_EDITOR_MODE;
     const cursor = this._cursorStatuses.get(key);
     const stats = countDocumentStats(document.markdownText, cursor?.selectedText);
     stats.line = cursor?.line ?? 1;
@@ -1082,25 +1046,11 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     this._statusBarItem.show();
   }
 
-  private modeStateFor(document: MarkdownDocument): EditorModeState {
-    const key = document.uri.toString();
-    let state = this._modeStates.get(key);
-    if (!state) {
-      const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
-      const configuredMode = config.get<string>('defaultMode');
-      const initialMode = resolveConfiguredEditorMode(configuredMode);
-      state = new EditorModeState(initialMode);
-      this._modeStates.set(key, state);
-    }
-    return state;
-  }
-
   private modeStateForPanel(
     document: MarkdownDocument,
     panel: vscode.WebviewPanel,
     refreshFromConfig = false,
   ): EditorModeState {
-    const key = document.uri.toString();
     let state = this._panelModeStates.get(panel);
     if (!state || refreshFromConfig) {
       const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
@@ -1112,9 +1062,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       } else {
         state.setMode(initialMode);
       }
-    }
-    if (panel.active || !this._modeStates.has(key)) {
-      this._modeStates.set(key, state);
     }
     return state;
   }
@@ -1129,14 +1076,12 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
 
     switch (message.type) {
       case 'ready':
-        this._readyUris.add(document.uri.toString());
         this._readyPanels.add(panel);
         this.postDisplayMessage(document, panel.webview, {
           type: 'init',
           docJson: document.docJson,
           markdownText: document.markdownText,
           readonly,
-          uri: document.uri.toString(),
           editorMode: modeState.mode,
           tablePipeAlignment: document.getTablePipeAlignment(),
         });
@@ -1181,7 +1126,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             next,
             document.docJson,
             document.markdownText,
-            this.marpRenderOptions(panel.webview),
+            buildMarpRenderOptions(this.context.extensionUri, panel.webview, vscode.Uri.joinPath),
           )) {
             this.postDisplayMessage(document, panel.webview, outbound);
           }
@@ -1193,7 +1138,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       case 'cursorStatus': {
         const key = document.uri.toString();
         this._cursorStatuses.set(key, {
-          mode: isEditorMode(message.mode) ? message.mode : modeState.mode,
           line: typeof message.line === 'number' && Number.isFinite(message.line) ? message.line : 1,
           column:
             typeof message.column === 'number' && Number.isFinite(message.column)
@@ -1249,13 +1193,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             type: 'docUpdated',
             markdownText: document.markdownText,
           });
-          // Sync sibling split panels for the same URI.
-          const key = document.uri.toString();
-          this.syncSiblingPanels(document, panel, wasRawParseFailed);
-          void this.marpManager.updatePreview(document.uri, document.markdownText);
-          if (this._activeUriKey === key) {
-            this.updateStatusBar();
-          }
+          this.afterDocumentEdit(document, panel, wasRawParseFailed);
         }
         break;
       case 'updateRaw':
@@ -1278,18 +1216,13 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               : 'Raw Markdown parse failed. Document was not modified.',
           });
           if (ok) {
-            const key = document.uri.toString();
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
               origin: 'raw',
             });
-            this.syncSiblingPanels(document, panel, true);
-            void this.marpManager.updatePreview(document.uri, document.markdownText);
-            if (this._activeUriKey === key) {
-              this.updateStatusBar();
-            }
+            this.afterDocumentEdit(document, panel, true);
           }
         }
         break;
@@ -1305,82 +1238,21 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             selectionBefore: message.selectionBefore,
           });
           if (ok) {
-            const key = document.uri.toString();
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
               origin: 'raw',
             });
-            this.syncSiblingPanels(document, panel);
-            void this.marpManager.updatePreview(document.uri, document.markdownText);
-            if (this._activeUriKey === key) {
-              this.updateStatusBar();
-            }
+            this.afterDocumentEdit(document, panel, false);
           }
         }
         break;
       case 'requestUndo':
-        if (readonly) {
-          return;
-        }
-        {
-          const key = document.uri.toString();
-          const pendingClean = this._cleanSyncPromises.get(key);
-          if (pendingClean) {
-            await pendingClean.catch(() => undefined);
-          }
-          if (!document.canUndo) {
-            if (modeState.mode !== 'preview') {
-              const nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
-              this._minUpdateEpoch.set(key, nextEpoch);
-              this.postDisplayMessage(document, panel.webview, {
-                type: 'docUpdated',
-                docJson: document.docJson,
-                markdownText: document.markdownText,
-                updateEpoch: nextEpoch,
-                isUndoRedo: true,
-              });
-            }
-            return;
-          }
-          const revBefore = document.historyRevision;
-          try {
-            await vscode.commands.executeCommand('undo');
-          } catch {
-            // Fallback handled below when command is unavailable or unbound
-          }
-          if (document.historyRevision === revBefore) {
-            document.undo();
-          }
-        }
+        await this.handleUndoRedoRequest(document, panel, modeState, readonly, 'undo');
         break;
       case 'requestRedo':
-        if (readonly) {
-          return;
-        }
-        {
-          const key = document.uri.toString();
-          const pendingClean = this._cleanSyncPromises.get(key);
-          if (pendingClean) {
-            await pendingClean.catch(() => undefined);
-          }
-          if (!document.canRedo) {
-            return;
-          }
-          const revBefore = document.historyRevision;
-          try {
-            await vscode.commands.executeCommand('redo');
-          } catch {
-            // Fallback handled below when command is unavailable or unbound
-          }
-          if (document.historyRevision === revBefore) {
-            document.redo();
-          }
-        }
-        break;
-      case 'requestConvertToGfm':
-        await this.handleRequestConvertToGfm(document, panel, message, true);
+        await this.handleUndoRedoRequest(document, panel, modeState, readonly, 'redo');
         break;
       case 'checkTableLimits':
         if (typeof message.rows !== 'number' || typeof message.cols !== 'number') {
@@ -1390,7 +1262,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           const limits = checkTableLimits(message.rows, message.cols);
           this.postMessage(panel.webview, {
             type: 'tableLimitWarning',
-            ...limits,
+            exceeded: limits.exceeded,
+            message: limits.message,
           });
         }
         break;
@@ -1407,9 +1280,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         if (typeof message.error === 'string') {
           logError(`Mermaid render error: ${message.error}`);
         }
-        break;
-      case 'renderPlantUml':
-        await this.handleRenderPlantUml(panel, message);
         break;
       case 'setTablePipeAlignment':
         if (message.alignment === 'aligned' || message.alignment === 'compact') {
@@ -1488,14 +1358,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           uri: document.uri,
           isDirty: document.isDirty,
           isRawParseFailed: document.isRawParseFailed,
-          save: async () => {
-            const cts = new vscode.CancellationTokenSource();
-            try {
-              await this.saveCustomDocument(document, cts.token);
-            } finally {
-              cts.dispose();
-            }
-          },
+          save: () => this.saveDocument(document),
         });
         break;
       default:
@@ -1503,37 +1366,68 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
   }
 
-  private syncSiblingPanels(
+  private async handleUndoRedoRequest(
     document: MarkdownDocument,
-    originPanel: vscode.WebviewPanel,
-    syncRawParseBanner = false,
-  ): void {
-    const key = document.uri.toString();
-    const siblingPanels = this._panelsByUri.get(key);
-    if (!siblingPanels) {
+    panel: vscode.WebviewPanel,
+    modeState: EditorModeState,
+    readonly: boolean,
+    direction: 'undo' | 'redo',
+  ): Promise<void> {
+    if (readonly) {
       return;
     }
-    for (const otherPanel of siblingPanels) {
-      if (otherPanel === originPanel) {
-        continue;
-      }
-      if (syncRawParseBanner) {
-        this.postMessage(otherPanel.webview, {
-          type: 'rawParseFailed',
-          failed: document.isRawParseFailed,
-        });
-      }
-      const otherMode = this.modeStateForPanel(document, otherPanel).mode;
-      if (otherMode === 'preview') {
-        this.postPreviewProjection(document, otherPanel.webview, otherMode);
-      } else {
-        // Omit origin: 'raw' so sibling Source panels also refresh.
-        this.postDisplayMessage(document, otherPanel.webview, {
+    const key = document.uri.toString();
+    const pendingClean = this._cleanSyncPromises.get(key);
+    if (pendingClean) {
+      await pendingClean.catch(() => undefined);
+    }
+    const canStep = direction === 'undo' ? document.canUndo : document.canRedo;
+    if (!canStep) {
+      if (direction === 'undo' && modeState.mode !== 'preview') {
+        const nextEpoch = (this._minUpdateEpoch.get(key) ?? 0) + 1;
+        this._minUpdateEpoch.set(key, nextEpoch);
+        this.postDisplayMessage(document, panel.webview, {
           type: 'docUpdated',
           docJson: document.docJson,
           markdownText: document.markdownText,
+          updateEpoch: nextEpoch,
+          isUndoRedo: true,
         });
       }
+      return;
+    }
+    const revBefore = document.historyRevision;
+    try {
+      await vscode.commands.executeCommand(direction);
+    } catch {
+      // Fallback handled below when command is unavailable or unbound
+    }
+    if (document.historyRevision === revBefore) {
+      if (direction === 'undo') {
+        document.undo();
+      } else {
+        document.redo();
+      }
+    }
+  }
+
+  private afterDocumentEdit(
+    document: MarkdownDocument,
+    originPanel: vscode.WebviewPanel,
+    syncRawParseBanner: boolean,
+  ): void {
+    const key = document.uri.toString();
+    const siblingPanels = this._panelsByUri.get(key);
+    if (siblingPanels) {
+      for (const otherPanel of siblingPanels) {
+        if (otherPanel !== originPanel) {
+          this.projectDocumentToPanel(document, otherPanel, { syncRawParseBanner });
+        }
+      }
+    }
+    void this.marpManager.updatePreview(document.uri, document.markdownText);
+    if (this._activeUriKey === key) {
+      this.updateStatusBar();
     }
   }
 
@@ -1575,7 +1469,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     document: MarkdownDocument,
     panel: vscode.WebviewPanel,
     message: Extract<WebviewInboundMessage, { type: 'requestConvertToGfm' }>,
-    fromQueue = false,
   ): Promise<void> {
     const initialReadonly = isReadonly(this.context, document.uri);
     if (initialReadonly || typeof message.tableIndex !== 'number') {
@@ -1593,7 +1486,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       return;
     }
     const key = document.uri.toString();
-    const applyConversion = (): void => {
+    const prev = this._messageQueues.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(() => {
       if (!this._openDocuments.has(key)) {
         return;
       }
@@ -1604,11 +1498,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       let source = document.doc;
       if (typeof message.docJson === 'string') {
         try {
-          const parsed = jsonToDoc(message.docJson);
-          if (!parsed || typeof parsed !== 'object' || parsed.type !== 'doc' || !Array.isArray(parsed.content)) {
-            throw new Error('Invalid TipTap doc JSON');
-          }
-          source = parsed;
+          source = jsonToDoc(message.docJson);
         } catch (err) {
           logError('Invalid docJson in requestConvertToGfm', err);
           this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
@@ -1619,16 +1509,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         this._minUpdateEpoch.set(key, message.epoch);
       }
       document.updateDoc(
-        convertTableToGfm(source, message.tableIndex),
+        convertTableToGfmAtIndex(source, message.tableIndex),
         'Convert table to GFM',
       );
-    };
-    if (fromQueue) {
-      applyConversion();
-      return;
-    }
-    const prev = this._messageQueues.get(key) ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(applyConversion);
+    });
     this._messageQueues.set(key, next);
     await next;
   }
@@ -1692,7 +1576,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     readonly: boolean,
     initialMode: EditorMode = DEFAULT_EDITOR_MODE,
     documentUri?: vscode.Uri,
-    tablePipeAlignmentOverride?: TablePipeAlignment,
+    tablePipeAlignment: TablePipeAlignment = 'aligned',
   ): string {
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js'),
@@ -1710,7 +1594,6 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       vscode.Uri.joinPath(this.context.extensionUri, 'media', 'katex.min.css'),
     );
     const nonce = getNonce();
-    const tablePipeAlignment = tablePipeAlignmentOverride ?? this.readTablePipeAlignment(documentUri);
     const previewTypographyStyle = buildPreviewTypographyStyleTag(
       this.readPreviewTypography(documentUri),
       nonce,
@@ -1724,6 +1607,26 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       `img-src ${webview.cspSource} data: https: file:`,
       `font-src ${webview.cspSource}`,
     ].join('; ');
+
+    const tableOpButtons = `
+    <button type="button" data-table-op="addRowBefore" role="menuitem">Add row above</button>
+    <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
+    <button type="button" data-table-op="moveRowUp" role="menuitem">Move row up</button>
+    <button type="button" data-table-op="moveRowDown" role="menuitem">Move row down</button>
+    <button type="button" data-table-op="duplicateRow" role="menuitem">Duplicate row</button>
+    <button type="button" data-table-op="deleteRow" role="menuitem">Delete row</button>
+    <hr class="toolbar-dropdown-sep" />
+    <button type="button" data-table-op="addColumnBefore" role="menuitem">Add column left</button>
+    <button type="button" data-table-op="addColumnAfter" role="menuitem">Add column right</button>
+    <button type="button" data-table-op="moveColumnLeft" role="menuitem">Move column left</button>
+    <button type="button" data-table-op="moveColumnRight" role="menuitem">Move column right</button>
+    <button type="button" data-table-op="deleteColumn" role="menuitem">Delete column</button>
+    <hr class="toolbar-dropdown-sep" />
+    <button type="button" data-table-op="alignLeft" role="menuitem">Align Left</button>
+    <button type="button" data-table-op="alignCenter" role="menuitem">Align Center</button>
+    <button type="button" data-table-op="alignRight" role="menuitem">Align Right</button>
+    <hr class="toolbar-dropdown-sep" />
+    <button type="button" data-table-op="deleteTable" role="menuitem">Delete table</button>`;
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -1773,25 +1676,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       <button type="button" id="table-menu-btn" title="Table">Table ▼</button>
       <div id="table-menu-panel" class="toolbar-dropdown-panel hidden" role="menu" aria-label="Table operations">
         <button type="button" data-table-op="insert" role="menuitem">Insert table</button>
-        <hr class="toolbar-dropdown-sep" />
-        <button type="button" data-table-op="addRowBefore" role="menuitem">Add row above</button>
-        <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
-        <button type="button" data-table-op="moveRowUp" role="menuitem">Move row up</button>
-        <button type="button" data-table-op="moveRowDown" role="menuitem">Move row down</button>
-        <button type="button" data-table-op="duplicateRow" role="menuitem">Duplicate row</button>
-        <button type="button" data-table-op="deleteRow" role="menuitem">Delete row</button>
-        <hr class="toolbar-dropdown-sep" />
-        <button type="button" data-table-op="addColumnBefore" role="menuitem">Add column left</button>
-        <button type="button" data-table-op="addColumnAfter" role="menuitem">Add column right</button>
-        <button type="button" data-table-op="moveColumnLeft" role="menuitem">Move column left</button>
-        <button type="button" data-table-op="moveColumnRight" role="menuitem">Move column right</button>
-        <button type="button" data-table-op="deleteColumn" role="menuitem">Delete column</button>
-        <hr class="toolbar-dropdown-sep" />
-        <button type="button" data-table-op="alignLeft" role="menuitem">Align Left</button>
-        <button type="button" data-table-op="alignCenter" role="menuitem">Align Center</button>
-        <button type="button" data-table-op="alignRight" role="menuitem">Align Right</button>
-        <hr class="toolbar-dropdown-sep" />
-        <button type="button" data-table-op="deleteTable" role="menuitem">Delete table</button>
+        <hr class="toolbar-dropdown-sep" />${tableOpButtons}
         <hr class="toolbar-dropdown-sep" />
         <button type="button" data-table-op="convertToGfm" role="menuitem">Convert to GFM pipe table</button>
         <button type="button" data-table-op="convertToHtml" role="menuitem">Convert to HTML table</button>
@@ -1864,25 +1749,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
   <div id="table-context-menu" class="context-menu hidden" role="menu" aria-label="Table Context Menu">
     <button type="button" data-copy-op="rich" role="menuitem">Copy</button>
     <button type="button" data-copy-op="plain" role="menuitem">Copy as Plain Text</button>
-    <hr class="toolbar-dropdown-sep" />
-    <button type="button" data-table-op="addRowBefore" role="menuitem">Add row above</button>
-    <button type="button" data-table-op="addRowAfter" role="menuitem">Add row below</button>
-    <button type="button" data-table-op="moveRowUp" role="menuitem">Move row up</button>
-    <button type="button" data-table-op="moveRowDown" role="menuitem">Move row down</button>
-    <button type="button" data-table-op="duplicateRow" role="menuitem">Duplicate row</button>
-    <button type="button" data-table-op="deleteRow" role="menuitem">Delete row</button>
-    <hr class="toolbar-dropdown-sep" />
-    <button type="button" data-table-op="addColumnBefore" role="menuitem">Add column left</button>
-    <button type="button" data-table-op="addColumnAfter" role="menuitem">Add column right</button>
-    <button type="button" data-table-op="moveColumnLeft" role="menuitem">Move column left</button>
-    <button type="button" data-table-op="moveColumnRight" role="menuitem">Move column right</button>
-    <button type="button" data-table-op="deleteColumn" role="menuitem">Delete column</button>
-    <hr class="toolbar-dropdown-sep" />
-    <button type="button" data-table-op="alignLeft" role="menuitem">Align Left</button>
-    <button type="button" data-table-op="alignCenter" role="menuitem">Align Center</button>
-    <button type="button" data-table-op="alignRight" role="menuitem">Align Right</button>
-    <hr class="toolbar-dropdown-sep" />
-    <button type="button" data-table-op="deleteTable" role="menuitem">Delete table</button>
+    <hr class="toolbar-dropdown-sep" />${tableOpButtons}
   </div>
   <div id="image-popover" class="image-popover hidden" role="toolbar" aria-label="Image Options">
     <button type="button" data-preset="25%" title="25%">25%</button>

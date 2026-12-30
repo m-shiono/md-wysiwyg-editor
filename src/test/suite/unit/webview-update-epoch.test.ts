@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { shouldAcceptWebviewUpdate } from '../../../utils/webview-update-epoch';
+import { shouldAcceptWebviewUpdate } from '../../../utils/editor-mode';
 
 suite('webview update epoch (HTML→GFM convert)', () => {
   test('TC-103: stale update with older epoch is dropped', () => {

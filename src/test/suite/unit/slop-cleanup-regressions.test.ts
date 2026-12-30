@@ -3,7 +3,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { sanitizeExportHtml, sanitizeHtml } from '../../../utils/sanitize';
+import {
+  decodeBasicHtmlEntities,
+  sanitizeExportHtml,
+  sanitizeHtml,
+  stripHtmlTagsToText,
+} from '../../../utils/sanitize';
 import { parseMarkdown, serializeMarkdown, setParseFailureMock, setSerializeFailureMock } from '../../../serializers/markdown-serializer';
 import { isSmartPasteTsv, csvToMarkdownTable, markdownTableToCsv } from '../../../utils/csv-converter';
 import { updateOrInsertTableOfContents } from '../../../utils/editor-assist';
@@ -13,7 +18,12 @@ import { renderMarpPreviewFragment } from '../../../utils/marp-render';
 import { PlantUmlRenderer } from '../../../utils/plantuml-renderer';
 import { flattenTipTapNodesToText } from '../../../utils/table-convert';
 import { convertMarkdownToStandaloneHtml } from '../../../commands/export-document';
-import { isDelimiterRow, navigateTable, splitRowCells } from '../../../utils/table-formatter';
+import {
+  calculateStringWidth,
+  isDelimiterRow,
+  navigateTable,
+  splitRowCells,
+} from '../../../utils/table-formatter';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import {
@@ -928,6 +938,99 @@ suite('slop-cleanup-regressions', () => {
     } finally {
       vscode.window.showWarningMessage = origWarn;
       panel.dispose();
+      mockVscode.clearMockFiles();
+    }
+  });
+
+  test('calculateStringWidth binary search matches ASCII, CJK, 0x303f exclusion, emoji, and boundaries', () => {
+    assert.strictEqual(calculateStringWidth('abc'), 3);
+    assert.strictEqual(calculateStringWidth('あいう漢字'), 10);
+    assert.strictEqual(calculateStringWidth('\u303f'), 1); // excluded ideographic half fill space
+    assert.strictEqual(calculateStringWidth('\u1100\u115f'), 4);
+    assert.strictEqual(calculateStringWidth('\uac00'), 2); // Hangul
+    assert.strictEqual(calculateStringWidth('\uff01'), 2); // Fullwidth
+    assert.strictEqual(calculateStringWidth('\u{1f600}'), 2); // Emoji
+    assert.strictEqual(calculateStringWidth('\u{20000}\u{3ffff}'), 4); // SIP/TIP boundaries
+    assert.strictEqual(calculateStringWidth('a\u200d\ufe0fb'), 2); // Zero-width joiner & VS16
+  });
+
+  test('decodeBasicHtmlEntities preserves &nbsp; while stripHtmlTagsToText converts &nbsp; to space', () => {
+    assert.strictEqual(
+      decodeBasicHtmlEntities('a&nbsp;b&lt;c&gt;&quot;d&quot;&#39;e&#39;&amp;lt;'),
+      'a&nbsp;b<c>"d"\'e\'&lt;',
+    );
+    assert.strictEqual(
+      stripHtmlTagsToText('<span>a&nbsp;b&amp;lt;</span>'),
+      'a b&lt;',
+    );
+  });
+
+  test('split-panel getEditorMode keeps last-active panel when focus leaves split group', async () => {
+    const context = (
+      vscode as unknown as {
+        createMockExtensionContext: (p: string) => vscode.ExtensionContext;
+      }
+    ).createMockExtensionContext('/tmp/ext-split');
+    const provider = new MarkdownEditorProvider(
+      context,
+      {
+        updatePreview: async () => undefined,
+        dispose: () => undefined,
+      } as unknown as ConstructorParameters<typeof MarkdownEditorProvider>[1],
+    );
+    const uri = vscode.Uri.file('/tmp/split-last-active.md');
+    mockVscode.setMockFile(uri, '# Split\n');
+
+    const createMockPanel = (
+      vscode as unknown as {
+        createMockWebviewPanel: (vt: string, title: string) => vscode.WebviewPanel;
+      }
+    ).createMockWebviewPanel;
+    const captureViewState = (panel: vscode.WebviewPanel) => {
+      const listeners: Array<(e: { webviewPanel: vscode.WebviewPanel }) => void> = [];
+      const origOn = panel.onDidChangeViewState;
+      (panel as unknown as {
+        onDidChangeViewState: (listener: (e: { webviewPanel: vscode.WebviewPanel }) => void) => vscode.Disposable;
+      }).onDidChangeViewState = (listener) => {
+        listeners.push(listener);
+        return origOn(listener);
+      };
+      return (active: boolean) => {
+        (panel as unknown as { active: boolean }).active = active;
+        for (const fn of listeners) {
+          fn({ webviewPanel: panel });
+        }
+      };
+    };
+    const panelA = createMockPanel(MarkdownEditorProvider.viewType, 'split.md');
+    const panelB = createMockPanel(MarkdownEditorProvider.viewType, 'split.md');
+    const fireA = captureViewState(panelA);
+    const fireB = captureViewState(panelB);
+    try {
+      const doc = await provider.openCustomDocument(
+        uri,
+        { backupId: undefined } as unknown as vscode.CustomDocumentOpenContext,
+        {} as vscode.CancellationToken,
+      );
+      await provider.resolveCustomEditor(doc, panelA, {} as vscode.CancellationToken);
+      await provider.resolveCustomEditor(doc, panelB, {} as vscode.CancellationToken);
+
+      // panelA starts in markdown, panelB is switched to preview
+      fireA(true);
+      await provider.deliverWebviewMessageForTest(uri, { type: 'setMode', editorMode: 'markdown' });
+      fireA(false);
+      fireB(true);
+      await provider.deliverWebviewMessageForTest(uri, { type: 'setMode', editorMode: 'preview' });
+      assert.strictEqual(provider.getEditorMode(uri), 'preview');
+
+      // Re-activate panelA, then lose focus on both panels
+      fireB(false);
+      fireA(true);
+      fireA(false);
+      assert.strictEqual(provider.getEditorMode(uri), 'markdown');
+    } finally {
+      panelA.dispose();
+      panelB.dispose();
       mockVscode.clearMockFiles();
     }
   });

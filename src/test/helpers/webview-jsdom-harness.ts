@@ -293,7 +293,6 @@ export function bootEditorWebviewInJsdom(options?: {
       docJson: options.initMessage.docJson,
       markdownText: options.initMessage.markdownText,
       readonly: options.initMessage.readonly ?? false,
-      uri: options.initMessage.uri ?? 'file:///tmp/test.md',
       editorMode: options.initMessage.editorMode ?? 'markdown',
       ...(options.initMessage.tablePipeAlignment
         ? { tablePipeAlignment: options.initMessage.tablePipeAlignment }

@@ -4,6 +4,9 @@ node_modules/
 # Build outputs (VS Code extension)
 dist/
 out/
+media/editor.js
+media/mermaid-chunk.js
+media/mermaid-layout-elk.js
 *.vsix
 *.map
 

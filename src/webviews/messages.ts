@@ -15,7 +15,6 @@ export type WebviewOutboundMessage =
       docJson: string;
       markdownText: string;
       readonly: boolean;
-      uri: string;
       editorMode: EditorMode;
       tablePipeAlignment?: TablePipeAlignment;
     }
@@ -31,7 +30,7 @@ export type WebviewOutboundMessage =
     }
   | { type: 'convertToGfmCancelled' }
   | { type: 'readonlyChanged'; readonly: boolean }
-  | { type: 'tableLimitWarning'; exceeded: boolean; message?: string; rows: number; cols: number }
+  | { type: 'tableLimitWarning'; exceeded: boolean; message?: string }
   | { type: 'imageInserted'; relativePath: string; displaySrc?: string }
   | { type: 'rawParseFailed'; failed: boolean; message?: string }
   | { type: 'modeChanged'; editorMode: EditorMode }

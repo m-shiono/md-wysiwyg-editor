@@ -251,18 +251,23 @@ function isDangerousUri(value: string): boolean {
 }
 
 /**
- * Strip HTML tags and decode common HTML entities into plain text.
+ * Decode common HTML entities into plain text.
  * Decodes `&amp;` last to prevent double-unescaping (e.g. `&amp;lt;` -> `&lt;`).
  */
-export function stripHtmlTagsToText(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
+export function decodeBasicHtmlEntities(text: string): string {
+  return text
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&');
+}
+
+/**
+ * Strip HTML tags and decode common HTML entities into plain text.
+ */
+export function stripHtmlTagsToText(html: string): string {
+  return decodeBasicHtmlEntities(html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '));
 }
 
 function stripDangerousBlocks(html: string, stripStyleAndIframe?: boolean): string {

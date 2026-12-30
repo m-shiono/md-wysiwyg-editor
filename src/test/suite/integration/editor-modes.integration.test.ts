@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { getMarkdownEditorProvider } from '../../../utils/editor-provider-hook';
+import { getMarkdownEditorProvider } from '../../../utils/extension-hooks';
 
 import { waitFor } from '../../helpers/test-utils';
 
@@ -31,7 +31,7 @@ suite('Three-mode integration (AD-016)', () => {
     const uri = vscode.Uri.file(mdPath);
 
     await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
-    await waitFor(() => provider.getOpenDocumentForTest(uri) !== undefined, 8000);
+    await waitFor(() => provider.getOpenDocument(uri) !== undefined, 8000);
 
     assert.strictEqual(
       provider.getEditorMode(uri),
@@ -39,7 +39,7 @@ suite('Three-mode integration (AD-016)', () => {
       'initial mode must follow DEFAULT_EDITOR_MODE',
     );
 
-    const doc = provider.getOpenDocumentForTest(uri);
+    const doc = provider.getOpenDocument(uri);
     assert.ok(doc, 'open document should be tracked');
     assert.ok(doc.markdownText.includes('Initial body'));
 

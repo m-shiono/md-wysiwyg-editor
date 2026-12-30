@@ -206,40 +206,58 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
   test('TC-ASDF-005: media/editor.ts math NodeView defines ignoreMutation and stopEvent guards', () => {
     const src = readMediaEditorSource();
+    const sharedHelperMatch = src.match(
+      /function createCodeBlockPreviewNodeView\([\s\S]*?(?=\/\*\*\s*\n\s*\* CodeBlock with Mermaid)/,
+    );
+    assert.ok(sharedHelperMatch, 'createCodeBlockPreviewNodeView helper must exist in media/editor.ts');
+    const sharedHelper = sharedHelperMatch![0];
+
     const mathBlockMatch = src.match(
       /if\s*\(\s*language\s*===\s*["']math["'][\s\S]*?(?=if\s*\(\s*language\s*===\s*["']plantuml["'])/,
     );
     assert.ok(mathBlockMatch, 'math NodeView branch must exist in media/editor.ts');
-    const mathBlock = mathBlockMatch![0];
+    assert.ok(
+      mathBlockMatch![0].includes('createCodeBlockPreviewNodeView('),
+      'math NodeView must delegate to createCodeBlockPreviewNodeView',
+    );
 
     assert.match(
-      mathBlock,
-      /ignoreMutation\s*:\s*\(\s*mutation\s*\)\s*=>[\s\S]*?!code\.contains\(mutation\.target\)/,
+      sharedHelper,
+      /ignoreMutation\s*:\s*\([^)]*\)\s*=>[\s\S]*?!code\.contains\(mutation\.target\)/,
       'math NodeView must define ignoreMutation ignoring mutations outside code element',
     );
     assert.match(
-      mathBlock,
-      /stopEvent\s*:\s*\(\s*event\s*\)\s*=>[\s\S]*?!code\.contains\(/,
+      sharedHelper,
+      /stopEvent\s*:\s*\([^)]*\)\s*=>[\s\S]*?!code\.contains\(/,
       'math NodeView must define stopEvent suppressing events outside code element',
     );
   });
 
   test('TC-ASDF-006: media/editor.ts plantuml NodeView defines ignoreMutation and stopEvent guards', () => {
     const src = readMediaEditorSource();
+    const sharedHelperMatch = src.match(
+      /function createCodeBlockPreviewNodeView\([\s\S]*?(?=\/\*\*\s*\n\s*\* CodeBlock with Mermaid)/,
+    );
+    assert.ok(sharedHelperMatch, 'createCodeBlockPreviewNodeView helper must exist in media/editor.ts');
+    const sharedHelper = sharedHelperMatch![0];
+
     const pumlBlockMatch = src.match(
       /if\s*\(\s*language\s*===\s*["']plantuml["'][\s\S]*?(?=if\s*\(\s*language\s*!==\s*["']mermaid["'])/,
     );
     assert.ok(pumlBlockMatch, 'plantuml NodeView branch must exist in media/editor.ts');
-    const pumlBlock = pumlBlockMatch![0];
+    assert.ok(
+      pumlBlockMatch![0].includes('createCodeBlockPreviewNodeView('),
+      'plantuml NodeView must delegate to createCodeBlockPreviewNodeView',
+    );
 
     assert.match(
-      pumlBlock,
-      /ignoreMutation\s*:\s*\(\s*mutation\s*\)\s*=>[\s\S]*?!code\.contains\(mutation\.target\)/,
+      sharedHelper,
+      /ignoreMutation\s*:\s*\([^)]*\)\s*=>[\s\S]*?!code\.contains\(mutation\.target\)/,
       'plantuml NodeView must define ignoreMutation ignoring mutations outside code element',
     );
     assert.match(
-      pumlBlock,
-      /stopEvent\s*:\s*\(\s*event\s*\)\s*=>[\s\S]*?!code\.contains\(/,
+      sharedHelper,
+      /stopEvent\s*:\s*\([^)]*\)\s*=>[\s\S]*?!code\.contains\(/,
       'plantuml NodeView must define stopEvent suppressing events outside code element',
     );
   });

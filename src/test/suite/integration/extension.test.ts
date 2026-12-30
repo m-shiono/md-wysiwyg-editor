@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { getExtensionContext } from '../../../utils/extension-context';
+import { getExtensionContext } from '../../../utils/extension-hooks';
 import { isReadonly, setReadonly } from '../../../utils/readonly-state';
 import { waitFor } from '../../helpers/test-utils';
 

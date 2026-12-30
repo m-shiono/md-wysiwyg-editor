@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { getMarkdownEditorProvider } from '../../../utils/editor-provider-hook';
+import { getMarkdownEditorProvider } from '../../../utils/extension-hooks';
 
 import { waitFor } from '../../helpers/test-utils';
 
@@ -33,9 +33,9 @@ suite('Table HTML→GFM convert integration', () => {
 
     try {
       await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
-      await waitFor(() => provider.getOpenDocumentForTest(uri) !== undefined, 8000);
+      await waitFor(() => provider.getOpenDocument(uri) !== undefined, 8000);
 
-      const doc = provider.getOpenDocumentForTest(uri);
+      const doc = provider.getOpenDocument(uri);
       assert.ok(doc, 'open document should be tracked');
       assert.ok(doc.markdownText.includes('<table>'), 'precondition: HTML table in source');
 

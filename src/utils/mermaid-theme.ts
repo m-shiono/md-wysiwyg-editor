@@ -1,4 +1,3 @@
-import type { ThemeKind } from './theme-sync';
 
 /** Global Mermaid density — Default Markdown Preview / Mermaid default (~16px). */
 export const MERMAID_DENSITY_FONT_SIZE = '16px';
@@ -97,4 +96,31 @@ export function handleThemeUpdated(kind: ThemeKind): void {
     // runtime.initialize might fail in webview context; isolate it
   }
   runtime.scheduleRerender();
+}
+
+/**
+ * Passes Mermaid fence inner text to `mermaid.render` without stripping YAML frontmatter (AD-003).
+ * Normalizes CRLF newlines to LF to prevent Mermaid parser syntax errors across platforms.
+ */
+export function buildMermaidRenderSource(source: string): string {
+  return source.replace(/\r\n/g, '\n');
+}
+
+export type ThemeKind = 'light' | 'dark' | 'highContrast';
+
+/** VS Code ColorThemeKind: Light=1, Dark=2, HighContrast=3, HighContrastLight=4 */
+export function mapColorThemeKind(kind: number): ThemeKind {
+  if (kind === 3 || kind === 4) {
+    return 'highContrast';
+  }
+  if (kind === 2) {
+    return 'dark';
+  }
+  return 'light';
+}
+
+export function buildThemeUpdatedMessage(
+  kind: ThemeKind,
+): { type: 'themeUpdated'; kind: ThemeKind } {
+  return { type: 'themeUpdated', kind };
 }

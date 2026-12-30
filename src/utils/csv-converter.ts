@@ -6,6 +6,7 @@
 import {
   formatDelimiterCell,
   formatMarkdownTable,
+  padMatrixColumns,
   splitRowCells,
   isDelimiterRow,
   type TablePipeAlignment,
@@ -130,15 +131,7 @@ export function parseCsvToMatrix(
     return [];
   }
 
-  // Normalize column count across all rows
-  const maxCols = Math.max(...rows.map((r) => r.length), 1);
-  return rows.map((row) => {
-    const filled = [...row];
-    while (filled.length < maxCols) {
-      filled.push('');
-    }
-    return filled;
-  });
+  return padMatrixColumns(rows);
 }
 
 /**
@@ -348,17 +341,11 @@ function parseClipboardHtmlTable(rawHtml: string): ParsedClipboardHtmlTable | nu
   if (matrix.length === 0) {
     return null;
   }
-  const maxCols = Math.max(...matrix.map((r) => r.length), 1);
+  const normalizedMatrix = padMatrixColumns(matrix);
+  const maxCols = normalizedMatrix[0].length;
   while (alignments.length < maxCols) {
     alignments.push(null);
   }
-  const normalizedMatrix = matrix.map((row) => {
-    const filled = [...row];
-    while (filled.length < maxCols) {
-      filled.push('');
-    }
-    return filled;
-  });
 
   return { matrix: normalizedMatrix, alignments };
 }
@@ -394,6 +381,25 @@ export function shouldTriggerSmartTablePaste(context: SmartPasteContext): boolea
   return false;
 }
 
+function parseSmartPasteTable(clipboard: {
+  plainText?: string;
+  htmlText?: string;
+}): ParsedClipboardHtmlTable | null {
+  if (clipboard.htmlText) {
+    const parsedHtml = parseClipboardHtmlTable(clipboard.htmlText);
+    if (parsedHtml && parsedHtml.matrix.length > 0) {
+      return parsedHtml;
+    }
+  }
+  if (clipboard.plainText && isSmartPasteTsv(clipboard.plainText)) {
+    const matrix = parseCsvToMatrix(clipboard.plainText, '\t');
+    if (matrix.length >= 2) {
+      return { matrix, alignments: new Array(matrix[0].length).fill(null) };
+    }
+  }
+  return null;
+}
+
 /**
  * Convert clipboard TSV or HTML `<table>` to a formatted GFM pipe table string for Source (`raw`) mode (AD-005).
  */
@@ -401,31 +407,16 @@ export function convertSmartPasteToMarkdown(
   clipboard: { plainText?: string; htmlText?: string },
   alignment: TablePipeAlignment = 'aligned',
 ): string | null {
-  if (clipboard.htmlText) {
-    const parsedHtml = parseClipboardHtmlTable(clipboard.htmlText);
-    if (parsedHtml && parsedHtml.matrix.length > 0) {
-      const { matrix, alignments } = parsedHtml;
-      const colCount = matrix[0].length;
-      const headerRow = matrix[0];
-      const delimiterRow = alignments.map((a) => formatDelimiterCell(a ?? 'none', 3));
-      const dataRows = matrix.length > 1 ? matrix.slice(1) : [new Array(colCount).fill('')];
-      return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), alignment);
-    }
+  const parsed = parseSmartPasteTable(clipboard);
+  if (!parsed) {
+    return null;
   }
-
-  if (clipboard.plainText && isSmartPasteTsv(clipboard.plainText)) {
-    const matrix = parseCsvToMatrix(clipboard.plainText, '\t');
-    if (matrix.length < 2) {
-      return null;
-    }
-    const colCount = matrix[0].length;
-    const headerRow = matrix[0];
-    const delimiterRow = new Array(colCount).fill('---');
-    const dataRows = matrix.slice(1);
-    return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), alignment);
-  }
-
-  return null;
+  const { matrix, alignments } = parsed;
+  const colCount = matrix[0].length;
+  const headerRow = matrix[0];
+  const delimiterRow = alignments.map((a) => formatDelimiterCell(a ?? 'none', 3));
+  const dataRows = matrix.length > 1 ? matrix.slice(1) : [new Array(colCount).fill('')];
+  return formatMarkdownTable(buildRawPipeTable(headerRow, delimiterRow, dataRows), alignment);
 }
 
 function cellTextToTipTapContent(cellText: string): TipTapNodeLike[] {
@@ -462,58 +453,29 @@ export function convertSmartPasteToTipTapTable(
   clipboard: { plainText?: string; htmlText?: string },
   tableFormat: 'gfm' | 'html' = 'gfm',
 ): TipTapNodeLike | null {
-  if (clipboard.htmlText) {
-    const parsedHtml = parseClipboardHtmlTable(clipboard.htmlText);
-    if (parsedHtml && parsedHtml.matrix.length > 0) {
-      const { matrix, alignments } = parsedHtml;
-      const rows: TipTapNodeLike[] = matrix.map((rowCells, rIdx) => {
-        const isHeader = rIdx === 0;
-        const cells: TipTapNodeLike[] = rowCells.map((cellText, cIdx) => {
-          const align = alignments[cIdx] ?? null;
-          return {
-            type: isHeader ? 'tableHeader' : 'tableCell',
-            ...(align ? { attrs: { textAlign: align } } : {}),
-            content: cellTextToTipTapContent(cellText),
-          };
-        });
-        return { type: 'tableRow', content: cells };
-      });
+  const parsed = parseSmartPasteTable(clipboard);
+  if (!parsed) {
+    return null;
+  }
+  const { matrix, alignments } = parsed;
+  const rows: TipTapNodeLike[] = matrix.map((rowCells, rIdx) => {
+    const isHeader = rIdx === 0;
+    const cells: TipTapNodeLike[] = rowCells.map((cellText, cIdx) => {
+      const align = alignments[cIdx] ?? null;
       return {
-        type: 'table',
-        attrs: {
-          tableFormat,
-          gfmSource: tableFormat === 'gfm',
-          converted: tableFormat === 'html',
-        },
-        content: rows,
-      };
-    }
-  }
-
-  if (clipboard.plainText && isSmartPasteTsv(clipboard.plainText)) {
-    const matrix = parseCsvToMatrix(clipboard.plainText, '\t');
-    if (matrix.length < 2) {
-      return null;
-    }
-    const rows: TipTapNodeLike[] = matrix.map((rowCells, rIdx) => {
-      const isHeader = rIdx === 0;
-      const cells: TipTapNodeLike[] = rowCells.map((cellText) => ({
         type: isHeader ? 'tableHeader' : 'tableCell',
+        ...(align ? { attrs: { textAlign: align } } : {}),
         content: cellTextToTipTapContent(cellText),
-      }));
-      return { type: 'tableRow', content: cells };
+      };
     });
-    return {
-      type: 'table',
-      attrs: {
-        tableFormat,
-        gfmSource: tableFormat === 'gfm',
-        converted: tableFormat === 'html',
-      },
-      content: rows,
-    };
-  }
-
-  return null;
+    return { type: 'tableRow', content: cells };
+  });
+  return {
+    type: 'table',
+    attrs: {
+      tableFormat,
+    },
+    content: rows,
+  };
 }
 

@@ -1,15 +1,16 @@
 import * as assert from 'assert';
 import * as serializer from '../../../serializers/markdown-serializer';
 import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serializer';
+import * as serializerHelpers from '../../helpers/serializer-test-helpers';
 import { sanitizeHtml } from '../../../utils/sanitize';
-import { checkTableLimits, TABLE_SOFT_LIMIT_MESSAGE } from '../../../utils/table-limits';
+import { checkTableLimits, convertTableToGfmAtIndex, TABLE_SOFT_LIMIT_MESSAGE } from '../../../utils/table-convert';
 
 const {
   parseMarkdown,
   serializeMarkdown,
-  roundTrip,
   setSerializeFailureMock,
 } = serializer;
+const { roundTrip } = serializerHelpers;
 
 function getTable(doc: TipTapDoc): TipTapNode | undefined {
   return doc.content.find((n) => n.type === 'table');
@@ -122,7 +123,10 @@ function countLinebreakNodes(cell: TipTapNode | undefined): number {
 }
 
 function getSerializerExport(name: string): ((doc: TipTapDoc) => TipTapDoc) | undefined {
-  const fn = (serializer as Record<string, unknown>)[name];
+  if (name === 'convertTableToGfm') {
+    return (doc: TipTapDoc) => convertTableToGfmAtIndex(doc, 0);
+  }
+  const fn = (serializerHelpers as Record<string, unknown>)[name];
   return typeof fn === 'function' ? (fn as (doc: TipTapDoc) => TipTapDoc) : undefined;
 }
 
@@ -134,7 +138,7 @@ function getCreateInsertTableDoc():
       withHeaderRow?: boolean;
     }) => TipTapDoc)
   | undefined {
-  const fn = (serializer as Record<string, unknown>).createInsertTableDoc;
+  const fn = (serializerHelpers as Record<string, unknown>).createInsertTableDoc;
   return typeof fn === 'function'
     ? (fn as (options: {
         insertTableFormat: 'gfm' | 'html';
@@ -522,7 +526,7 @@ suite('Markdown serializer unit tests', () => {
       ],
     };
 
-    const converted = serializer.convertTableToGfm(staleDoc, 0);
+    const converted = convertTableToGfmAtIndex(staleDoc, 0);
     const table = getTable(converted);
     assert.strictEqual(table?.attrs?.gfmSourceMarkdown, null);
     assert.strictEqual(table?.attrs?.gfmContentFingerprint, null);

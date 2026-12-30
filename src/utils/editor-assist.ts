@@ -13,6 +13,34 @@ interface KeyActionResult {
   handled: boolean;
 }
 
+function getLineBounds(text: string, cursorOffset: number): { lineStart: number; lineEnd: number; currentLine: string } {
+  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
+  let lineEnd = text.indexOf('\n', cursorOffset);
+  if (lineEnd === -1) {
+    lineEnd = text.length;
+  }
+  return { lineStart, lineEnd, currentLine: text.slice(lineStart, lineEnd) };
+}
+
+type CodeFenceState = { char: '`' | '~'; len: number } | null;
+
+function stepCodeFenceState(line: string, state: CodeFenceState): { next: CodeFenceState; isFenceLine: boolean } {
+  const trimmed = line.trim();
+  const match = trimmed.match(/^(`{3,}|~{3,})/);
+  if (!match) {
+    return { next: state, isFenceLine: false };
+  }
+  const ch = match[1][0] as '`' | '~';
+  const len = match[1].length;
+  if (state === null) {
+    return { next: { char: ch, len }, isFenceLine: true };
+  }
+  if (ch === state.char && len >= state.len && trimmed.slice(len).trim() === '') {
+    return { next: null, isFenceLine: true };
+  }
+  return { next: state, isFenceLine: false };
+}
+
 /**
  * Handle Enter key in list items (continue list or terminate on empty item).
  */
@@ -20,13 +48,7 @@ export function handleListAutoContinue(
   text: string,
   cursorOffset: number
 ): KeyActionResult | null {
-  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
-  let lineEnd = text.indexOf('\n', cursorOffset);
-  if (lineEnd === -1) {
-    lineEnd = text.length;
-  }
-
-  const currentLine = text.slice(lineStart, lineEnd);
+  const { lineStart, lineEnd, currentLine } = getLineBounds(text, cursorOffset);
   const textBeforeCursorInLine = text.slice(lineStart, cursorOffset);
 
   // 1: indent, 2: bullet or number, 3: optional task checkbox, 4: content after marker
@@ -91,13 +113,7 @@ export function handleListIndent(
   cursorOffset: number,
   direction: 'indent' | 'outdent'
 ): KeyActionResult | null {
-  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
-  let lineEnd = text.indexOf('\n', cursorOffset);
-  if (lineEnd === -1) {
-    lineEnd = text.length;
-  }
-
-  const currentLine = text.slice(lineStart, lineEnd);
+  const { lineStart, currentLine } = getLineBounds(text, cursorOffset);
   // Match list items
   const isList = /^\s*([-*+]|\d+\.)\s+/.test(currentLine);
   if (!isList) {
@@ -139,13 +155,7 @@ export function toggleTaskList(
   text: string,
   cursorOffset: number
 ): KeyActionResult | null {
-  const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
-  let lineEnd = text.indexOf('\n', cursorOffset);
-  if (lineEnd === -1) {
-    lineEnd = text.length;
-  }
-
-  const currentLine = text.slice(lineStart, lineEnd);
+  const { lineStart, lineEnd, currentLine } = getLineBounds(text, cursorOffset);
 
   // Case 1: Unchecked to Checked
   if (/^(\s*[-*+]\s+)\[ \]/i.test(currentLine)) {
@@ -325,28 +335,18 @@ export function extractOutlineHeadings(markdown: string): OutlineHeadingItem[] {
       ? markdown.slice(0, markdown.length - body.length).split(/\r?\n/).length - 1
       : 0;
   const lines = body.split(/\r?\n/);
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
+  let fenceState: CodeFenceState = null;
 
   const slugCounts = new Map<string, number>();
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const trimmed = line.trim();
-    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const char = fenceMatch[1][0] as '`' | '~';
-      const len = fenceMatch[1].length;
-      if (fenceChar === null) {
-        fenceChar = char;
-        fenceLen = len;
-      } else if (char === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
-        fenceChar = null;
-        fenceLen = 0;
-      }
+    const stepped = stepCodeFenceState(line, fenceState);
+    if (stepped.isFenceLine) {
+      fenceState = stepped.next;
       continue;
     }
-    if (fenceChar !== null) {
+    if (fenceState !== null) {
       continue;
     }
 
@@ -434,25 +434,11 @@ export function isOffsetInsideCodeFence(text: string, offset: number): boolean {
   const before = text.slice(0, Math.max(0, offset));
   const lines = before.split(/\r?\n/);
   // Inspect only lines strictly before the current line
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
+  let fenceState: CodeFenceState = null;
   for (let i = 0; i < lines.length - 1; i++) {
-    const trimmed = lines[i].trim();
-    const match = trimmed.match(/^(`{3,}|~{3,})/);
-    if (!match) {
-      continue;
-    }
-    const ch = match[1][0] as '`' | '~';
-    const len = match[1].length;
-    if (fenceChar === null) {
-      fenceChar = ch;
-      fenceLen = len;
-    } else if (ch === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
-      fenceChar = null;
-      fenceLen = 0;
-    }
+    fenceState = stepCodeFenceState(lines[i], fenceState).next;
   }
-  return fenceChar !== null;
+  return fenceState !== null;
 }
 
 /**

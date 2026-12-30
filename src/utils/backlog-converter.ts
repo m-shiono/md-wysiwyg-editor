@@ -6,6 +6,7 @@
 
 import {
   formatMarkdownTable,
+  padMatrixColumns,
   splitRowCells,
   isDelimiterRow,
   parseDelimiterAlignment,
@@ -103,6 +104,11 @@ function convertInlineMarkdownToBacklog(text: string): string {
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
 }
 
+function formatNestedMarker(indent: string, markerChar: string, text: string): string {
+  const nestLevel = Math.floor(indent.length / 2) + 1;
+  return `${markerChar.repeat(Math.min(nestLevel, 6))} ${convertInlineMarkdownToBacklog(text)}`;
+}
+
 function convertInlineBacklogToMarkdown(text: string): string {
   return text
     .replace(/''([^']+)''/g, '**$1**')
@@ -137,20 +143,13 @@ export function backlogTableToMarkdownTable(backlogTableText: string): string {
       headerRowCells = rawCells;
     } else {
       // Data row: check for LEFT:, CENTER:, RIGHT:
-      const cleanedCells: string[] = [];
-      rawCells.forEach((cell, idx) => {
-        let text = cell;
-        if (/^LEFT:/i.test(text)) {
-          colAlignments.set(idx, 'left');
-          text = text.replace(/^LEFT:/i, '');
-        } else if (/^CENTER:/i.test(text)) {
-          colAlignments.set(idx, 'center');
-          text = text.replace(/^CENTER:/i, '');
-        } else if (/^RIGHT:/i.test(text)) {
-          colAlignments.set(idx, 'right');
-          text = text.replace(/^RIGHT:/i, '');
+      const cleanedCells = rawCells.map((cell, idx) => {
+        const alignMatch = /^(LEFT|CENTER|RIGHT):/i.exec(cell);
+        if (alignMatch) {
+          colAlignments.set(idx, alignMatch[1].toLowerCase() as 'left' | 'center' | 'right');
+          return cell.slice(alignMatch[0].length).trim();
         }
-        cleanedCells.push(text.trim());
+        return cell.trim();
       });
       dataRows.push(cleanedCells);
     }
@@ -162,10 +161,11 @@ export function backlogTableToMarkdownTable(backlogTableText: string): string {
     1
   );
 
-  // Normalize header
-  while (headerRowCells.length < colCount) {
-    headerRowCells.push('');
-  }
+  const [paddedHeader, ...normalizedDataRows] = padMatrixColumns(
+    [headerRowCells, ...dataRows],
+    colCount,
+  );
+  headerRowCells = paddedHeader;
 
   // Construct delimiter cells
   const delimiterCells: string[] = [];
@@ -173,15 +173,6 @@ export function backlogTableToMarkdownTable(backlogTableText: string): string {
     const align = colAlignments.get(c) || 'none';
     delimiterCells.push(formatDelimiterCell(align, 3));
   }
-
-  // Normalize data rows
-  const normalizedDataRows = dataRows.map((r) => {
-    const row = [...r];
-    while (row.length < colCount) {
-      row.push('');
-    }
-    return row;
-  });
 
   const rawMdTable = [
     `| ${headerRowCells.join(' | ')} |`,
@@ -284,20 +275,14 @@ export function markdownToBacklog(markdownText: string): string {
       !bulletMatch[3].startsWith('[x]') &&
       !bulletMatch[3].startsWith('[X]')
     ) {
-      const indentSpaces = bulletMatch[1].length;
-      const nestLevel = Math.floor(indentSpaces / 2) + 1;
-      const marker = '-'.repeat(Math.min(nestLevel, 6));
-      resultLines.push(`${marker} ${convertInlineMarkdownToBacklog(bulletMatch[3])}`);
+      resultLines.push(formatNestedMarker(bulletMatch[1], '-', bulletMatch[3]));
       continue;
     }
 
     // 6. Numbered Lists: 1. with indentation -> + or ++
     const numMatch = line.match(/^(\s*)\d+\.\s+(.*)$/);
     if (numMatch) {
-      const indentSpaces = numMatch[1].length;
-      const nestLevel = Math.floor(indentSpaces / 2) + 1;
-      const marker = '+'.repeat(Math.min(nestLevel, 6));
-      resultLines.push(`${marker} ${convertInlineMarkdownToBacklog(numMatch[2])}`);
+      resultLines.push(formatNestedMarker(numMatch[1], '+', numMatch[2]));
       continue;
     }
 

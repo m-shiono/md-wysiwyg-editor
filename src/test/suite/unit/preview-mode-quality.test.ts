@@ -32,7 +32,7 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
 
   test('TC-143: buildMermaidRenderSource passes full fence text including YAML frontmatter to render', () => {
     const buildMermaidRenderSource = getUtilExport<(source: string) => string>(
-      'mermaid-render',
+      'mermaid-theme',
       'buildMermaidRenderSource',
     );
     assert.ok(buildMermaidRenderSource, 'buildMermaidRenderSource export required (TC-143 AD-003)');
@@ -81,12 +81,12 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
 
     const mapColorThemeKind = getUtilExport<
       (kind: number) => 'light' | 'dark' | 'highContrast'
-    >('theme-sync', 'mapColorThemeKind');
+    >('mermaid-theme', 'mapColorThemeKind');
     assert.ok(mapColorThemeKind, 'mapColorThemeKind export required (TC-013)');
 
     const buildThemeUpdatedMessage = getUtilExport<
       (kind: 'light' | 'dark' | 'highContrast') => { type: 'themeUpdated'; kind: string }
-    >('theme-sync', 'buildThemeUpdatedMessage');
+    >('mermaid-theme', 'buildThemeUpdatedMessage');
     assert.ok(buildThemeUpdatedMessage, 'buildThemeUpdatedMessage export required (TC-013)');
 
     const message = buildThemeUpdatedMessage!('dark');
@@ -268,7 +268,7 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
   test('TC-151: theme and preview display projection leaves Document fields unchanged', () => {
     const buildThemeUpdatedMessage = getUtilExport<
       (kind: 'light' | 'dark' | 'highContrast') => { type: string; kind: string }
-    >('theme-sync', 'buildThemeUpdatedMessage');
+    >('mermaid-theme', 'buildThemeUpdatedMessage');
     assert.ok(buildThemeUpdatedMessage, 'buildThemeUpdatedMessage export required');
 
     const doc = parseMarkdown(MERMAID_FRONTMATTER_DOC);

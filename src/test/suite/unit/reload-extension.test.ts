@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { reloadExtensionHost } from '../../../commands/reload-extension';
+import { reloadExtensionHost } from '../../../commands/editor-commands';
 
 suite('reloadExtensionHost', () => {
   test('TC-085: reloadExtensionHost runs reload window command when confirmed', async () => {

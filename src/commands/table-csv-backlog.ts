@@ -6,18 +6,20 @@ import {
   markdownTableToBacklogTable,
 } from '../utils/backlog-converter';
 import { findTableBlockAtCursor } from '../utils/table-formatter';
-import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
+import { getMarkdownEditorProvider } from '../utils/extension-hooks';
+import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 import { WYSIWYG_VIEW_TYPE } from '../utils/editor-switch-guard';
 
 const CUSTOM_EDITOR_TEXT_ONLY_NOTICE =
   'This command is only available in the Text Editor (Reopen Editor With... > Text Editor). In Visual mode, use smart paste or the table menu.';
 
-function notifyIfCustomEditorActive(): void {
+function notifyIfCustomEditorActive(provider?: MarkdownEditorProvider): void {
   const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
   const isCustomEditorTab =
     activeTab?.input instanceof vscode.TabInputCustom &&
     activeTab.input.viewType === WYSIWYG_VIEW_TYPE;
-  if (isCustomEditorTab || getMarkdownEditorProvider()?.getActiveUri()) {
+  const resolvedProvider = provider ?? getMarkdownEditorProvider();
+  if (isCustomEditorTab || resolvedProvider?.getActiveUri()) {
     void vscode.window.showInformationMessage(CUSTOM_EDITOR_TEXT_ONLY_NOTICE);
   }
 }
@@ -44,22 +46,45 @@ function resolveTableSelectionOrBlock(
   };
 }
 
+function resolveCsvFromActiveTable(
+  editor: vscode.TextEditor,
+): { range: vscode.Range; csvText: string } | undefined {
+  const resolved = resolveTableSelectionOrBlock(editor);
+  if (!resolved) {
+    return undefined;
+  }
+  const csvText = markdownTableToCsv(resolved.tableText);
+  if (!csvText.trim()) {
+    void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
+    return undefined;
+  }
+  return { range: resolved.range, csvText };
+}
+
 /**
  * Register CSV / Backlog format conversion commands.
  */
 export function registerTableCsvBacklogCommands(
-  _context: vscode.ExtensionContext
+  _context: vscode.ExtensionContext,
+  provider?: MarkdownEditorProvider,
 ): vscode.Disposable[] {
   const disposables: vscode.Disposable[] = [];
+  const getActiveTextEditorOrNotify = (): vscode.TextEditor | undefined => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) {
+      notifyIfCustomEditorActive(provider);
+      return undefined;
+    }
+    return editor;
+  };
 
   // 1. Convert CSV / TSV to Markdown Table
   disposables.push(
     vscode.commands.registerCommand(
       'md-wysiwyg-editor.convertCsvToMarkdownTable',
       async () => {
-        const editor = vscode.window.activeTextEditor;
+        const editor = getActiveTextEditorOrNotify();
         if (!editor) {
-          notifyIfCustomEditorActive();
           return;
         }
 
@@ -90,24 +115,16 @@ export function registerTableCsvBacklogCommands(
     vscode.commands.registerCommand(
       'md-wysiwyg-editor.convertMarkdownTableToCsv',
       async () => {
-        const editor = vscode.window.activeTextEditor;
+        const editor = getActiveTextEditorOrNotify();
         if (!editor) {
-          notifyIfCustomEditorActive();
           return;
         }
-
-        const resolved = resolveTableSelectionOrBlock(editor);
-        if (!resolved) {
-          return;
-        }
-
-        const csvText = markdownTableToCsv(resolved.tableText);
-        if (!csvText.trim()) {
-          void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
+        const result = resolveCsvFromActiveTable(editor);
+        if (!result) {
           return;
         }
         await editor.edit((editBuilder) => {
-          editBuilder.replace(resolved.range, csvText);
+          editBuilder.replace(result.range, result.csvText);
         });
       }
     )
@@ -118,23 +135,15 @@ export function registerTableCsvBacklogCommands(
     vscode.commands.registerCommand(
       'md-wysiwyg-editor.copyTableAsCsv',
       async () => {
-        const editor = vscode.window.activeTextEditor;
+        const editor = getActiveTextEditorOrNotify();
         if (!editor) {
-          notifyIfCustomEditorActive();
           return;
         }
-
-        const resolved = resolveTableSelectionOrBlock(editor);
-        if (!resolved) {
+        const result = resolveCsvFromActiveTable(editor);
+        if (!result) {
           return;
         }
-
-        const csvText = markdownTableToCsv(resolved.tableText);
-        if (!csvText.trim()) {
-          void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
-          return;
-        }
-        await vscode.env.clipboard.writeText(csvText);
+        await vscode.env.clipboard.writeText(result.csvText);
         void vscode.window.showInformationMessage('Table copied as CSV');
       }
     )
@@ -147,16 +156,16 @@ export function registerTableCsvBacklogCommands(
       async () => {
         const editor = vscode.window.activeTextEditor;
         if (!editor) {
-          const provider = getMarkdownEditorProvider();
-          const activeUri = provider?.getActiveUri();
-          const openDoc = activeUri ? provider?.getOpenDocument(activeUri) : undefined;
+          const resolvedProvider = provider ?? getMarkdownEditorProvider();
+          const activeUri = resolvedProvider?.getActiveUri();
+          const openDoc = activeUri ? resolvedProvider?.getOpenDocument(activeUri) : undefined;
           if (openDoc) {
             const backlogText = markdownToBacklog(openDoc.markdownText);
             await vscode.env.clipboard.writeText(backlogText);
             void vscode.window.showInformationMessage('Copied as Backlog format');
             return;
           }
-          notifyIfCustomEditorActive();
+          notifyIfCustomEditorActive(resolvedProvider);
           return;
         }
 
@@ -189,9 +198,8 @@ export function registerTableCsvBacklogCommands(
     vscode.commands.registerCommand(
       'md-wysiwyg-editor.pasteBacklogAsMarkdown',
       async () => {
-        const editor = vscode.window.activeTextEditor;
+        const editor = getActiveTextEditorOrNotify();
         if (!editor) {
-          notifyIfCustomEditorActive();
           return;
         }
 

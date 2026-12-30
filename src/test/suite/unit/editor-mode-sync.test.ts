@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { buildModeSwitchMessages, shouldProjectDocJsonOnModeSwitch } from '../../../utils/editor-mode-sync';
+import { buildModeSwitchMessages, shouldProjectDocJsonOnModeSwitch } from '../../../utils/preview-projection';
 
 suite('Editor mode sync projection (AD-016)', () => {
   const docJson = '{"type":"doc","content":[]}';

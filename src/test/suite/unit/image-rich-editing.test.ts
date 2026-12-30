@@ -280,9 +280,9 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-024: image popover UI strings exist in English', () => {
-    const editorTs = readRepoFile('media', 'editor.ts');
+    const providerSrc = readRepoFile('src', 'providers', 'markdown-editor-provider.ts');
     for (const label of ['25%', '50%', '75%', '100%', 'Align left', 'Align center', 'Align right', 'Alt text', 'Zoom']) {
-      assert.ok(editorTs.includes(label), `popover label missing: ${label}`);
+      assert.ok(providerSrc.includes(label), `popover label missing: ${label}`);
     }
   });
 });

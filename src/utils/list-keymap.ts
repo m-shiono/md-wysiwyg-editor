@@ -101,6 +101,17 @@ function executeSink(
   return true;
 }
 
+function findListRange(
+  $from: EditorState['selection']['$from'],
+  $to: EditorState['selection']['$to'],
+  itemType: NodeType,
+): NodeRange | null {
+  return $from.blockRange(
+    $to,
+    (node) => node.childCount > 0 && node.firstChild!.type === itemType,
+  );
+}
+
 /**
  * 先頭行を含む複数行選択時でも、2行目以降を安全にインデントできるスマートな sinkListItem コマンド。
  * 先頭行単独の場合はフォーカス抜けを防ぐためにイベントを消費（return true）する。
@@ -108,10 +119,7 @@ function executeSink(
 export function customSinkListItem(itemType: NodeType): Command {
   return function (state, dispatch) {
     const { $from, $to } = state.selection;
-    const range = $from.blockRange(
-      $to,
-      (node) => node.childCount > 0 && node.firstChild!.type === itemType,
-    );
+    const range = findListRange($from, $to, itemType);
 
     if (!range) {
       return false;
@@ -133,11 +141,10 @@ export function customSinkListItem(itemType: NodeType): Command {
       const subStartPos = range.start + firstChild.nodeSize;
       const subEndPos = range.end;
       if (subStartPos < subEndPos) {
-        const $subFrom = state.doc.resolve(subStartPos + 1);
-        const $subTo = state.doc.resolve(subEndPos - 1);
-        const subRange = $subFrom.blockRange(
-          $subTo,
-          (node) => node.childCount > 0 && node.firstChild!.type === itemType,
+        const subRange = findListRange(
+          state.doc.resolve(subStartPos + 1),
+          state.doc.resolve(subEndPos - 1),
+          itemType,
         );
         if (subRange && subRange.startIndex > 0) {
           return executeSink(subRange, itemType, state, dispatch);
@@ -165,10 +172,7 @@ export function customSinkListItem(itemType: NodeType): Command {
 export function customLiftListItem(itemType: NodeType): Command {
   return function (state, dispatch) {
     const { $from, $to } = state.selection;
-    const range = $from.blockRange(
-      $to,
-      (node) => node.childCount > 0 && node.firstChild!.type === itemType,
-    );
+    const range = findListRange($from, $to, itemType);
 
     if (!range) {
       return false;

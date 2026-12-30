@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import { escapeHtml } from '../utils/sanitize';
 import { logError } from '../utils/logger';
-import { NO_MARP_MESSAGE, renderMarpPreviewFragment } from '../utils/marp-render';
-import { getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
-import { getMarkdownEditorProvider } from '../utils/editor-provider-hook';
+import { NO_MARP_MESSAGE, buildMarpRenderOptions, renderMarpPreviewFragment } from '../utils/marp-render';
+import { createWebviewUriResolver, getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
+import { getMarkdownEditorProvider } from '../utils/extension-hooks';
 import { getDocumentText } from './export-document';
+import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 
 export class MarpPreviewManager {
   private panel: vscode.WebviewPanel | undefined;
@@ -58,22 +59,20 @@ export class MarpPreviewManager {
 
   private renderHtml(uri: vscode.Uri, content: string): string {
     try {
-      const fragment = renderMarpPreviewFragment(content, {
-        katexFontPath: this.panel!.webview
-          .asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'fonts'))
-          .toString(),
-      });
+      const fragment = renderMarpPreviewFragment(
+        content,
+        buildMarpRenderOptions(this.context.extensionUri, this.panel!.webview, vscode.Uri.joinPath),
+      );
       if (!fragment) {
         return wrapPreviewHtml(
           `<div class="guidance"><h2>${NO_MARP_MESSAGE}</h2><p>Add Marp front matter to enable slide preview:</p><pre>---\nmarp: true\n---</pre></div>`,
         );
       }
-      const rewritten = rewriteImageUrisInHtml(fragment, uri, {
-        asWebviewUri: (localUri) =>
-          this.panel!.webview.asWebviewUri(
-            localUri instanceof vscode.Uri ? localUri : vscode.Uri.parse(localUri.toString()),
-          ),
-      });
+      const rewritten = rewriteImageUrisInHtml(
+        fragment,
+        uri,
+        createWebviewUriResolver(this.panel!.webview),
+      );
       return wrapPreviewHtml(rewritten, this.panel!.webview.cspSource);
     } catch (error) {
       logError('Marp parse error', error);
@@ -112,10 +111,11 @@ pre { background: var(--vscode-textBlockQuote-background); padding: 0.5rem; }
 export function registerMarpPreviewCommand(
   _context: vscode.ExtensionContext,
   manager: MarpPreviewManager,
+  provider?: MarkdownEditorProvider,
 ): vscode.Disposable {
   const showForUri = async (uri: vscode.Uri): Promise<void> => {
     try {
-      const content = await getDocumentText(uri);
+      const content = await getDocumentText(uri, provider);
       await manager.show(uri, content);
     } catch (error) {
       logError('Failed to open Marp preview', error);
@@ -139,7 +139,7 @@ export function registerMarpPreviewCommand(
       return;
     }
 
-    const activeCustomUri = getMarkdownEditorProvider()?.getActiveUri();
+    const activeCustomUri = (provider ?? getMarkdownEditorProvider())?.getActiveUri();
     if (activeCustomUri && activeCustomUri.path.toLowerCase().endsWith('.md')) {
       await showForUri(activeCustomUri);
       return;

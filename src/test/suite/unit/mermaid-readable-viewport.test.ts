@@ -879,7 +879,7 @@ suite('mermaid-readable-viewport', () => {
 
   test('TC-MRV-029: Mermaid sequential render queue, cleanup, and CRLF normalization', () => {
     const editorSrc = readRepoFile('media/editor.ts');
-    const renderSrc = readRepoFile('src/utils/mermaid-render.ts');
+    const renderSrc = readRepoFile('src/utils/mermaid-theme.ts');
 
     // 1. Global sequential queue to prevent concurrent render race conditions
     assert.ok(

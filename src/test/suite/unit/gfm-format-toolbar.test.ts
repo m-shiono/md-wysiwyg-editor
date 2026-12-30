@@ -13,9 +13,11 @@ import {
   canEditContent,
   isVisualSurfaceReadOnly,
 } from '../../../utils/editor-mode';
+import * as serializerHelpers from '../../helpers/serializer-test-helpers';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
 
-const { parseMarkdown, serializeMarkdown, roundTrip } = serializer;
+const { parseMarkdown, serializeMarkdown } = serializer;
+const { roundTrip } = serializerHelpers;
 
 function normalizeMd(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
@@ -75,7 +77,7 @@ function formatToolbarHtmlFromProvider(): string {
 }
 
 function getSerializerExport(name: string): ((doc: TipTapDoc, ...args: unknown[]) => TipTapDoc) | undefined {
-  const fn = (serializer as Record<string, unknown>)[name];
+  const fn = (serializerHelpers as Record<string, unknown>)[name];
   return typeof fn === 'function'
     ? (fn as (doc: TipTapDoc, ...args: unknown[]) => TipTapDoc)
     : undefined;

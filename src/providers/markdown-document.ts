@@ -28,7 +28,6 @@ export interface UndoRedoContext {
 interface DocumentSnapshot {
   doc: TipTapDoc;
   markdownText: string;
-  isRawParseFailed: boolean;
   preserveRawText: boolean;
   selection?: EditorSelectionSnapshot;
 }
@@ -253,9 +252,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
       logError('Failed to parse reloaded document from disk', error);
       return false;
     }
-    if (this._isDirty) {
-      return false;
-    }
     this.resetToDiskState(diskText, newDoc);
     return true;
   }
@@ -334,7 +330,6 @@ export class MarkdownDocument implements vscode.CustomDocument {
 
   private getSerializeOptions(): SerializeOptions {
     return {
-      deterministic: true,
       tablePipeAlignment: this.getTablePipeAlignment(),
     };
   }
@@ -374,14 +369,12 @@ export class MarkdownDocument implements vscode.CustomDocument {
         {
           doc: previousDoc,
           markdownText: previousText,
-          isRawParseFailed: false,
           preserveRawText: previousPreserveRaw,
           selection: options?.selectionBefore,
         },
         {
           doc: newDoc,
           markdownText: markdown,
-          isRawParseFailed: false,
           preserveRawText: true,
           selection: options?.selectionAfter,
         },
@@ -460,14 +453,12 @@ export class MarkdownDocument implements vscode.CustomDocument {
       {
         doc: previous,
         markdownText: previousText,
-        isRawParseFailed: false,
         preserveRawText: previousPreserveRaw,
         selection: options?.selectionBefore,
       },
       {
         doc: newDoc,
         markdownText: effectiveMarkdownText,
-        isRawParseFailed: false,
         preserveRawText: false,
         selection: options?.selectionAfter,
       },
@@ -485,11 +476,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     label = 'Edit',
     options?: UpdateDocOptions,
   ): void {
-    const parsed = jsonToDoc(json);
-    if (!parsed || typeof parsed !== 'object' || parsed.type !== 'doc' || !Array.isArray(parsed.content)) {
-      throw new Error('Invalid TipTap doc JSON');
-    }
-    this.updateDoc(parsed, label, options);
+    this.updateDoc(jsonToDoc(json), label, options);
   }
 
   undo(fromVsCode = false): boolean {
@@ -501,35 +488,25 @@ export class MarkdownDocument implements vscode.CustomDocument {
   }
 
   private applyHistoryStep(direction: 'undo' | 'redo', fromVsCode: boolean): boolean {
-    let entry: EditHistoryEntry | undefined;
     let snapshot: DocumentSnapshot;
     if (direction === 'undo') {
       if (this._editIndex < 0) {
         return false;
       }
-      entry = this._editStack[this._editIndex];
-      if (!entry) {
-        return false;
-      }
+      snapshot = this._editStack[this._editIndex].before;
       this._editIndex -= 1;
-      snapshot = entry.before;
     } else {
       if (this._editIndex + 1 >= this._editStack.length) {
         return false;
       }
       this._editIndex += 1;
-      entry = this._editStack[this._editIndex];
-      if (!entry) {
-        this._editIndex -= 1;
-        return false;
-      }
-      snapshot = entry.after;
+      snapshot = this._editStack[this._editIndex].after;
     }
     const wasDirty = this._isDirty;
     this._historyRevision += 1;
     this._doc = snapshot.doc;
     this._markdownText = snapshot.markdownText;
-    this._isRawParseFailed = snapshot.isRawParseFailed;
+    this._isRawParseFailed = false;
     this._preserveRawText = snapshot.preserveRawText;
     this._isDirty = this.computeIsDirty();
     this._activeUndoRedoContext = {
@@ -545,19 +522,23 @@ export class MarkdownDocument implements vscode.CustomDocument {
       if (wasDirty && !this._isDirty) {
         this._onDidReturnToClean.fire();
       } else if (!wasDirty && this._isDirty) {
-        this._onDidChange.fire({
-          document: this,
-          label: 'Undo/Redo',
-          undo: async () => {
-            this.undo(true);
-          },
-          redo: async () => {
-            this.redo(true);
-          },
-        });
+        this.fireEditEvent('Undo/Redo');
       }
     }
     return true;
+  }
+
+  private fireEditEvent(label: string): void {
+    this._onDidChange.fire({
+      document: this,
+      label,
+      undo: async () => {
+        this.undo(true);
+      },
+      redo: async () => {
+        this.redo(true);
+      },
+    });
   }
 
   private commitHistoryEdit(
@@ -582,16 +563,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
       if (wasDirty && !nextDirty) {
         this._onDidReturnToClean.fire();
       } else if (!wasDirty && nextDirty) {
-        this._onDidChange.fire({
-          document: this,
-          label: this._editStack[this._editIndex].label,
-          undo: async () => {
-            this.undo(true);
-          },
-          redo: async () => {
-            this.redo(true);
-          },
-        });
+        this.fireEditEvent(this._editStack[this._editIndex].label);
       }
       return;
     }
@@ -603,28 +575,14 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._editStack.push({ label, undoGroupId: groupId, before, after });
     while (this._editStack.length > MAX_UNDO_HISTORY) {
       this._editStack.shift();
-      if (this._savedEditIndex >= 0) {
-        this._savedEditIndex -= 1;
-        if (this._savedEditIndex < 0) {
-          this._savedEditIndex = -2;
-        }
-      } else if (this._savedEditIndex === -1) {
-        this._savedEditIndex = -2;
+      if (this._savedEditIndex >= -1) {
+        this._savedEditIndex = this._savedEditIndex > 0 ? this._savedEditIndex - 1 : -2;
       }
     }
     this._editIndex = this._editStack.length - 1;
     this._isDirty = nextDirty;
     if (nextDirty) {
-      this._onDidChange.fire({
-        document: this,
-        label,
-        undo: async () => {
-          this.undo(true);
-        },
-        redo: async () => {
-          this.redo(true);
-        },
-      });
+      this.fireEditEvent(label);
     } else if (wasDirty) {
       this._onDidReturnToClean.fire();
     }

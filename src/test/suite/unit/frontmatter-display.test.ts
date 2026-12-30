@@ -2,9 +2,9 @@ import * as assert from 'assert';
 import {
   parseMarkdown,
   serializeMarkdown,
-  roundTrip,
   type TipTapNode,
 } from '../../../serializers/markdown-serializer';
+import { roundTrip } from '../../helpers/serializer-test-helpers';
 
 function flattenNodeText(node: TipTapNode): string {
   if (node.text) {

@@ -7,13 +7,11 @@ import { gfmStrikethroughFromMarkdown, gfmStrikethroughToMarkdown } from 'mdast-
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
 import { gfmTaskListItemFromMarkdown, gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
 import { toMarkdown } from 'mdast-util-to-markdown';
-import { escapeHtml, sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
+import { decodeBasicHtmlEntities, escapeHtml, sanitizeHtml, stripHtmlTagsToText } from '../utils/sanitize';
 import {
-  convertTableToGfmAtIndex,
   extractAlignFromAttrString,
   flattenTipTapNodesToText,
   inferTableFormat,
-  mapTableAtIndex,
 } from '../utils/table-convert';
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
@@ -34,22 +32,11 @@ export interface TipTapDoc {
   content: TipTapNode[];
 }
 
-type TableFormat = 'gfm' | 'html';
-
 export interface SerializeOptions {
-  deterministic?: boolean;
   tablePipeAlignment?: TablePipeAlignment;
 }
 
-interface CreateInsertTableDocOptions {
-  insertTableFormat: TableFormat;
-  rows?: number;
-  cols?: number;
-  withHeaderRow?: boolean;
-}
-
 const DEFAULT_SERIALIZE_OPTIONS: SerializeOptions = {
-  deterministic: true,
   tablePipeAlignment: 'aligned',
 };
 
@@ -138,19 +125,11 @@ export function serializeMarkdown(
     listItemIndent: 'one',
     fences: true,
   });
-  const bodyMarkdown = opts.deterministic
-    ? normalizeOutput(result)
-    : normalizeGfmTableDelimiters(result);
+  const bodyMarkdown = normalizeOutput(result);
   if (leadingFrontmatter !== null) {
     return joinYamlFrontmatter(leadingFrontmatter, bodyMarkdown);
   }
   return bodyMarkdown;
-}
-
-/** Round-trip helper for tests. */
-export function roundTrip(markdown: string): string {
-  const doc = parseMarkdown(markdown);
-  return serializeMarkdown(doc);
 }
 
 function normalizeGfmTableDelimiters(markdown: string): string {
@@ -370,34 +349,28 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
   return src;
 }
 
-function escapeHtmlAttr(value: string): string {
-  return escapeHtml(value);
-}
-
 function unescapeHtmlAttr(value: string): string {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&');
+  return decodeBasicHtmlEntities(value);
 }
 
-function serializeHtmlImageTag(attrs: Record<string, unknown> | undefined, cleanSrc: string): string {
+function serializeHtmlImageTag(
+  attrs: Record<string, unknown> | undefined,
+  cleanSrc: string,
+  width: string | null,
+  align: 'left' | 'center' | 'right' | null,
+): string {
   const alt = typeof attrs?.alt === 'string' ? attrs.alt : '';
   const title = typeof attrs?.title === 'string' && attrs.title ? attrs.title : null;
-  const width = typeof attrs?.width === 'string' && attrs.width.trim() ? attrs.width.trim() : null;
-  const align = (attrs?.align === 'left' || attrs?.align === 'center' || attrs?.align === 'right') ? attrs.align : null;
 
-  let tag = `<img src="${escapeHtmlAttr(cleanSrc)}" alt="${escapeHtmlAttr(alt)}"`;
+  let tag = `<img src="${escapeHtml(cleanSrc)}" alt="${escapeHtml(alt)}"`;
   if (title) {
-    tag += ` title="${escapeHtmlAttr(title)}"`;
+    tag += ` title="${escapeHtml(title)}"`;
   }
   if (width) {
-    tag += ` width="${escapeHtmlAttr(width)}"`;
+    tag += ` width="${escapeHtml(width)}"`;
   }
   if (align) {
-    tag += ` align="${escapeHtmlAttr(align)}"`;
+    tag += ` align="${escapeHtml(align)}"`;
   }
   tag += ' />';
   return tag;
@@ -442,11 +415,7 @@ function parseHtmlImgToTipTapNode(html: string): TipTapNode | null {
     }
   }
 
-  const rawAlign = extractAlignFromAttrString(attrsStr);
-  let align: 'left' | 'center' | 'right' | null = null;
-  if (rawAlign === 'left' || rawAlign === 'center' || rawAlign === 'right') {
-    align = rawAlign;
-  }
+  const align = extractAlignFromAttrString(attrsStr);
 
   return {
     type: 'image',
@@ -598,7 +567,7 @@ function gfmTableToHtmlTable(table: Table): TipTapNode {
   });
   return {
     type: 'table',
-    attrs: { tableFormat: 'gfm', gfmSource: true, converted: false },
+    attrs: { tableFormat: 'gfm' },
     content: rows,
   };
 }
@@ -613,7 +582,7 @@ function htmlToTipTap(node: Html): TipTapNode {
     // Fallback: keep raw HTML only when structure cannot be recovered
     return {
       type: 'table',
-      attrs: { tableFormat: 'html', html: sanitized, gfmSource: false, converted: true },
+      attrs: { tableFormat: 'html', html: sanitized },
       content: [],
     };
   }
@@ -693,8 +662,6 @@ function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
     type: 'table',
     attrs: {
       tableFormat: 'html',
-      gfmSource: false,
-      converted: true,
     },
     content: rows,
   };
@@ -704,12 +671,12 @@ function htmlCellInnerToTipTap(inner: string): TipTapNode[] {
   const listMatch = inner.match(/<ul\b[^>]*>([\s\S]*?)<\/ul>/i);
   if (listMatch) {
     const items = [...listMatch[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)].map((m) => {
-      const checked = /type\s*=\s*["']?checkbox/i.test(m[1]) && /\bchecked\b/i.test(m[1]);
+      const isCheckbox = /type\s*=\s*["']?checkbox/i.test(m[1]);
       const text = stripHtmlTagsToText(m[1]).trim();
-      if (/type\s*=\s*["']?checkbox/i.test(m[1])) {
+      if (isCheckbox) {
         return {
           type: 'taskItem',
-          attrs: { checked },
+          attrs: { checked: /\bchecked\b/i.test(m[1]) },
           content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }],
         };
       }
@@ -877,7 +844,7 @@ function tipTapImageToMdastPhrasing(node: TipTapNode): PhrasingContent {
   if (width || align) {
     return {
       type: 'html',
-      value: serializeHtmlImageTag(node.attrs, cleanSrc),
+      value: serializeHtmlImageTag(node.attrs, cleanSrc, width, align),
     };
   }
   return {
@@ -1028,6 +995,10 @@ function escapeHtmlText(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
+function extractInlineNodesHtml(nodes: TipTapNode[] | undefined): string {
+  return (nodes ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('');
+}
+
 function tipTapTableToHtml(node: TipTapNode): string {
   const rows = node.content ?? [];
   const colAligns = extractTableColumnAlignments(node);
@@ -1046,13 +1017,13 @@ function tipTapTableToHtml(node: TipTapNode): string {
       const inner = (cell.content ?? [])
         .map((c) => {
           if (c.type === 'paragraph') {
-            return (c.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('');
+            return extractInlineNodesHtml(c.content);
           }
           if (c.type === 'bulletList') {
             const items = (c.content ?? [])
               .map(
                 (li) =>
-                  `<li>${(li.content ?? []).map((p) => (p.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('')).join('')}</li>`,
+                  `<li>${(li.content ?? []).map((p) => extractInlineNodesHtml(p.content)).join('')}</li>`,
               )
               .join('');
             return `<ul>${items}</ul>`;
@@ -1061,7 +1032,7 @@ function tipTapTableToHtml(node: TipTapNode): string {
             const items = (c.content ?? [])
               .map(
                 (li) =>
-                  `<li><input type="checkbox"${li.attrs?.checked ? ' checked' : ''} disabled /> ${(li.content ?? []).map((p) => (p.content ?? []).map((t) => escapeHtmlText(t.text ?? '')).join('')).join('')}</li>`,
+                  `<li><input type="checkbox"${li.attrs?.checked ? ' checked' : ''} disabled /> ${(li.content ?? []).map((p) => extractInlineNodesHtml(p.content)).join('')}</li>`,
               )
               .join('');
             return `<ul>${items}</ul>`;
@@ -1077,56 +1048,23 @@ function tipTapTableToHtml(node: TipTapNode): string {
   return sanitizeHtml(html);
 }
 
-/** Create a 3×3 table document for insert operations (§3). */
-export function createInsertTableDoc(options: CreateInsertTableDocOptions): TipTapDoc {
-  const rowCount = options.rows ?? 3;
-  const colCount = options.cols ?? 3;
-  const withHeaderRow = options.withHeaderRow ?? true;
-  const tableRows: TipTapNode[] = [];
-  for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
-    const cells: TipTapNode[] = [];
-    for (let colIndex = 0; colIndex < colCount; colIndex += 1) {
-      const isHeader = withHeaderRow && rowIndex === 0;
-      cells.push({
-        type: isHeader ? 'tableHeader' : 'tableCell',
-        content: [{ type: 'paragraph' }],
-      });
-    }
-    tableRows.push({ type: 'tableRow', content: cells });
-  }
-  return {
-    type: 'doc',
-    content: [
-      {
-        type: 'table',
-        attrs: { tableFormat: options.insertTableFormat },
-        content: tableRows,
-      },
-    ],
-  };
-}
-
-/** Explicit GFM→HTML format conversion for one table (§3). */
-export function convertTableToHtml(doc: TipTapDoc, tableIndex = 0): TipTapDoc {
-  return mapTableAtIndex(doc, tableIndex, (table) => ({
-    ...table,
-    attrs: { ...table.attrs, tableFormat: 'html' },
-  }));
-}
-
-/** Explicit HTML→GFM format conversion with rich-cell flatten (§3). */
-export function convertTableToGfm(doc: TipTapDoc, tableIndex = 0): TipTapDoc {
-  return convertTableToGfmAtIndex(doc, tableIndex);
-}
-
 /** Serialize TipTap doc to JSON string for webview transport. */
 export function docToJson(doc: TipTapDoc): string {
   return JSON.stringify(doc);
 }
 
-/** Parse JSON from webview into TipTap doc. */
+/** Parse JSON from webview into validated TipTap doc. */
 export function jsonToDoc(json: string): TipTapDoc {
-  return JSON.parse(json) as TipTapDoc;
+  const parsed = JSON.parse(json) as unknown;
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    (parsed as { type?: unknown }).type !== 'doc' ||
+    !Array.isArray((parsed as { content?: unknown }).content)
+  ) {
+    throw new Error('Invalid TipTap doc JSON');
+  }
+  return parsed as TipTapDoc;
 }
 
 /** Large file threshold (RK-004). */
@@ -1134,136 +1072,4 @@ const LARGE_FILE_THRESHOLD_BYTES = 500 * 1024;
 
 export function isLargeFile(content: string): boolean {
   return Buffer.byteLength(content, 'utf8') > LARGE_FILE_THRESHOLD_BYTES;
-}
-
-function cloneDoc(doc: TipTapDoc): TipTapDoc {
-  return JSON.parse(JSON.stringify(doc)) as TipTapDoc;
-}
-
-function flattenBlockText(node: TipTapNode): string {
-  return flattenTipTapNodesToText([node]);
-}
-
-/** TipTap heading toggle for unit tests (TC-108). */
-export function applyToggleHeading(doc: TipTapDoc, level: number): TipTapDoc {
-  const next = cloneDoc(doc);
-  const first = next.content[0];
-  if (!first) {
-    return next;
-  }
-  if (first.type === 'heading' && first.attrs?.level === level) {
-    next.content[0] = { type: 'paragraph', content: first.content ?? [] };
-    return next;
-  }
-  next.content[0] = {
-    type: 'heading',
-    attrs: { level },
-    content: first.content ?? [],
-  };
-  return next;
-}
-
-/** TipTap inline code toggle for unit tests (TC-109). */
-export function applyToggleInlineCode(doc: TipTapDoc): TipTapDoc {
-  const next = cloneDoc(doc);
-  const first = next.content[0];
-  if (!first || first.type !== 'paragraph') {
-    return next;
-  }
-  first.content = (first.content ?? []).map((node) => {
-    if (node.type !== 'text') {
-      return node;
-    }
-    const marks = [...(node.marks ?? [])];
-    const codeIndex = marks.findIndex((m) => m.type === 'code');
-    if (codeIndex >= 0) {
-      marks.splice(codeIndex, 1);
-    } else {
-      marks.push({ type: 'code' });
-    }
-    return { ...node, marks: marks.length > 0 ? marks : undefined };
-  });
-  return next;
-}
-
-/** TipTap code block toggle for unit tests (TC-109). */
-export function applyToggleCodeBlock(doc: TipTapDoc): TipTapDoc {
-  const next = cloneDoc(doc);
-  const first = next.content[0];
-  if (!first) {
-    return next;
-  }
-  if (first.type === 'codeBlock') {
-    next.content[0] = { type: 'paragraph', content: first.content ?? [] };
-    return next;
-  }
-  const text = flattenBlockText(first);
-  next.content[0] = {
-    type: 'codeBlock',
-    attrs: { language: null },
-    content: text ? [{ type: 'text', text }] : [],
-  };
-  return next;
-}
-
-/** Exclusive list conversion: bullet / ordered / task (TC-112). checked is dropped off-task. */
-export function convertExclusiveList(
-  doc: TipTapDoc,
-  target: 'bulletList' | 'orderedList' | 'taskList',
-): TipTapDoc {
-  const next = cloneDoc(doc);
-  const first = next.content[0];
-  if (!first || !['bulletList', 'orderedList', 'taskList'].includes(first.type)) {
-    return next;
-  }
-  next.content[0] = {
-    type: target,
-    content: (first.content ?? []).map((item) => {
-      if (target === 'taskList') {
-        return {
-          type: 'taskItem',
-          attrs: { checked: false },
-          content: item.content ?? [],
-        };
-      }
-      return {
-        type: 'listItem',
-        content: item.content ?? [],
-      };
-    }),
-  };
-  return next;
-}
-
-/** Insert horizontal rule (not a toggle) — TC-113. */
-export function insertHorizontalRule(doc: TipTapDoc): TipTapDoc {
-  const next = cloneDoc(doc);
-  next.content.push({ type: 'horizontalRule' });
-  return next;
-}
-
-/** Toggle taskItem checked at index within the first taskList (TC-111). */
-export function toggleTaskItemChecked(doc: TipTapDoc, itemIndex: number): TipTapDoc {
-  const next = cloneDoc(doc);
-  const walk = (nodes: TipTapNode[]): boolean => {
-    for (const node of nodes) {
-      if (node.type === 'taskList') {
-        const item = node.content?.[itemIndex];
-        if (item?.type === 'taskItem') {
-          item.attrs = {
-            ...item.attrs,
-            checked: !(item.attrs?.checked === true),
-          };
-          return true;
-        }
-        return false;
-      }
-      if (node.content && walk(node.content)) {
-        return true;
-      }
-    }
-    return false;
-  };
-  walk(next.content);
-  return next;
 }

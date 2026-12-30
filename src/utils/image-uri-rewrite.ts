@@ -78,31 +78,33 @@ export function getAllowedImageRoots(documentUri: vscode.Uri): vscode.Uri[] {
   return [vscode.Uri.joinPath(documentUri, '..')];
 }
 
-function shouldRewriteImageSrc(src: string): boolean {
-  if (!src) {
-    return false;
-  }
-  if (/^https?:\/\//i.test(src) || /^data:/i.test(src)) {
-    return false;
-  }
-  return true;
+export function createWebviewUriResolver(webview: {
+  asWebviewUri: (uri: vscode.Uri) => vscode.Uri;
+}): WebviewUriResolver {
+  return {
+    asWebviewUri: (localUri) =>
+      webview.asWebviewUri(
+        localUri instanceof vscode.Uri ? localUri : vscode.Uri.parse(localUri.toString()),
+      ),
+  };
 }
 
 function splitPathAndSuffix(src: string): { pathPart: string; suffix: string } {
-  const queryIdx = src.indexOf('?');
-  const hashIdx = src.indexOf('#');
-  let splitIdx = -1;
-  if (queryIdx >= 0 && hashIdx >= 0) {
-    splitIdx = Math.min(queryIdx, hashIdx);
-  } else if (queryIdx >= 0) {
-    splitIdx = queryIdx;
-  } else if (hashIdx >= 0) {
-    splitIdx = hashIdx;
-  }
-  if (splitIdx < 0) {
-    return { pathPart: src, suffix: '' };
-  }
-  return { pathPart: src.slice(0, splitIdx), suffix: src.slice(splitIdx) };
+  const splitIdx = src.search(/[?#]/);
+  return splitIdx < 0
+    ? { pathPart: src, suffix: '' }
+    : { pathPart: src.slice(0, splitIdx), suffix: src.slice(splitIdx) };
+}
+
+function resolvePathWithinRoot(
+  decodedPath: string,
+  rootPath: string,
+  docDirPath: string,
+): string | undefined {
+  const resolved = decodedPath.startsWith('/')
+    ? path.posix.normalize(path.posix.join(rootPath, decodedPath.slice(1)))
+    : path.posix.normalize(path.posix.join(docDirPath, decodedPath));
+  return isPathWithinRoot(resolved, rootPath) ? resolved : undefined;
 }
 
 function resolveDisplayImageTarget(
@@ -110,14 +112,14 @@ function resolveDisplayImageTarget(
   mdUri: MdFileUri,
   rootUri?: MdFileUri,
 ): { targetUri: MdFileUri; suffix: string } | undefined {
-  if (!shouldRewriteImageSrc(src)) {
-    return undefined;
-  }
-  // Reject non-http(s)/data schemes (incl. Windows drive letters like C:\) and protocol-relative URLs
-  if (/^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('//')) {
-    return undefined;
-  }
-  if (src.includes('\0') || src.includes('\\')) {
+  // Reject empty, any scheme (http/https/data/file/Windows drive), protocol-relative, NUL, and backslashes
+  if (
+    !src ||
+    /^[a-z][a-z0-9+.-]*:/i.test(src) ||
+    src.startsWith('//') ||
+    src.includes('\0') ||
+    src.includes('\\')
+  ) {
     return undefined;
   }
 
@@ -149,28 +151,19 @@ function resolveDisplayImageTarget(
     if (!allowedRoot) {
       return undefined;
     }
-    const rootPath = normalizePosixDirPath(allowedRoot.path);
-    const docDirPath = normalizePosixDirPath(vscode.Uri.joinPath(baseUri, '..').path);
-    const resolvedPath = decodedPath.startsWith('/')
-      ? path.posix.normalize(path.posix.join(rootPath, decodedPath.slice(1)))
-      : path.posix.normalize(path.posix.join(docDirPath, decodedPath));
-    if (!isPathWithinRoot(resolvedPath, rootPath)) {
-      return undefined;
-    }
-    const targetUri = allowedRoot.with({ path: resolvedPath });
-    return { targetUri, suffix };
+    const resolvedPath = resolvePathWithinRoot(
+      decodedPath,
+      normalizePosixDirPath(allowedRoot.path),
+      normalizePosixDirPath(vscode.Uri.joinPath(baseUri, '..').path),
+    );
+    return resolvedPath ? { targetUri: allowedRoot.with({ path: resolvedPath }), suffix } : undefined;
   }
 
   // Fallback for non-URI mock inputs with fsPath only
   const docDirFsPath = path.dirname(mdUri.fsPath).replace(/\\/g, '/');
   const rootFsPath = rootUri ? rootUri.fsPath.replace(/\\/g, '/') : docDirFsPath;
-  const resolvedFsPath = decodedPath.startsWith('/')
-    ? path.posix.normalize(path.posix.join(rootFsPath, decodedPath.slice(1)))
-    : path.posix.normalize(path.posix.join(docDirFsPath, decodedPath));
-  if (!isPathWithinRoot(resolvedFsPath, rootFsPath)) {
-    return undefined;
-  }
-  return { targetUri: vscode.Uri.file(resolvedFsPath), suffix };
+  const resolvedFsPath = resolvePathWithinRoot(decodedPath, rootFsPath, docDirFsPath);
+  return resolvedFsPath ? { targetUri: vscode.Uri.file(resolvedFsPath), suffix } : undefined;
 }
 
 /** Rewrite a single image src for Webview display; Document source stays relative. */

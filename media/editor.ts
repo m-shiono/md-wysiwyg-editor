@@ -52,8 +52,8 @@ type MermaidApi = typeof mermaid;
 import DOMPurify from "dompurify";
 import katex from "katex";
 import { sanitizeMermaidSvg } from "../src/utils/mermaid-sanitize";
-import { buildMermaidRenderSource } from "../src/utils/mermaid-render";
 import {
+  buildMermaidRenderSource,
   buildMermaidThemeConfig,
   handleThemeUpdated,
   MERMAID_DENSITY_FONT_SIZE,
@@ -200,16 +200,12 @@ const plantUmlCallbacks = new Map<
 /** ELK ローダは初回 layout:elk 要求時のみ動的 import（AD-007）。 */
 let elkLayoutRegisterPromise: Promise<void> | undefined;
 
-function getHostCspNonce(): string {
-  return document.body?.getAttribute("data-csp-nonce") ?? "";
-}
-
 function getOrCreateNonceStyle(id: string): HTMLStyleElement {
   let styleEl = document.getElementById(id) as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = document.createElement("style");
     styleEl.id = id;
-    const nonce = getHostCspNonce();
+    const nonce = document.body?.getAttribute("data-csp-nonce") ?? "";
     if (nonce) {
       styleEl.setAttribute("nonce", nonce);
     }
@@ -592,10 +588,6 @@ let rawLineEnding: "\r\n" | "\n" = "\n";
 let awaitingRawModeSync = false;
 let rawEditedSinceModeSwitch = false;
 
-function normalizeRawForTextarea(text: string): string {
-  return text.replace(/\r\n/g, "\n");
-}
-
 function encodeRawForHost(text: string): string {
   return rawLineEnding === "\r\n" ? text.replace(/\n/g, "\r\n") : text;
 }
@@ -609,8 +601,6 @@ const HtmlTableExtension = Extension.create({
         attributes: {
           tableFormat: { default: "gfm" },
           html: { default: null },
-          gfmSource: { default: false },
-          converted: { default: false },
           gfmSourceMarkdown: { default: null },
           gfmContentFingerprint: { default: null },
         },
@@ -851,6 +841,64 @@ const HtmlBlockNode = TipTapNode.create({
   },
 });
 
+function createCodeBlockPreviewNodeView(options: {
+  blockClass: string;
+  dataAttr: string;
+  previewClass: string;
+  sourceClass: string;
+  language: string;
+  matchesLanguage: (lang: string) => boolean;
+  initialSource: string;
+  renderPreview: (source: string, preview: HTMLElement) => void;
+  onDestroy?: () => void;
+}) {
+  const dom = document.createElement("div");
+  dom.classList.add(options.blockClass);
+  dom.setAttribute(options.dataAttr, "true");
+
+  const preview = document.createElement("div");
+  preview.classList.add(options.previewClass);
+  preview.setAttribute("contenteditable", "false");
+  dom.appendChild(preview);
+
+  const pre = document.createElement("pre");
+  pre.classList.add(options.sourceClass);
+  const code = document.createElement("code");
+  code.classList.add(`language-${options.language}`);
+  pre.appendChild(code);
+  dom.appendChild(pre);
+
+  let lastSource = options.initialSource;
+  options.renderPreview(lastSource, preview);
+
+  return {
+    dom,
+    contentDOM: code,
+    update: (updatedNode: { type: { name: string }; attrs: Record<string, unknown>; textContent: string }) => {
+      if (updatedNode.type.name !== "codeBlock") {
+        return false;
+      }
+      const lang = ((updatedNode.attrs.language as string) ?? "").toLowerCase();
+      if (!options.matchesLanguage(lang)) {
+        return false;
+      }
+      if (updatedNode.textContent !== lastSource) {
+        lastSource = updatedNode.textContent;
+        options.renderPreview(lastSource, preview);
+      }
+      return true;
+    },
+    ignoreMutation: (mutation: MutationRecord | { type: "selection"; target: Node }) => {
+      return !code.contains(mutation.target);
+    },
+    stopEvent: (event: Event) => {
+      const target = event.target as Node | null;
+      return !target || !code.contains(target);
+    },
+    ...(options.onDestroy ? { destroy: options.onDestroy } : {}),
+  };
+}
+
 /**
  * CodeBlock with Mermaid NodeView so fence source stays a TipTap node and
  * ordinary text edits do not wipe the diagram via lossy HTML round-trip.
@@ -860,175 +908,104 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
     return ({ node }) => {
       const language = ((node.attrs.language as string) ?? "").toLowerCase();
       if (language === "math" || language === "latex") {
-        const dom = document.createElement("div");
-        dom.classList.add("math-block");
-        dom.setAttribute("data-math-node", "true");
-
-        const preview = document.createElement("div");
-        preview.classList.add("math-preview");
-        preview.setAttribute("contenteditable", "false");
-        dom.appendChild(preview);
-
-        const pre = document.createElement("pre");
-        pre.classList.add("math-source");
-        const code = document.createElement("code");
-        code.classList.add(`language-${language}`);
-        pre.appendChild(code);
-        dom.appendChild(pre);
-
-        let lastSource = node.textContent;
-        const renderPreview = (source: string) => {
-          if (!source.trim()) {
-            preview.innerHTML = "";
-            return;
-          }
-          try {
-            const html = katex.renderToString(source.trim(), {
-              displayMode: true,
-              throwOnError: false,
-            });
-            preview.innerHTML = DOMPurify.sanitize(html, {
-              USE_PROFILES: { svg: true, html: true },
-            });
-          } catch (err) {
-            preview.innerHTML = `<div class="katex-error">${escapeHtml(String(err))}</div>`;
-          }
-        };
-
-        renderPreview(node.textContent);
-
-        return {
-          dom,
-          contentDOM: code,
-          update: (updatedNode) => {
-            if (updatedNode.type.name !== "codeBlock") {
-              return false;
+        return createCodeBlockPreviewNodeView({
+          blockClass: "math-block",
+          dataAttr: "data-math-node",
+          previewClass: "math-preview",
+          sourceClass: "math-source",
+          language,
+          matchesLanguage: (lang) => lang === "math" || lang === "latex",
+          initialSource: node.textContent,
+          renderPreview: (source, preview) => {
+            if (!source.trim()) {
+              preview.innerHTML = "";
+              return;
             }
-            const lang = (
-              (updatedNode.attrs.language as string) ?? ""
-            ).toLowerCase();
-            if (lang !== "math" && lang !== "latex") {
-              return false;
+            try {
+              const html = katex.renderToString(source.trim(), {
+                displayMode: true,
+                throwOnError: false,
+              });
+              preview.innerHTML = DOMPurify.sanitize(html, {
+                USE_PROFILES: { svg: true, html: true },
+              });
+            } catch (err) {
+              preview.innerHTML = `<div class="katex-error">${escapeHtml(String(err))}</div>`;
             }
-            if (updatedNode.textContent !== lastSource) {
-              lastSource = updatedNode.textContent;
-              renderPreview(lastSource);
-            }
-            return true;
           },
-          ignoreMutation: (mutation) => {
-            return !code.contains(mutation.target);
-          },
-          stopEvent: (event) => {
-            const target = event.target as Node | null;
-            return !target || !code.contains(target);
-          },
-        };
+        });
       }
 
       if (language === "plantuml") {
-        const dom = document.createElement("div");
-        dom.classList.add("plantuml-block");
-        dom.setAttribute("data-plantuml-node", "true");
-
-        const preview = document.createElement("div");
-        preview.classList.add("plantuml-preview");
-        preview.setAttribute("contenteditable", "false");
-        dom.appendChild(preview);
-
-        const pre = document.createElement("pre");
-        pre.classList.add("plantuml-source");
-        const code = document.createElement("code");
-        code.classList.add("language-plantuml");
-        pre.appendChild(code);
-        dom.appendChild(pre);
-
         const viewId = `plantuml-nv-${Math.random().toString(36).slice(2, 10)}`;
         let plantUmlReqSeq = 0;
         let latestPlantUmlReqId = "";
+        let previewRef: HTMLElement | null = null;
 
         plantUmlCallbacks.set(viewId, (svg, available) => {
-          if (!available) {
-            preview.style.display = "none";
-            preview.innerHTML = "";
+          if (!previewRef) {
             return;
           }
-          preview.style.display = "";
+          if (!available) {
+            previewRef.style.display = "none";
+            previewRef.innerHTML = "";
+            return;
+          }
+          previewRef.style.display = "";
           if (svg) {
-            preview.innerHTML = sanitizePlantUmlSvg(svg);
+            previewRef.innerHTML = sanitizePlantUmlSvg(svg);
           } else {
-            preview.innerHTML =
+            previewRef.innerHTML =
               '<div class="plantuml-error">PlantUML render error</div>';
           }
         });
 
-        let lastSource = node.textContent;
-        const renderPreview = (source: string) => {
-          const existing = plantUmlTimers.get(viewId);
-          if (existing) {
-            clearTimeout(existing);
-          }
-          plantUmlTimers.set(
-            viewId,
-            setTimeout(() => {
-              plantUmlTimers.delete(viewId);
-              if (!source.trim()) {
-                latestPlantUmlReqId = "";
-                preview.style.display = "none";
-                preview.innerHTML = "";
-                return;
-              }
-              if (latestPlantUmlReqId) {
-                plantUmlCallbacks.delete(latestPlantUmlReqId);
-              }
-              const reqId = `${viewId}:${++plantUmlReqSeq}`;
-              latestPlantUmlReqId = reqId;
-              plantUmlCallbacks.set(reqId, (svg, available) => {
-                plantUmlCallbacks.delete(reqId);
-                if (reqId !== latestPlantUmlReqId) {
+        return createCodeBlockPreviewNodeView({
+          blockClass: "plantuml-block",
+          dataAttr: "data-plantuml-node",
+          previewClass: "plantuml-preview",
+          sourceClass: "plantuml-source",
+          language: "plantuml",
+          matchesLanguage: (lang) => lang === "plantuml",
+          initialSource: node.textContent,
+          renderPreview: (source, preview) => {
+            previewRef = preview;
+            const existing = plantUmlTimers.get(viewId);
+            if (existing) {
+              clearTimeout(existing);
+            }
+            plantUmlTimers.set(
+              viewId,
+              setTimeout(() => {
+                plantUmlTimers.delete(viewId);
+                if (!source.trim()) {
+                  latestPlantUmlReqId = "";
+                  preview.style.display = "none";
+                  preview.innerHTML = "";
                   return;
                 }
-                const cb = plantUmlCallbacks.get(viewId);
-                cb?.(svg, available);
-              });
-              vscode.postMessage({
-                type: "renderPlantUml",
-                id: reqId,
-                source,
-              });
-            }, 400),
-          );
-        };
-
-        renderPreview(node.textContent);
-
-        return {
-          dom,
-          contentDOM: code,
-          update: (updatedNode) => {
-            if (updatedNode.type.name !== "codeBlock") {
-              return false;
-            }
-            if (
-              ((updatedNode.attrs.language as string) ?? "").toLowerCase() !==
-              "plantuml"
-            ) {
-              return false;
-            }
-            if (updatedNode.textContent !== lastSource) {
-              lastSource = updatedNode.textContent;
-              renderPreview(lastSource);
-            }
-            return true;
+                if (latestPlantUmlReqId) {
+                  plantUmlCallbacks.delete(latestPlantUmlReqId);
+                }
+                const reqId = `${viewId}:${++plantUmlReqSeq}`;
+                latestPlantUmlReqId = reqId;
+                plantUmlCallbacks.set(reqId, (svg, available) => {
+                  plantUmlCallbacks.delete(reqId);
+                  if (reqId !== latestPlantUmlReqId) {
+                    return;
+                  }
+                  const cb = plantUmlCallbacks.get(viewId);
+                  cb?.(svg, available);
+                });
+                vscode.postMessage({
+                  type: "renderPlantUml",
+                  id: reqId,
+                  source,
+                });
+              }, 400),
+            );
           },
-          ignoreMutation: (mutation) => {
-            return !code.contains(mutation.target);
-          },
-          stopEvent: (event) => {
-            const target = event.target as Node | null;
-            return !target || !code.contains(target);
-          },
-          destroy: () => {
+          onDestroy: () => {
             const timer = plantUmlTimers.get(viewId);
             if (timer) {
               clearTimeout(timer);
@@ -1040,7 +1017,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             }
             plantUmlCallbacks.delete(viewId);
           },
-        };
+        });
       }
 
       if (language !== "mermaid") {
@@ -2871,7 +2848,7 @@ function syncRawTextFromHost(
 ): void {
   latestMarkdownText = text;
   rawLineEnding = text.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = normalizeRawForTextarea(text);
+  const normalized = text.replace(/\r\n/g, "\n");
   // Host 正本の full sync（変換・undo 等）は Raw フォーカス中でも反映する。
   if (isRawFocused() && !immediate) {
     return;
@@ -3920,24 +3897,6 @@ function resolveUndoInputMeta(
   return { kind: "command", timestamp, selectionReplaced };
 }
 
-function resolveVisualInputMeta(
-  event: InputEvent,
-  selectionReplaced: boolean,
-): UndoInputEvent | null {
-  return resolveUndoInputMeta(event, selectionReplaced, true);
-}
-
-function resolveRawInputMeta(
-  event: InputEvent,
-  raw: HTMLTextAreaElement,
-): UndoInputEvent {
-  return resolveUndoInputMeta(
-    event,
-    raw.selectionStart !== raw.selectionEnd,
-    false,
-  )!;
-}
-
 function inferRawInputMetaFromDiff(prev: string, next: string): UndoInputEvent {
   const timestamp = Date.now();
   if (next.length === prev.length + 1) {
@@ -4043,7 +4002,7 @@ function attachVisualInputHandlers(): void {
       if (ie.isComposing) {
         return;
       }
-      const meta = resolveVisualInputMeta(ie, !editor.state.selection.empty);
+      const meta = resolveUndoInputMeta(ie, !editor.state.selection.empty, true);
       if (!meta) {
         return;
       }
@@ -4067,7 +4026,6 @@ function attachVisualInputHandlers(): void {
 }
 
 // --- Image Rich Editing (Popover, Lightbox, Drag & Drop) ---
-// Popover UI string labels: '25%', '50%', '75%', '100%', 'Align left', 'Align center', 'Align right', 'Alt text', 'Zoom'
 
 let activeImageElement: HTMLImageElement | null = null;
 let imagePopoverReopenTimer: ReturnType<typeof setTimeout> | undefined;
@@ -4503,9 +4461,6 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
       !notifyHost && previousMode === "raw" && rawEditedSinceModeSwitch;
     if (!skipOverwrite) {
       syncRawTextFromHost(latestMarkdownText, true);
-      if (findWidget?.isOpen()) {
-        updateFindWidgetAdapter("raw");
-      }
     }
   }
   if (notifyHost) {
@@ -5129,7 +5084,7 @@ function attachRawEditorHandlers(): void {
       });
       return;
     }
-    const meta = resolveRawInputMeta(ie, raw);
+    const meta = resolveUndoInputMeta(ie, raw.selectionStart !== raw.selectionEnd, false)!;
     const nextGroupId = rawUndoTracker.nextGroupId(meta);
     if (
       rawUpdateTimer &&
@@ -5398,7 +5353,7 @@ function attachRawEditorHandlers(): void {
       }
     }
 
-    const inCodeBlock = isRawOffsetInsideCodeFence(
+    const inCodeBlock = isOffsetInsideCodeFence(
       raw.value,
       raw.selectionStart,
     );
@@ -5428,10 +5383,6 @@ function attachRawEditorHandlers(): void {
       }
     }
   });
-}
-
-function isRawOffsetInsideCodeFence(text: string, offset: number): boolean {
-  return isOffsetInsideCodeFence(text, offset);
 }
 
 function getActiveTableCellPosition(ed: Editor): {
@@ -5516,15 +5467,17 @@ function applyModifiedTableNode(
 }
 
 function attachToolbarHandlers(): void {
-  document.querySelectorAll("#toolbar button[data-cmd]").forEach((btn) => {
-    // Avoid stacking handlers across re-inits.
-    const clone = btn.cloneNode(true) as HTMLElement;
-    btn.parentNode?.replaceChild(clone, btn);
-    clone.addEventListener("click", () => {
+  const toolbar = document.getElementById("toolbar");
+  if (!toolbar || toolbar.dataset.bound === "1") {
+    return;
+  }
+  toolbar.dataset.bound = "1";
+  toolbar.querySelectorAll("button[data-cmd]").forEach((btn) => {
+    btn.addEventListener("click", () => {
       if (!editor || readonly || editorMode !== "markdown") {
         return;
       }
-      const cmd = clone.getAttribute("data-cmd");
+      const cmd = btn.getAttribute("data-cmd");
       if (cmd !== "insertToc") {
         flushPendingVisualUpdate();
         nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
@@ -5544,7 +5497,7 @@ function attachToolbarHandlers(): void {
           break;
         case "heading": {
           const level = parseInt(
-            clone.getAttribute("data-level") ?? "1",
+            btn.getAttribute("data-level") ?? "1",
             10,
           ) as 1 | 2 | 3 | 4 | 5 | 6;
           editor.chain().focus().toggleHeading({ level }).run();
@@ -5628,12 +5581,6 @@ function updateFormatToolbarPressedState(): void {
   });
 }
 
-function inferTableFormatFromAttrs(
-  attrs: Record<string, unknown>,
-): TableFormat {
-  return inferTableFormat(attrs);
-}
-
 function getTableContext(ed: Editor): TableContext {
   if (!ed.isActive("table")) {
     return { inTable: false, tableIndex: -1, tableFormat: null };
@@ -5652,7 +5599,7 @@ function getTableContext(ed: Editor): TableContext {
   }
 
   const tableAttrs = ed.getAttributes("table") as Record<string, unknown>;
-  const tableFormat = inferTableFormatFromAttrs(tableAttrs);
+  const tableFormat = inferTableFormat(tableAttrs);
 
   // Index among top-level doc blocks only — must match convertTableToGfmAtIndex(doc.content).
   const currentPos = $from.before(tableDepth);

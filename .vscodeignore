@@ -19,7 +19,7 @@ node_modules/**
 *.sh
 AGENTS.md
 *.vsix
-!dist/**
+!dist/extension.js
 !media/editor.js
 !media/editor.css
 !media/icon.png
