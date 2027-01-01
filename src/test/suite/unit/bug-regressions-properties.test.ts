@@ -197,4 +197,51 @@ suite('bug regression properties', () => {
       { runs: 60 },
     );
   });
+
+  const PRESERVED = [
+    '[l][r]\n\n[r]: http://e.com "t"',
+    'a[^1]\n\n[^1]: note',
+    '[^long]: a longer footnote',
+    '![i][r]\n\n[r]: i.png\n[unused]: u.png',
+    '<u>u</u> x',
+    'press <kbd>K</kbd>',
+    '<details>\n<summary>s</summary>\n\nbody\n\n</details>',
+    '<p align="center">x</p>',
+    '[l](u "t")',
+    '3. a\n4. b',
+    '```js {1}\nx\n```',
+    '> [!NOTE]\n> x',
+    '> quote with <span>html</span>',
+    '<img src="a.png" class="c" />',
+    '```\n\n\n\n```',
+  ];
+
+  test('syntax the editor cannot model survives a save unchanged, in any combination', () => {
+    assertProperty(
+      'lossless preservation',
+      arb.array(arb.oneOf([...PRESERVED, 'plain', '# T', '- a\n- b']), 1, 6),
+      (blocks) => {
+        // Two adjacent lists would merge into one Markdown list.
+        const source = blocks.join('\n\ntext\n\n') + '\n';
+        const doc = parseMarkdown(source);
+        assert.strictEqual(serializeMarkdown(doc), source);
+        // The same holds after the JSON trip between the host and the webview.
+        assert.strictEqual(serializeMarkdown(JSON.parse(JSON.stringify(doc))), source);
+      },
+      { runs: 300 },
+    );
+  });
+
+  test('editing elsewhere in the document leaves preserved syntax untouched', () => {
+    assertProperty(
+      'preserved blocks are independent of edits',
+      arb.oneOf(PRESERVED),
+      (block) => {
+        const doc = parseMarkdown(`intro\n\n${block}\n`);
+        doc.content[0] = { type: 'paragraph', content: [{ type: 'text', text: 'edited' }] };
+        assert.strictEqual(serializeMarkdown(doc), `edited\n\n${block}\n`);
+      },
+      { runs: 100 },
+    );
+  });
 });

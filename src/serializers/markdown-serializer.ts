@@ -22,6 +22,7 @@ import {
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
 import { isSafeImagePath } from '../utils/image-numbering';
+import { needsRawPreservation } from './lossless';
 
 /** mdast GFM delete node (strikethrough). */
 type DeleteNode = { type: 'delete'; children: PhrasingContent[] };
@@ -185,7 +186,19 @@ export function serializeMarkdown(
     leadingFrontmatter !== null
       ? { type: 'doc', content: doc.content.slice(1) }
       : doc;
-  const mdast = tipTapToMdast(bodyDoc);
+  // Raw blocks skip Markdown generation and normalization: placeholders (NUL cannot
+  // occur in a document) are swapped back for the original text afterwards.
+  const rawBlocks: string[] = [];
+  const mdast = tipTapToMdast({
+    type: 'doc',
+    content: bodyDoc.content.map((node) => {
+      if (node.type !== 'rawMarkdown') {
+        return node;
+      }
+      const index = rawBlocks.push(flattenTipTapNodesToText(node.content ?? [])) - 1;
+      return { type: 'htmlBlock', attrs: { source: `\u0000${index}\u0000` } };
+    }),
+  });
   const pipeAlign = opts.tablePipeAlignment !== 'compact';
   const strongChar: '*' | '_' = opts.strong === '__' ? '_' : '*';
   const result = toMarkdown(mdast, {
@@ -204,18 +217,33 @@ export function serializeMarkdown(
     listItemIndent: opts.listItemIndent,
     fences: true,
   });
-  const bodyMarkdown = normalizeOutput(result);
+  const bodyMarkdown = normalizeOutput(result).replace(
+    // eslint-disable-next-line no-control-regex
+    /\u0000(\d+)\u0000/g,
+    (_m, index: string) => rawBlocks[Number(index)],
+  );
   if (leadingFrontmatter !== null) {
     return joinYamlFrontmatter(leadingFrontmatter, bodyMarkdown);
   }
   return bodyMarkdown;
 }
 
-function normalizeGfmTableDelimiters(markdown: string): string {
+/** Collapses blank-line runs and pads short table delimiters, leaving fenced code alone. */
+function normalizeOutsideFences(markdown: string): string {
   const lines = markdown.split('\n');
   let fenceChar: '`' | '~' | null = null;
   let fenceLen = 0;
+  const out: string[] = [];
+  let previousBlank = false;
   for (let i = 0; i < lines.length; i++) {
+    if (fenceChar === null && lines[i] === '') {
+      if (!previousBlank) {
+        out.push('');
+      }
+      previousBlank = true;
+      continue;
+    }
+    previousBlank = false;
     const trimmed = lines[i].trim();
     const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
     if (fenceMatch) {
@@ -228,12 +256,11 @@ function normalizeGfmTableDelimiters(markdown: string): string {
         fenceChar = null;
         fenceLen = 0;
       }
+      out.push(lines[i]);
       continue;
     }
-    if (fenceChar !== null) {
-      continue;
-    }
-    if (!trimmed.startsWith('|') || !trimmed.endsWith('|')) {
+    if (fenceChar !== null || !trimmed.startsWith('|') || !trimmed.endsWith('|')) {
+      out.push(lines[i]);
       continue;
     }
     const inner = trimmed.slice(1, -1);
@@ -248,15 +275,16 @@ function normalizeGfmTableDelimiters(markdown: string): string {
         const fixedHyphens = hyphens.length < 3 ? '---' : hyphens;
         return `${lead}${leftColon}${fixedHyphens}${rightColon}${trail}`;
       });
-      lines[i] = `|${normalizedCells.join('|')}|`;
+      out.push(`|${normalizedCells.join('|')}|`);
+    } else {
+      out.push(lines[i]);
     }
   }
-  return lines.join('\n');
+  return out.join('\n');
 }
 
 function normalizeOutput(text: string): string {
-  const normalized = normalizeGfmTableDelimiters(text.replace(/\r\n/g, '\n'));
-  return normalized.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  return normalizeOutsideFences(text.replace(/\r\n/g, '\n')).trimEnd() + '\n';
 }
 
 function extractTopLevelGfmTableSource(
@@ -317,7 +345,23 @@ function mdastToTipTap(
 ): TipTapNode | TipTapDoc {
   if (node.type === 'root') {
     const content: TipTapNode[] = [];
+    // Adjacent preserved blocks are kept as one slice so their line breaks survive.
+    let raw: { node: TipTapNode; start: number } | undefined;
     for (const child of node.children) {
+      const start = child.position?.start.offset;
+      const end = child.position?.end.offset;
+      if (start !== undefined && end !== undefined && needsRawPreservation(child, context.parseSource)) {
+        const from = raw?.start ?? context.parseSource.lastIndexOf('\n', start) + 1;
+        const text = context.parseSource.slice(from, end).replace(/\r\n/g, '\n');
+        if (raw) {
+          raw.node.content = [{ type: 'text', text }];
+        } else {
+          raw = { node: { type: 'rawMarkdown', content: [{ type: 'text', text }] }, start: from };
+          content.push(raw.node);
+        }
+        continue;
+      }
+      raw = undefined;
       const converted = mdastToTipTap(child, context, true);
       if ('type' in converted && converted.type !== 'doc') {
         content.push(converted as TipTapNode);
@@ -724,9 +768,10 @@ function htmlToTipTap(node: Html): TipTapNode {
     }
   }
   const sanitized = sanitizeHtml(node.value);
+  // `html` is only for display; `source` is what gets saved.
   return {
     type: 'htmlBlock',
-    attrs: { html: sanitized },
+    attrs: { html: sanitized, source: node.value },
   };
 }
 
@@ -1007,7 +1052,7 @@ function tipTapNodeToMdast(node: TipTapNode): Content | undefined {
       }
       return tableToHtmlBlock(node);
     case 'htmlBlock':
-      return { type: 'html', value: (node.attrs?.html as string) ?? '' };
+      return { type: 'html', value: String(node.attrs?.source ?? node.attrs?.html ?? '') };
     case 'horizontalRule':
       return { type: 'thematicBreak' };
     case 'image': {

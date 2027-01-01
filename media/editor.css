@@ -1345,3 +1345,10 @@ body[data-mode='preview'] #editor {
 }
 
 
+
+/* Markdown kept as written (reference links, footnotes, inline HTML, ...). */
+.raw-markdown-block {
+  white-space: pre-wrap;
+  border-left: 3px solid var(--vscode-textBlockQuote-border);
+  padding-left: 8px;
+}
