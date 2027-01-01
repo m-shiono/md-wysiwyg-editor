@@ -95,7 +95,7 @@
 
 - CI が通らない変更はマージしない。公開は CI を通ったコミットから行う。
 - 依存はロックファイルで固定する。
-- 手元の確認は `npm run typecheck`、`npm run lint`、`npm run test:unit`。
+- 手元の確認は `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run check:deps`、`npm run test:unit`。
 
 ## 7. エージェントの判断
 

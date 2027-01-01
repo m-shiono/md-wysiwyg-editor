@@ -405,6 +405,7 @@
     "watch": "node esbuild.config.mjs --watch",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.media.json --noEmit",
     "lint": "eslint src media",
+    "check:deps": "knip && knip --cycles",
     "format": "prettier --write \"src/**/*.ts\" \"media/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"media/**/*.ts\"",
     "test:unit": "npm run compile && node ./out/test/runUnit.js",
@@ -434,6 +435,7 @@
     "eslint": "^10.14.0",
     "glob": "^15.0.3",
     "jsdom": "^31.0.0",
+    "knip": "^6.59.0",
     "mocha": "^11.8.0",
     "prettier": "^3.10.2",
     "typescript": "^6.0.3"

@@ -32,3 +32,4 @@ CLAUDE.md
 **/*.map
 .prettierrc.json
 .git-blame-ignore-revs
+knip.json

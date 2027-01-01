@@ -62,6 +62,47 @@ export default [
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
     },
   },
+  // インポート境界（doc/rules.md §2）。型だけの参照は実行時の依存を作らないので許可する。
+  {
+    files: ['src/utils/**/*.ts', 'src/serializers/**/*.ts', 'src/webviews/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/providers/*', '**/commands/*', '**/media/*', '**/extension'],
+              message: '下位の層から上位の層は参照しない。',
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['media/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                'vscode',
+                '**/src/providers/*',
+                '**/src/commands/*',
+                '**/src/serializers/*',
+                '**/src/extension',
+              ],
+              message: 'media から src は utils と webviews だけを参照する。',
+              allowTypeImports: false,
+            },
+          ],
+        },
+      ],
+    },
+  },
   {
     ignores: ['dist/**', 'out/**', 'media/**/*.js', 'node_modules/**'],
   },
