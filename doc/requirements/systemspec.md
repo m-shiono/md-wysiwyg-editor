@@ -364,6 +364,7 @@ Visual（`markdown`）および非 Marp Preview（`preview`）の `#editor .Pros
 10. **キーボード:** 新項目の `contributes.keybindings` は追加しない。Strike 既定 `Mod-Shift-s`（Save All）と Blockquote 既定 `Mod-Shift-b`（Run Build Task）は **無効化**。HR / Task に新ショートカットは付けない。既存 Bold/Italic および Heading `Mod-Alt-1..6`（StarterKit）は変更しない。ショートカットは Markdown モードかつ Webview フォーカス時のみ。TipTap の `UndoRedo`（`undoRedo: false`）は無効化し、§1 の単一正本 Undo/Redo（`Ctrl+Z` / `Cmd+Z`、`Ctrl+Y` / `Shift+Mod+Z`）および IME `compositionstart`〜`compositionend` 保護・最小差分カーソル復元を用いる
 11. **レイヤ分割:** ツールバー HTML は `markdown-editor-provider`、コマンドは `media/editor.ts`、往復は `src/serializers/markdown-serializer.ts`、見た目は `media/editor.css`。Table メニュー・画像 paste・三点 mode-toolbar は触らない。新編集面は作らない
 12. **GFM 拡張の追加面:** strikethrough と task-list のみ（既存 `gfm-table` は維持）。footnotes / autolink-literal / GitHub Alerts / tagfilter 変更は有効化しない
+13. **表現できない記法の保持:** 参照リンク・脚注・未対応のインライン HTML などを含むブロックは、原文のまま編集・保存する（一覧は [doc/invariants.md](../invariants.md)）
 
 #### 例外系
 

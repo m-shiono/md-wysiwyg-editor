@@ -346,7 +346,8 @@ export function resolveTocOptions(raw?: Record<string, unknown> | TocOptions): R
 function cleanHeadingForToc(heading: string): string {
   let out = heading;
   if (out.includes('<!--')) {
-    out = out.replace(OMIT_TOC_INLINE_RE, '');
+    // A marker copied into a link label would close the generated block early.
+    out = out.replace(OMIT_TOC_INLINE_RE, '').replace(/<!--\s*\/?TOC\s*-->/gi, '');
   }
   if (out.includes('](')) {
     out = out.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
@@ -608,7 +609,17 @@ export function updateOrInsertTableOfContents(
 ): string {
   const resolved = resolveTocOptions({ ...options, respectOmitComment: true });
   const scan = scanHeadingsAndTocBounds(markdown, resolved, true);
-  const rawTocBlock = formatTocBlock(scan.headings);
+  // Headings between the markers are replaced below, so they must not be listed
+  // (listing them made a second update produce a different TOC).
+  const headings =
+    scan.tocMatchStart < 0
+      ? scan.headings
+      : scanHeadingsAndTocBounds(
+          `${markdown.slice(0, scan.tocMatchStart)}\n${markdown.slice(scan.tocMatchEnd)}`,
+          resolved,
+          false,
+        ).headings;
+  const rawTocBlock = formatTocBlock(headings);
   const eol: '\n' | '\r\n' = markdown.includes('\r\n') ? '\r\n' : '\n';
   const tocBlock = eol === '\r\n' ? rawTocBlock.replace(/\r?\n/g, '\r\n') : rawTocBlock;
 

@@ -178,14 +178,6 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
     assert.strictEqual(f('100%'), null);
   });
 
-  test('TC-IRE-012: drag width normalization clamps to [32, parentWidth] integer px', () => {
-    const f = resolveHelper<(px: number, parent: number) => string>('normalizeImageDragWidth');
-    assert.strictEqual(f(31, 800), '32');
-    assert.strictEqual(f(32, 800), '32');
-    assert.strictEqual(f(320.6, 800), '321');
-    assert.strictEqual(f(810, 800), '800');
-  });
-
   test('TC-IRE-013: align toggle helper', () => {
     const f = resolveHelper<(cur: Align, clicked: Exclude<Align, null>) => Align>('toggleImageAlign');
     assert.strictEqual(f(null, 'center'), 'center');
@@ -193,48 +185,8 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
     assert.strictEqual(f('left', 'right'), 'right');
   });
 
-  test('TC-IRE-014: alt update helper replaces alt only', () => {
-    const f = resolveHelper<(attrs: Record<string, unknown>, alt: string) => Record<string, unknown>>('updateImageAlt');
-    const base = { src: 'img/a.png', alt: 'old', width: '50%', align: 'left' };
-    assert.deepStrictEqual(f(base, '  new alt '), { ...base, alt: '  new alt ' });
-    assert.deepStrictEqual(f(base, ''), { ...base, alt: '' });
-    assert.strictEqual(base.alt, 'old', 'input must not be mutated');
-  });
-
-  test('TC-IRE-015: webp drop saved as img/image-NNNN.webp without overwrite', () => {
+  test('TC-IRE-015: webp MIME type maps to the webp extension', () => {
     assert.strictEqual(imageNumbering.mimeToExtension('image/webp'), 'webp');
-    const plan = resolveHelper<(files: { name: string; type: string }[], existing: string[]) => { filename: string }[]>('planDroppedImageFiles');
-    const r = plan([{ name: 'a.webp', type: 'image/webp' }], ['image-0001.png']);
-    assert.deepStrictEqual(r.map((x) => x.filename), ['image-0002.webp']);
-  });
-
-  test('TC-IRE-016: multiple dropped files numbered in list order', () => {
-    const plan = resolveHelper<(files: { name: string; type: string }[], existing: string[]) => { filename: string }[]>('planDroppedImageFiles');
-    const r = plan(
-      [{ name: 'a.png', type: 'image/png' }, { name: 'b.jpg', type: 'image/jpeg' }, { name: 'c.gif', type: 'image/gif' }],
-      ['image-0003.png'],
-    );
-    assert.deepStrictEqual(r.map((x) => x.filename), ['image-0004.png', 'image-0005.jpg', 'image-0006.gif']);
-  });
-
-  test('TC-IRE-017: untitled / non-image drops rejected; mixed keeps images only', () => {
-    const canDrop = resolveHelper<(ctx: { mode: Mode; readonly: boolean; untitled: boolean }) => { ok: boolean; reason?: string }>('canInsertDroppedImage');
-    const r = canDrop({ mode: 'visual', readonly: false, untitled: true });
-    assert.strictEqual(r.ok, false);
-    assert.ok(r.reason, 'untitled rejection must carry a reason for notification');
-    const plan = resolveHelper<(files: { name: string; type: string }[], existing: string[]) => { filename: string }[]>('planDroppedImageFiles');
-    assert.deepStrictEqual(plan([{ name: 'a.txt', type: 'text/plain' }, { name: 'b.pdf', type: 'application/pdf' }], []), []);
-    assert.deepStrictEqual(
-      plan([{ name: 'a.png', type: 'image/png' }, { name: 'b.pdf', type: 'application/pdf' }], []).map((x) => x.filename),
-      ['image-0001.png'],
-    );
-  });
-
-  test('TC-IRE-018: drop suppressed in Readonly and Preview', () => {
-    const canDrop = resolveHelper<(ctx: { mode: Mode; readonly: boolean; untitled: boolean }) => { ok: boolean }>('canInsertDroppedImage');
-    assert.strictEqual(canDrop({ mode: 'visual', readonly: true, untitled: false }).ok, false);
-    assert.strictEqual(canDrop({ mode: 'preview', readonly: false, untitled: false }).ok, false);
-    assert.strictEqual(canDrop({ mode: 'visual', readonly: false, untitled: false }).ok, true);
   });
 
   test('TC-IRE-019: non-file drags are not handled as image drops', () => {

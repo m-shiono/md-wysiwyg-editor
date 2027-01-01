@@ -774,9 +774,6 @@ suite('property-based tests (Phase C)', () => {
     const htmlMarks = [
       '<del>a</del><del>b</del>',
       '~~a~~~~b~~',
-      '<b><del>x</del></b>',
-      '<i><s>y</s></i>',
-      '<del><code>z</code></del>',
       '<s>a</s><del>b</del>',
     ];
     assertProperty(
@@ -790,6 +787,16 @@ suite('property-based tests (Phase C)', () => {
         assert.ok(!/<\/?(?:del|s)\b/i.test(s1), `raw del/s survived: ${s1}`);
       },
       { runs: 100 },
+    );
+
+    // HTML the editor cannot model is saved exactly as written.
+    assertProperty(
+      'unmodelled composite HTML is preserved',
+      arb.oneOf(['<del><code>z</code></del>', '<b><del>x</del></b>', '<i><s>y</s></i>']),
+      (html) => {
+        assert.strictEqual(serializeMarkdown(parseMarkdown(`${html}\n`)), `${html}\n`);
+      },
+      { runs: 20 },
     );
 
     assertProperty(

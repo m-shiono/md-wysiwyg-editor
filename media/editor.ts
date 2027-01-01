@@ -873,6 +873,23 @@ const FrontmatterNode = TipTapNode.create({
   },
 });
 
+/** Syntax the editor cannot model, edited as text and saved exactly as written. */
+const RawMarkdownNode = TipTapNode.create({
+  name: "rawMarkdown",
+  group: "block",
+  content: "text*",
+  marks: "",
+  code: true,
+  defining: true,
+  parseHTML() {
+    // Above CodeBlock, which also claims <pre>.
+    return [{ tag: "pre[data-raw-markdown]", preserveWhitespace: "full", priority: 1000 }];
+  },
+  renderHTML() {
+    return ["pre", { "data-raw-markdown": "true", class: "raw-markdown-block" }, ["code", 0]];
+  },
+});
+
 const HTML_BLOCK_SANITIZE_CONFIG = {
   FORBID_TAGS: ["form", "input", "textarea", "button", "select", "option"],
 };
@@ -888,15 +905,26 @@ const HtmlBlockNode = TipTapNode.create({
         default: "",
         parseHTML: (element: HTMLElement) => element.getAttribute("data-html") ?? "",
       },
+      source: {
+        default: null,
+        rendered: false,
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-source"),
+      },
     };
   },
   parseHTML() {
     return [{ tag: "div[data-html-block]" }];
   },
-  renderHTML({ HTMLAttributes }) {
+  renderHTML({ node, HTMLAttributes }) {
+    // data-source keeps the saved text through copy and paste inside the editor.
+    const source = node.attrs.source as string | null;
     return [
       "div",
-      { "data-html-block": "true", "data-html": HTMLAttributes.html as string },
+      {
+        "data-html-block": "true",
+        "data-html": HTMLAttributes.html as string,
+        ...(source !== null ? { "data-source": source } : {}),
+      },
     ];
   },
   addNodeView() {
@@ -2146,6 +2174,7 @@ function getEditorExtensions() {
     HtmlTableExtension,
     FrontmatterNode,
     HtmlBlockNode,
+    RawMarkdownNode,
     SearchAndReplace,
   ];
 }
