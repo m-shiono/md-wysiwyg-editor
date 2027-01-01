@@ -366,7 +366,11 @@ function mdastToTipTap(
         needsRawPreservation(child, context.parseSource)
       ) {
         const from = raw?.start ?? context.parseSource.lastIndexOf('\n', start) + 1;
-        const text = context.parseSource.slice(from, end).replace(/\r\n/g, '\n');
+        // An unclosed fence reaches the end of the file; the serializer adds the final newline.
+        const text = context.parseSource
+          .slice(from, end)
+          .replace(/\r\n/g, '\n')
+          .replace(/\n+$/, '');
         if (raw) {
           raw.node.content = [{ type: 'text', text }];
         } else {
