@@ -5,7 +5,10 @@ import * as vscode from 'vscode';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
-import { convertMarkdownToStandaloneHtml, registerExportCommands } from '../../../commands/export-document';
+import {
+  convertMarkdownToStandaloneHtml,
+  registerExportCommands,
+} from '../../../commands/export-document';
 import { showNativeMarkdownPreview } from '../../../commands/native-markdown-preview';
 import { registerEditorSwitchGuard } from '../../../utils/editor-switch-guard';
 import { getAllowedImageRoots, rewriteImageSrcForDisplay } from '../../../utils/image-uri-rewrite';
@@ -80,7 +83,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
         makeCancellationToken(),
       );
     });
-    assert.ok(opened, 'C-1: openCustomDocument must return a fallback MarkdownDocument instead of throwing');
+    assert.ok(
+      opened,
+      'C-1: openCustomDocument must return a fallback MarkdownDocument instead of throwing',
+    );
   });
 
   test('TC-I31-024: mock vscode preserves instanceof parity, URI schemes, fs, and custom editor registration', async () => {
@@ -108,7 +114,8 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     const uri = vscode.Uri.file('/tmp/test.md');
     assert.ok(getReadonlyKey(uri).startsWith('readonly:'));
 
-    const html = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-abc\'" />';
+    const html =
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-abc\'" />';
     const csp = getWebviewCspContent(html);
     assert.ok(csp?.includes("default-src 'none'"));
 
@@ -129,23 +136,24 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       { backupId: undefined, untitledDocumentData: undefined },
       makeCancellationToken(),
     );
-    const panel = vscodeExt.createMockWebviewPanel(
-      'md-wysiwyg-editor.markdownEditor',
-      'doc.md',
+    const panel = vscodeExt.createMockWebviewPanel('md-wysiwyg-editor.markdownEditor', 'doc.md');
+    await provider.resolveCustomEditor(
+      doc,
+      panel as unknown as vscode.WebviewPanel,
+      makeCancellationToken(),
     );
-    await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
 
     panel.webview.simulateReceiveMessage({ type: 'ready' });
     panel.webview.simulateReceiveMessage({
       type: 'pasteImage',
       mime: 'image/png',
-      dataBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      dataBase64:
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
     });
 
     await new Promise((r) => setTimeout(r, 20));
     const inserted = panel.webview.postedMessages.find((m) => m.type === 'imageInserted') as
-      | { type: string; relativePath?: string; displaySrc?: string }
-      | undefined;
+      { type: string; relativePath?: string; displaySrc?: string } | undefined;
     assert.ok(inserted, 'Host must post imageInserted after pasteImage');
     assert.strictEqual(inserted.relativePath, 'img/image-0001.png');
     assert.ok(
@@ -177,8 +185,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
         'D-1: Webview DOM <img> src must use displaySrc so image is immediately visible',
       );
       const lastUpdate = [...harness.postedMessages].reverse().find((m) => m.type === 'update') as
-        | { docJson?: string }
-        | undefined;
+        { docJson?: string } | undefined;
       assert.ok(lastUpdate?.docJson, 'Webview must emit update after imageInserted');
       assert.ok(
         lastUpdate.docJson.includes('img/image-0001.png') &&
@@ -195,7 +202,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       initMessage: {
         docJson: JSON.stringify({
           type: 'doc',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Before table convert' }] }],
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Before table convert' }] },
+          ],
         }),
         markdownText: 'Before table convert',
         readonly: false,
@@ -207,7 +216,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
         type: 'docUpdated',
         docJson: JSON.stringify({
           type: 'doc',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'After table convert' }] }],
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'After table convert' }] },
+          ],
         }),
         markdownText: 'After table convert',
         updateEpoch: 2,
@@ -220,9 +231,8 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
         displaySrc: 'https://mock.vscode-resource.vscode-cdn.net/img/image-0001.png',
       });
 
-      const updateMsg = harness.postedMessages
-        .slice(beforeLen)
-        .find((m) => m.type === 'update') as { epoch?: number } | undefined;
+      const updateMsg = harness.postedMessages.slice(beforeLen).find((m) => m.type === 'update') as
+        { epoch?: number } | undefined;
       assert.ok(updateMsg, 'imageInserted must emit an update message');
       assert.strictEqual(
         shouldAcceptWebviewUpdate(updateMsg.epoch, 2),
@@ -235,13 +245,17 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
   });
 
   test('TC-I31-030: vscode-remote URIs preserve scheme/authority and guards handle malformed inputs safely', async () => {
-    const remoteMdUri = vscode.Uri.parse('vscode-remote://ssh-remote+devbox/home/alice/project/doc.md');
+    const remoteMdUri = vscode.Uri.parse(
+      'vscode-remote://ssh-remote+devbox/home/alice/project/doc.md',
+    );
     const seenUris: vscode.Uri[] = [];
     const resolver = {
       asWebviewUri: (uri: { fsPath: string; toString(): string }) => {
         const parsed = vscode.Uri.parse(uri.toString());
         seenUris.push(parsed);
-        return vscode.Uri.parse(`https://mock.vscode-resource.vscode-cdn.net/${parsed.scheme}/${parsed.authority}${parsed.path}`);
+        return vscode.Uri.parse(
+          `https://mock.vscode-resource.vscode-cdn.net/${parsed.scheme}/${parsed.authority}${parsed.path}`,
+        );
       },
     };
 
@@ -297,7 +311,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     assert.strictEqual(capturedDefaultUri.scheme, 'vscode-remote');
     assert.strictEqual(capturedDefaultUri.authority, 'ssh-remote+devbox');
     assert.strictEqual(capturedDefaultUri.path, '/home/alice/project/doc.html');
-    const exportedHtml = Buffer.from(await vscode.workspace.fs.readFile(remoteHtmlUri)).toString('utf8');
+    const exportedHtml = Buffer.from(await vscode.workspace.fs.readFile(remoteHtmlUri)).toString(
+      'utf8',
+    );
     assert.ok(exportedHtml.includes('img/%E0%A4%A.png'));
 
     await assert.doesNotReject(async () => {
@@ -309,7 +325,8 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     });
 
     // 3. editor-switch-guard (getActiveMarkdownUri) handles non-file URIs with .md path
-    (vscode.window.tabGroups.activeTabGroup as unknown as { activeTab: unknown }).activeTab = undefined;
+    (vscode.window.tabGroups.activeTabGroup as unknown as { activeTab: unknown }).activeTab =
+      undefined;
     (vscode.window as unknown as { activeTextEditor: unknown }).activeTextEditor = {
       document: { uri: remoteMdUri },
     };
@@ -319,7 +336,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       const remoteOpenWith = [...vscodeExt.getExecutedCommands()]
         .reverse()
         .find((c) => c.command === 'vscode.openWith');
-      assert.ok(remoteOpenWith, 'openWithWysiwyg must invoke vscode.openWith for vscode-remote .md activeTextEditor');
+      assert.ok(
+        remoteOpenWith,
+        'openWithWysiwyg must invoke vscode.openWith for vscode-remote .md activeTextEditor',
+      );
       const remoteTarget = remoteOpenWith.args[0] as vscode.Uri;
       assert.strictEqual(remoteTarget.scheme, 'vscode-remote');
       assert.strictEqual(remoteTarget.authority, 'ssh-remote+devbox');
@@ -338,7 +358,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       const virtualOpenWith = [...vscodeExt.getExecutedCommands()]
         .reverse()
         .find((c) => c.command === 'vscode.openWith');
-      assert.ok(virtualOpenWith, 'getActiveMarkdownUri must accept non-file URI with .md path even when fsPath is empty');
+      assert.ok(
+        virtualOpenWith,
+        'getActiveMarkdownUri must accept non-file URI with .md path even when fsPath is empty',
+      );
       assert.strictEqual(
         (virtualOpenWith.args[0] as vscode.Uri).toString(),
         'memfs://workspace/notes/virtual.md',
@@ -348,7 +371,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
         .getExecutedCommands()
         .filter((c) => c.command === 'vscode.openWith').length;
       (vscode.window as unknown as { activeTextEditor: unknown }).activeTextEditor = {
-        document: { uri: vscode.Uri.parse('vscode-remote://ssh-remote+devbox/home/alice/project/notes.txt') },
+        document: {
+          uri: vscode.Uri.parse('vscode-remote://ssh-remote+devbox/home/alice/project/notes.txt'),
+        },
       };
       await vscode.commands.executeCommand('md-wysiwyg-editor.openWithWysiwyg');
       const openWithCountAfterTxt = vscodeExt
@@ -370,7 +395,11 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       makeCancellationToken(),
     );
     const panel = vscodeExt.createMockWebviewPanel('md-wysiwyg-editor.markdownEditor', 'doc.md');
-    await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
+    await provider.resolveCustomEditor(
+      doc,
+      panel as unknown as vscode.WebviewPanel,
+      makeCancellationToken(),
+    );
     const initialMarkdown = doc.markdownText;
 
     const malformedPayloads: unknown[] = [
@@ -387,12 +416,16 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       { type: 'requestConvertToGfm', tableIndex: 0, docJson: '{not-valid-json' },
     ];
     const origWarnMsg = vscode.window.showWarningMessage;
-    vscode.window.showWarningMessage = (async () => '変換') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      '変換') as typeof vscode.window.showWarningMessage;
     try {
       for (const payload of malformedPayloads) {
-        assert.doesNotThrow(() => {
-          panel.webview.simulateReceiveMessage(payload);
-        }, `onDidReceiveMessage must not throw for payload: ${JSON.stringify(payload)}`);
+        assert.doesNotThrow(
+          () => {
+            panel.webview.simulateReceiveMessage(payload);
+          },
+          `onDidReceiveMessage must not throw for payload: ${JSON.stringify(payload)}`,
+        );
       }
       await new Promise((r) => setTimeout(r, 25));
     } finally {
@@ -405,7 +438,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       'Malformed update JSON must be logged without throwing',
     );
     assert.ok(
-      vscodeExt.getRecordedOutputLines().some((line) => line.includes('Invalid docJson in requestConvertToGfm')),
+      vscodeExt
+        .getRecordedOutputLines()
+        .some((line) => line.includes('Invalid docJson in requestConvertToGfm')),
       'Malformed requestConvertToGfm JSON must be logged without throwing',
     );
   });
@@ -441,9 +476,16 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       { backupId: undefined, untitledDocumentData: undefined },
       makeCancellationToken(),
     );
-    const panel = vscodeExt.createMockWebviewPanel('md-wysiwyg-editor.markdownEditor', 'Untitled-1.md');
+    const panel = vscodeExt.createMockWebviewPanel(
+      'md-wysiwyg-editor.markdownEditor',
+      'Untitled-1.md',
+    );
     await assert.doesNotReject(async () => {
-      await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
+      await provider.resolveCustomEditor(
+        doc,
+        panel as unknown as vscode.WebviewPanel,
+        makeCancellationToken(),
+      );
     });
 
     const roots = getAllowedImageRoots(untitledUri);
@@ -457,7 +499,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     });
     await new Promise((r) => setTimeout(r, 15));
     assert.ok(
-      vscodeExt.getRecordedMessages().some((m) => m.level === 'warn' && m.message.includes('Save document first')),
+      vscodeExt
+        .getRecordedMessages()
+        .some((m) => m.level === 'warn' && m.message.includes('Save document first')),
     );
 
     await assert.doesNotReject(async () => {
@@ -487,12 +531,20 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       makeCancellationToken(),
     );
     const panel = vscodeExt.createMockWebviewPanel('md-wysiwyg-editor.markdownEditor', 'notes.md');
-    await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
+    await provider.resolveCustomEditor(
+      doc,
+      panel as unknown as vscode.WebviewPanel,
+      makeCancellationToken(),
+    );
 
     provider.refreshReadonly(mdUri, true);
     assert.strictEqual(panel.title, 'notes.md (Readonly)');
     provider.refreshReadonly(mdUri, true);
-    assert.strictEqual(panel.title, 'notes.md (Readonly)', 'D-4: repeated ON must not stack (Readonly)');
+    assert.strictEqual(
+      panel.title,
+      'notes.md (Readonly)',
+      'D-4: repeated ON must not stack (Readonly)',
+    );
 
     provider.refreshReadonly(mdUri, false);
     assert.strictEqual(panel.title, 'notes.md');
@@ -506,14 +558,20 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
   });
 
   test('TC-I31-037: package.json activationEvents cover all 20 contributed commands including find, replace, copy, copyPlainText, toggleReadonly, and showMarpPreview', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as {
       activationEvents?: string[];
       contributes?: { commands?: Array<{ command: string }> };
     };
     const activationEvents = new Set(pkg.activationEvents ?? []);
     const commands = (pkg.contributes?.commands ?? []).map((c) => c.command);
 
-    assert.strictEqual(commands.length, 20, `Expected 20 contributed commands, got ${commands.length}`);
+    assert.strictEqual(
+      commands.length,
+      20,
+      `Expected 20 contributed commands, got ${commands.length}`,
+    );
     for (const required of [
       'md-wysiwyg-editor.find',
       'md-wysiwyg-editor.replace',
@@ -522,7 +580,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       'md-wysiwyg-editor.toggleReadonly',
       'md-wysiwyg-editor.showMarpPreview',
     ]) {
-      assert.ok(commands.includes(required), `package.json contributes.commands missing ${required}`);
+      assert.ok(
+        commands.includes(required),
+        `package.json contributes.commands missing ${required}`,
+      );
     }
     for (const cmd of commands) {
       assert.ok(
@@ -533,7 +594,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
   });
 
   test('TC-I31-038: engines.vscode and @types/vscode stay pinned to ^1.85.0 floor', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as {
       engines?: { vscode?: string };
       devDependencies?: Record<string, string>;
     };
@@ -572,7 +635,9 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
 
       const outputLines = vscodeExt.getRecordedOutputLines();
       assert.ok(
-        outputLines.some((line) => line.includes('[ERROR]') && line.includes('markdown.showPreview failed')),
+        outputLines.some(
+          (line) => line.includes('[ERROR]') && line.includes('markdown.showPreview failed'),
+        ),
         `AD-007 (${appName}): expected OutputChannel error log when markdown.showPreview fails; output=${JSON.stringify(outputLines)}`,
       );
     }
@@ -618,7 +683,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     try {
       const findWidget = harness.document.getElementById('find-widget')!;
       // 1. Keystroke on document.body (outside popover inputs) opens #find-widget (AD-028)
-      const bodyFindEv = harness.dispatchKeydown(harness.document.body, { key: 'f', metaKey: true });
+      const bodyFindEv = harness.dispatchKeydown(harness.document.body, {
+        key: 'f',
+        metaKey: true,
+      });
       assert.strictEqual(
         bodyFindEv.defaultPrevented,
         true,
@@ -631,7 +699,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       );
       harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
 
-      const bodyReplaceEv = harness.dispatchKeydown(harness.document.body, { key: 'h', metaKey: true });
+      const bodyReplaceEv = harness.dispatchKeydown(harness.document.body, {
+        key: 'h',
+        metaKey: true,
+      });
       assert.strictEqual(bodyReplaceEv.defaultPrevented, true);
       assert.strictEqual(findWidget.classList.contains('hidden'), false);
       harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
@@ -655,7 +726,10 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
 
       // 3. Raw mode: Cmd+K inside #raw-editor wraps selection, while Cmd+K on body does not intercept
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'raw' });
-      const bodyLinkEv = harness.dispatchKeydown(harness.document.body, { key: 'k', metaKey: true });
+      const bodyLinkEv = harness.dispatchKeydown(harness.document.body, {
+        key: 'k',
+        metaKey: true,
+      });
       assert.strictEqual(bodyLinkEv.defaultPrevented, false);
 
       const rawTextarea = harness.document.getElementById('raw-editor')!;

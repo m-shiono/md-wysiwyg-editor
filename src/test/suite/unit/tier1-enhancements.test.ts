@@ -19,7 +19,8 @@ import type * as vscodeMockTypes from '../../mocks/vscode';
 type VscodeTestShim = typeof vscode &
   typeof vscodeMockTypes & {
     setMockInputBoxHandler: (
-      handler: ((options?: unknown) => string | undefined | Promise<string | undefined>) | undefined,
+      handler:
+        ((options?: unknown) => string | undefined | Promise<string | undefined>) | undefined,
     ) => void;
   };
 
@@ -48,8 +49,7 @@ type TemplateResult = {
 };
 
 type RealPathResult =
-  | { ok: true; realRoot: string; realTarget: string }
-  | { ok: false; reason: string };
+  { ok: true; realRoot: string; realTarget: string } | { ok: false; reason: string };
 
 type ShiftHeadingResult = {
   updatedText: string;
@@ -196,9 +196,7 @@ const getSanitizeImageSegment = () =>
   );
 
 const getResolveUniqueImageFilename = () =>
-  requireExport<
-    (baseName: string, extension: string, existingNames: readonly string[]) => string
-  >(
+  requireExport<(baseName: string, extension: string, existingNames: readonly string[]) => string>(
     imageNumberingMod as unknown as Record<string, unknown>,
     'resolveUniqueImageFilename',
     'src/utils/image-numbering.ts',
@@ -248,10 +246,11 @@ const generateTableOfContentsExt = editorAssistMod.generateTableOfContents as un
   options?: Partial<Omit<TocResolvedOptions, 'respectOmitComment'>>,
 ) => string;
 
-const updateOrInsertTableOfContentsExt = editorAssistMod.updateOrInsertTableOfContents as unknown as (
-  markdown: string,
-  options?: Partial<Omit<TocResolvedOptions, 'respectOmitComment'>>,
-) => string;
+const updateOrInsertTableOfContentsExt =
+  editorAssistMod.updateOrInsertTableOfContents as unknown as (
+    markdown: string,
+    options?: Partial<Omit<TocResolvedOptions, 'respectOmitComment'>>,
+  ) => string;
 
 const serializeMarkdownExt = serializerMod.serializeMarkdown as unknown as (
   doc: serializerMod.TipTapDoc,
@@ -271,10 +270,7 @@ async function openProviderEditor(
   const created = await MarkdownDocument.create(uri, undefined);
   assert.ok(created, 'MarkdownDocument.create must return document');
   const doc: MarkdownDocument = created;
-  const panel = mockVscode.createMockWebviewPanel(
-    'md-wysiwyg-editor.wysiwyg',
-    'test.md',
-  );
+  const panel = mockVscode.createMockWebviewPanel('md-wysiwyg-editor.wysiwyg', 'test.md');
   const context = mockVscode.createMockExtensionContext('/ext');
   if (options?.readonly) {
     await context.workspaceState.update('readonly', true);
@@ -388,7 +384,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         assert.strictEqual(serializerMod.parseMarkdown(s1).content[0].type, 'bulletList');
         outputs[listItemIndent] = s1;
       }
-      assert.notStrictEqual(outputs.tab, outputs.one, 'listItemIndent "tab" must differ from "one"');
+      assert.notStrictEqual(
+        outputs.tab,
+        outputs.one,
+        'listItemIndent "tab" must differ from "one"',
+      );
       assert.ok(
         outputs.one.startsWith('- first\n'),
         `expected single-space indent for "one", got ${JSON.stringify(outputs.one)}`,
@@ -463,14 +463,23 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       try {
         const invalidate = (doc as unknown as { invalidateSerializeCache?: () => void })
           .invalidateSerializeCache;
-        assert.strictEqual(typeof invalidate, 'function', 'MarkdownDocument.invalidateSerializeCache missing');
+        assert.strictEqual(
+          typeof invalidate,
+          'function',
+          'MarkdownDocument.invalidateSerializeCache missing',
+        );
         const parsed = serializerMod.parseMarkdown(sampleMd);
         doc.updateDoc(parsed, 'seed', { syncWebview: false });
 
         mockVscode.setMockConfiguration('md-wysiwyg-editor', { 'format.bullet': '*' }, uri);
         invalidate!();
-        doc.updateDoc(serializerMod.parseMarkdown('- changed\n'), 'edit-bullet', { syncWebview: false });
-        assert.ok(doc.markdownText.startsWith('* '), `expected * bullet after invalidation, got ${doc.markdownText}`);
+        doc.updateDoc(serializerMod.parseMarkdown('- changed\n'), 'edit-bullet', {
+          syncWebview: false,
+        });
+        assert.ok(
+          doc.markdownText.startsWith('* '),
+          `expected * bullet after invalidation, got ${doc.markdownText}`,
+        );
       } finally {
         doc.dispose();
       }
@@ -534,7 +543,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         'md-wysiwyg-editor.format.emphasis': { enum: ['*', '_'], default: '*' },
         'md-wysiwyg-editor.format.strong': { enum: ['**', '__'], default: '**' },
         'md-wysiwyg-editor.format.rule': { enum: ['-', '*', '_'], default: '-' },
-        'md-wysiwyg-editor.format.listItemIndent': { enum: ['one', 'tab', 'mixed'], default: 'one' },
+        'md-wysiwyg-editor.format.listItemIndent': {
+          enum: ['one', 'tab', 'mixed'],
+          default: 'one',
+        },
       };
       for (const [key, def] of Object.entries(expectedDefs)) {
         const entry = props[key];
@@ -575,7 +587,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         resolveSaveDir('${workspaceFolder}/assets/${year}/${month}/${day}', ctx).relativeDir,
         '../assets/2027/01/05',
       );
-      assert.strictEqual(resolveSaveDir('media/${year}-${month}', ctx).relativeDir, 'media/2027-01');
+      assert.strictEqual(
+        resolveSaveDir('media/${year}-${month}', ctx).relativeDir,
+        'media/2027-01',
+      );
     });
 
     test('TC-T1-014: ${workspaceFolder} falls back to document parent dir for standalone files', () => {
@@ -619,7 +634,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
           workspaceRootUri: 'file:///ws',
           date: makeFixedDate(),
         });
-        assert.strictEqual(res.relativeDir, 'img', `hostile saveDirectory not blocked: ${String(raw)}`);
+        assert.strictEqual(
+          res.relativeDir,
+          'img',
+          `hostile saveDirectory not blocked: ${String(raw)}`,
+        );
         assert.strictEqual(res.fellBack, true);
       }
     });
@@ -676,7 +695,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
     test('TC-T1-019: resolveUniqueImageFilename appends -2, -3, ... without overwriting existing/symlinks', () => {
       const unique = getResolveUniqueImageFilename();
       assert.strictEqual(
-        unique('spec-diagram', 'png', ['spec-diagram.png', 'spec-diagram-2.png', 'spec-diagram-3.png']),
+        unique('spec-diagram', 'png', [
+          'spec-diagram.png',
+          'spec-diagram-2.png',
+          'spec-diagram-3.png',
+        ]),
         'spec-diagram-4.png',
       );
     });
@@ -696,20 +719,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-020: regression — template whitespace matches sanitized filenames and adjacent wildcards avoid backtracking', () => {
       const formatFromTemplate = getFormatImageFilenameFromTemplate();
-      assert.strictEqual(
-        formatFromTemplate('my photo-${seq}', 1, 'png'),
-        'my-photo-0001.png',
-      );
-      assert.strictEqual(
-        getNextImageSequenceExt(['my-photo-0001.png'], 'my photo-${seq}'),
-        2,
-      );
+      assert.strictEqual(formatFromTemplate('my photo-${seq}', 1, 'png'), 'my-photo-0001.png');
+      assert.strictEqual(getNextImageSequenceExt(['my-photo-0001.png'], 'my photo-${seq}'), 2);
 
       const adjacentTemplate = '${docname}${name}-${seq}';
-      assert.strictEqual(
-        getNextImageSequenceExt(['spec-hero-0003.png'], adjacentTemplate),
-        4,
-      );
+      assert.strictEqual(getNextImageSequenceExt(['spec-hero-0003.png'], adjacentTemplate), 4);
       const longNonMatching = [
         `${'a'.repeat(50000)}-x.png`,
         `${'a1'.repeat(20000)}-!.png`,
@@ -724,7 +738,9 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-021: promptForFilename default false never calls showInputBox', async () => {
       const uri = vscode.Uri.file('/ws/prompt-off.md');
-      mockVscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 }];
+      mockVscode.workspace.workspaceFolders = [
+        { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 },
+      ];
       let promptCalls = 0;
       mockVscode.setMockInputBoxHandler(() => {
         promptCalls += 1;
@@ -740,7 +756,9 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         await new Promise((r) => setTimeout(r, 20));
         assert.strictEqual(promptCalls, 0);
         assert.strictEqual(
-          panel.webview.postedMessages.filter((m) => (m as { type?: string }).type === 'imageInserted').length,
+          panel.webview.postedMessages.filter(
+            (m) => (m as { type?: string }).type === 'imageInserted',
+          ).length,
           1,
         );
       } finally {
@@ -751,8 +769,14 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-022: promptForFilename true calls showInputBox once for single paste and saves custom name', async () => {
       const uri = vscode.Uri.file('/ws/prompt-on.md');
-      mockVscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 }];
-      mockVscode.setMockConfiguration('md-wysiwyg-editor', { 'image.promptForFilename': true }, uri);
+      mockVscode.workspace.workspaceFolders = [
+        { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 },
+      ];
+      mockVscode.setMockConfiguration(
+        'md-wysiwyg-editor',
+        { 'image.promptForFilename': true },
+        uri,
+      );
       const seenValues: Array<string | undefined> = [];
       mockVscode.setMockInputBoxHandler((opts) => {
         seenValues.push((opts as { value?: string } | undefined)?.value);
@@ -780,8 +804,14 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-023: promptForFilename cancel aborts silently without write or dirty change', async () => {
       const uri = vscode.Uri.file('/ws/prompt-cancel.md');
-      mockVscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 }];
-      mockVscode.setMockConfiguration('md-wysiwyg-editor', { 'image.promptForFilename': true }, uri);
+      mockVscode.workspace.workspaceFolders = [
+        { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 },
+      ];
+      mockVscode.setMockConfiguration(
+        'md-wysiwyg-editor',
+        { 'image.promptForFilename': true },
+        uri,
+      );
       mockVscode.setMockInputBoxHandler(() => undefined);
       const { doc, panel } = await openProviderEditor(uri, '# Hello\n');
       try {
@@ -792,7 +822,9 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         });
         await new Promise((r) => setTimeout(r, 20));
         assert.strictEqual(
-          panel.webview.postedMessages.filter((m) => (m as { type?: string }).type === 'imageInserted').length,
+          panel.webview.postedMessages.filter(
+            (m) => (m as { type?: string }).type === 'imageInserted',
+          ).length,
           0,
         );
         assert.strictEqual(doc.isDirty, false);
@@ -834,7 +866,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       ];
       for (const bad of rejected) {
         const res = validate(bad);
-        assert.ok(typeof res === 'string' && res.length > 0, `expected rejection for ${JSON.stringify(bad)}`);
+        assert.ok(
+          typeof res === 'string' && res.length > 0,
+          `expected rejection for ${JSON.stringify(bad)}`,
+        );
       }
       assert.strictEqual(validate('a'.repeat(120)), undefined);
       assert.strictEqual(validate('diagram_01.v2'), undefined);
@@ -868,8 +903,14 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-025: rename keeps validated MIME extension locked against .html/.svg spoofing', async () => {
       const uri = vscode.Uri.file('/ws/prompt-ext.md');
-      mockVscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 }];
-      mockVscode.setMockConfiguration('md-wysiwyg-editor', { 'image.promptForFilename': true }, uri);
+      mockVscode.workspace.workspaceFolders = [
+        { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 },
+      ];
+      mockVscode.setMockConfiguration(
+        'md-wysiwyg-editor',
+        { 'image.promptForFilename': true },
+        uri,
+      );
       mockVscode.setMockInputBoxHandler(() => 'photo.html');
       const { doc, panel } = await openProviderEditor(uri, '# Hello\n');
       try {
@@ -882,7 +923,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         const inserted = panel.webview.postedMessages.find(
           (m) => (m as { type?: string }).type === 'imageInserted',
         ) as { relativePath?: string } | undefined;
-        assert.ok(inserted?.relativePath?.endsWith('.png'), `extension spoofed: ${inserted?.relativePath}`);
+        assert.ok(
+          inserted?.relativePath?.endsWith('.png'),
+          `extension spoofed: ${inserted?.relativePath}`,
+        );
       } finally {
         panel.dispose();
         doc.dispose();
@@ -902,18 +946,22 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       assert.strictEqual(props['md-wysiwyg-editor.image.saveDirectory']?.scope, 'resource');
       assert.strictEqual(props['md-wysiwyg-editor.image.saveDirectory']?.default, 'img');
       assert.strictEqual(props['md-wysiwyg-editor.image.fileNameTemplate']?.scope, 'resource');
-      assert.strictEqual(props['md-wysiwyg-editor.image.fileNameTemplate']?.default, 'image-${seq:4}');
+      assert.strictEqual(
+        props['md-wysiwyg-editor.image.fileNameTemplate']?.default,
+        'image-${seq:4}',
+      );
       assert.strictEqual(props['md-wysiwyg-editor.image.promptForFilename']?.scope, 'resource');
       assert.strictEqual(props['md-wysiwyg-editor.image.promptForFilename']?.default, false);
       assert.strictEqual('md-wysiwyg-editor.image.pathStyle' in props, false);
     });
 
     test('TC-T1-028: imageInserted displaySrc separates display URI from document-relative path', () => {
-      mockVscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 }];
+      mockVscode.workspace.workspaceFolders = [
+        { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 },
+      ];
       const mdUri = vscode.Uri.file('/ws/docs/guide/page.md');
       const resolver = imageUriRewriteMod.createWebviewUriResolver({
-        asWebviewUri: (u) =>
-          vscode.Uri.parse(`vscode-webview://test${u.path}`),
+        asWebviewUri: (u) => vscode.Uri.parse(`vscode-webview://test${u.path}`),
       });
       const out = applyDisplayUriRewrite(
         { type: 'imageInserted', relativePath: '../../shared/diagram.png' },
@@ -964,11 +1012,17 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         'img/a.png',
       );
       assert.strictEqual(
-        cleanImageSrc('https://file+.vscode-resource.vscode-cdn.net/Users/alice/project/assets/a.png', null),
+        cleanImageSrc(
+          'https://file+.vscode-resource.vscode-cdn.net/Users/alice/project/assets/a.png',
+          null,
+        ),
         '',
       );
       assert.strictEqual(cleanImageSrc('vscode-webview://abc/Users/alice/secret/a.png', null), '');
-      assert.strictEqual(cleanImageSrc('vscode-webview-resource://abc/C:/Users/alice/a.png', null), '');
+      assert.strictEqual(
+        cleanImageSrc('vscode-webview-resource://abc/C:/Users/alice/a.png', null),
+        '',
+      );
       assert.strictEqual(cleanImageSrc('vscode-webview://abc/../../etc/passwd.png', null), '');
       assert.strictEqual(cleanImageSrc('vscode-webview://abc/foo%E0%A4%A.png', null), '');
       assert.strictEqual(cleanImageSrc('assets/ok.png', null), 'assets/ok.png');
@@ -996,10 +1050,22 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-033: isSafeImagePath with options accepts strict descendants of allowedRoot only', () => {
       const opts = { allowedRootPath: '/ws', docDirPath: '/ws/docs/guide' };
-      assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', 'assets/img/foo.png', opts), true);
-      assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../assets/img/foo.png', opts), true);
-      assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../shared/図 1.png', opts), true);
-      assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../../outside.png', opts), false);
+      assert.strictEqual(
+        isSafeImagePathExt('file:///ws/docs/guide/p.md', 'assets/img/foo.png', opts),
+        true,
+      );
+      assert.strictEqual(
+        isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../assets/img/foo.png', opts),
+        true,
+      );
+      assert.strictEqual(
+        isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../shared/図 1.png', opts),
+        true,
+      );
+      assert.strictEqual(
+        isSafeImagePathExt('file:///ws/docs/guide/p.md', '../../../outside.png', opts),
+        false,
+      );
       assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', '/ws', opts), false);
       assert.strictEqual(isSafeImagePathExt('file:///ws/docs/guide/p.md', '.', opts), false);
     });
@@ -1069,7 +1135,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         '/abs/a.png',
       ]) {
         assert.strictEqual(
-          isSafeImagePathExt('file:///ws/docs/p.md', bad, { allowedRootPath: '/ws', docDirPath: '/ws/docs' }),
+          isSafeImagePathExt('file:///ws/docs/p.md', bad, {
+            allowedRootPath: '/ws',
+            docDirPath: '/ws/docs',
+          }),
           false,
           bad,
         );
@@ -1123,7 +1192,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       ]) {
         assert.strictEqual(isSafeImagePathExt('file:///ws/docs/p.md', bad, opts), false, bad);
       }
-      assert.strictEqual(isSafeImagePathExt('file:///ws/docs/p.md', 'assets/my image.png', opts), true);
+      assert.strictEqual(
+        isSafeImagePathExt('file:///ws/docs/p.md', 'assets/my image.png', opts),
+        true,
+      );
     });
 
     test('TC-T1-039: resolveRealPathWithinRootAsync blocks symlink write escapes including missing nested dirs', async () => {
@@ -1221,7 +1293,12 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
           'img/escape.png',
         );
         assert.strictEqual(
-          imageUriRewriteMod.rewriteImageSrcForDisplay('img/dangling.png', mdUri, resolver, rootUri),
+          imageUriRewriteMod.rewriteImageSrcForDisplay(
+            'img/dangling.png',
+            mdUri,
+            resolver,
+            rootUri,
+          ),
           'img/dangling.png',
         );
         assert.strictEqual(
@@ -1238,7 +1315,12 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
           'img/bad-ext.png',
         );
         assert.strictEqual(
-          imageUriRewriteMod.rewriteImageSrcForDisplay('img/outside-ext.png', mdUri, resolver, rootUri),
+          imageUriRewriteMod.rewriteImageSrcForDisplay(
+            'img/outside-ext.png',
+            mdUri,
+            resolver,
+            rootUri,
+          ),
           'img/outside-ext.png',
         );
         const okRewritten = imageUriRewriteMod.rewriteImageSrcForDisplay(
@@ -1318,7 +1400,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         if (origPlatform !== 'win32') {
           Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
           assert.strictEqual(pathSec.isSameRealPath!('/WS/Root', '/ws/root'), false);
-          assert.strictEqual(pathSec.isRealPathWithinRoot!('/WS/Root/img/a.png', '/ws/root'), false);
+          assert.strictEqual(
+            pathSec.isRealPathWithinRoot!('/WS/Root/img/a.png', '/ws/root'),
+            false,
+          );
         }
       } finally {
         if (origDescriptor) {
@@ -1340,7 +1425,9 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
       const resolver = imageUriRewriteMod.createWebviewUriResolver({
         asWebviewUri: (u) =>
-          vscode.Uri.parse(`https://mock.vscode-resource.vscode-cdn.net/${u.scheme}/${u.authority}${u.path}`),
+          vscode.Uri.parse(
+            `https://mock.vscode-resource.vscode-cdn.net/${u.scheme}/${u.authority}${u.path}`,
+          ),
       });
       const rewritten = imageUriRewriteMod.rewriteImageSrcForDisplay(
         '../assets/img/a.png',
@@ -1399,7 +1486,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         const cspMatch = panel.webview.html.match(/Content-Security-Policy"\s+content="([^"]+)"/i);
         assert.ok(cspMatch, 'CSP meta tag must exist');
         const styleSrc = cspMatch[1].match(/style-src\s+([^;]+)/i)?.[1] ?? '';
-        assert.ok(!styleSrc.includes('unsafe-inline'), `unsafe-inline found in style-src: ${styleSrc}`);
+        assert.ok(
+          !styleSrc.includes('unsafe-inline'),
+          `unsafe-inline found in style-src: ${styleSrc}`,
+        );
         assert.ok(/'nonce-[^']+'/.test(styleSrc), `nonce missing in style-src: ${styleSrc}`);
 
         const roots = (panel.webview.options.localResourceRoots as vscode.Uri[] | undefined) ?? [];
@@ -1422,7 +1512,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       });
       assert.strictEqual(res.fellBack, true);
       for (const line of mockVscode.getRecordedOutputLines()) {
-        assert.ok(!line.includes('/Users/alice/.ssh'), `sensitive path leaked to OutputChannel: ${line}`);
+        assert.ok(
+          !line.includes('/Users/alice/.ssh'),
+          `sensitive path leaked to OutputChannel: ${line}`,
+        );
       }
     });
   });
@@ -1449,11 +1542,19 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         slugStyle: 'github',
         respectOmitComment: false,
       });
-      assert.strictEqual(resolveToc({ minLevel: Number.NaN, maxLevel: Number.POSITIVE_INFINITY }).minLevel, 1);
-      assert.strictEqual(resolveToc({ minLevel: Number.NaN, maxLevel: Number.POSITIVE_INFINITY }).maxLevel, 6);
+      assert.strictEqual(
+        resolveToc({ minLevel: Number.NaN, maxLevel: Number.POSITIVE_INFINITY }).minLevel,
+        1,
+      );
+      assert.strictEqual(
+        resolveToc({ minLevel: Number.NaN, maxLevel: Number.POSITIVE_INFINITY }).maxLevel,
+        6,
+      );
       const frac = resolveToc({ minLevel: 2.7, maxLevel: 4.2 });
       assert.ok(Number.isInteger(frac.minLevel) && frac.minLevel >= 1 && frac.minLevel <= 6);
-      assert.ok(Number.isInteger(frac.maxLevel) && frac.maxLevel >= frac.minLevel && frac.maxLevel <= 6);
+      assert.ok(
+        Number.isInteger(frac.maxLevel) && frac.maxLevel >= frac.minLevel && frac.maxLevel <= 6,
+      );
     });
 
     test('TC-T1-046: TOC with 0 matching headings emits empty TOC block safely', () => {
@@ -1500,7 +1601,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       assert.strictEqual(outlineFiltered[0].text, 'Section A');
 
       const html = await convertMarkdownToStandaloneHtml(md, os.tmpdir());
-      assert.ok(html.includes('<title>Doc Title'), `Export title lost omit heading: ${html.slice(0, 400)}`);
+      assert.ok(
+        html.includes('<title>Doc Title'),
+        `Export title lost omit heading: ${html.slice(0, 400)}`,
+      );
     });
 
     test('TC-T1-050: github and gitlab slugs preserve identifier underscores while stripping emphasis _italic_', () => {
@@ -1528,7 +1632,8 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
     });
 
     test('TC-T1-052: existing link/markup/Japanese heading slug expectations stay compatible', () => {
-      const md = '# [Home Page](https://example.com)\n## **Important** `Code` Note\n## 日本語のセクション\n';
+      const md =
+        '# [Home Page](https://example.com)\n## **Important** `Code` Note\n## 日本語のセクション\n';
       assert.deepStrictEqual(
         editorAssistMod.extractOutlineHeadings(md).map((h) => h.slug),
         ['home-page', 'important-code-note', '日本語のセクション'],
@@ -1573,7 +1678,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       const twice = updateOrInsertTableOfContentsExt(once);
       assert.strictEqual(twice, once);
       assert.ok(once.startsWith('---\r\ntitle: X\r\n---\r\n'));
-      assert.ok(once.includes('<!-- TOC -->\nfake\n<!-- /TOC -->') || once.includes('<!-- TOC -->\r\nfake\r\n<!-- /TOC -->'));
+      assert.ok(
+        once.includes('<!-- TOC -->\nfake\n<!-- /TOC -->') ||
+          once.includes('<!-- TOC -->\r\nfake\r\n<!-- /TOC -->'),
+      );
       assert.ok(once.includes('- [Real](#real)'));
     });
 
@@ -1797,7 +1905,10 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
       const bindings = readPackageJson().contributes?.keybindings ?? [];
       for (const b of bindings) {
         assert.ok(!/bracketleft|bracketright|\[|\]/i.test(b.key), `unexpected binding: ${b.key}`);
-        assert.ok(!/bracketleft|bracketright|\[|\]/i.test(b.mac ?? ''), `unexpected mac binding: ${b.mac}`);
+        assert.ok(
+          !/bracketleft|bracketright|\[|\]/i.test(b.mac ?? ''),
+          `unexpected mac binding: ${b.mac}`,
+        );
       }
     });
 
@@ -1861,7 +1972,14 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
             for (const rule of rules) {
               for (const listItemIndent of indents) {
                 for (const tablePipeAlignment of alignments) {
-                  const opts = { bullet, emphasis, strong, rule, listItemIndent, tablePipeAlignment };
+                  const opts = {
+                    bullet,
+                    emphasis,
+                    strong,
+                    rule,
+                    listItemIndent,
+                    tablePipeAlignment,
+                  };
                   const s1 = serializeMarkdownExt(parsed, opts);
                   const s2 = serializeMarkdownExt(serializerMod.parseMarkdown(s1), opts);
                   assert.strictEqual(s2, s1, `failed convergence for ${JSON.stringify(opts)}`);
@@ -1961,8 +2079,15 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
             type: 'doc',
             content: [{ type: 'image', attrs: { src: rel, alt: 'a' } }],
           });
-          const rewritten = imageUriRewriteMod.rewriteImageUrisInDocJson(docJson, mdUri, resolver, wsUri);
-          const md = serializerMod.serializeMarkdown(JSON.parse(rewritten) as serializerMod.TipTapDoc);
+          const rewritten = imageUriRewriteMod.rewriteImageUrisInDocJson(
+            docJson,
+            mdUri,
+            resolver,
+            wsUri,
+          );
+          const md = serializerMod.serializeMarkdown(
+            JSON.parse(rewritten) as serializerMod.TipTapDoc,
+          );
           assert.ok(md.includes(rel), `expected ${rel} in ${md}`);
           assert.ok(!md.includes('vscode-webview://'));
         },
@@ -1971,7 +2096,17 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
     });
 
     test('TC-T1-091: TOC/Outline slugs are always unique across colliding headings (usedSlugs injectivity)', () => {
-      const headingPool = ['Foo', 'Foo 1', 'Foo 2', 'foo_bar', '!!!', '日本語', 'A - B', 'a', 'a-1'];
+      const headingPool = [
+        'Foo',
+        'Foo 1',
+        'Foo 2',
+        'foo_bar',
+        '!!!',
+        '日本語',
+        'A - B',
+        'a',
+        'a-1',
+      ];
       assertProperty(
         'usedSlugs produces unique slugs without forbidden characters',
         (rng) => ({
@@ -1981,7 +2116,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
         ({ titles, slugStyle }) => {
           const md = titles.map((t, i) => `${'#'.repeat((i % 4) + 1)} ${t}`).join('\n');
           const slugs = extractOutlineHeadingsExt(md, { slugStyle }).map((h) => h.slug);
-          assert.strictEqual(new Set(slugs).size, slugs.length, `collision in ${JSON.stringify(slugs)}`);
+          assert.strictEqual(
+            new Set(slugs).size,
+            slugs.length,
+            `collision in ${JSON.stringify(slugs)}`,
+          );
           for (const s of slugs) {
             // eslint-disable-next-line no-control-regex
             assert.ok(!/[\s#)\x00-\x1f]/.test(s));
@@ -2023,18 +2162,17 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
 
     test('TC-T1-093: shiftHeadingLevels invariants across fences, frontmatter, CRLF, and ranges', () => {
       const shift = getShiftHeadingLevels();
-      const lines = [
-        '# H1',
-        '## H2',
-        '### H3',
-        '###### H6',
-        'plain',
-        '```py\n# py comment\n```',
-      ];
+      const lines = ['# H1', '## H2', '### H3', '###### H6', 'plain', '```py\n# py comment\n```'];
       assertProperty(
         'shiftHeadingLevels keeps fences intact, levels in [1,6], and respects boundary no-ops',
         (rng) => ({
-          body: arb.array(arb.oneOf(lines), 1, 6)(rng).join(rng.pick(['\n', '\r\n'])),
+          body: arb
+            .array(
+              arb.oneOf(lines),
+              1,
+              6,
+            )(rng)
+            .join(rng.pick(['\n', '\r\n'])),
           delta: rng.pick([-1, 1] as const),
           startRatio: rng.next(),
           endRatio: rng.next(),
@@ -2142,7 +2280,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
           rootUri,
         );
         assert.ok(rewrittenDoc.includes('vscode-webview://hoist/'));
-        assert.strictEqual(rootCalls, 1, `expected docJson root realpathSync 1 time, got ${rootCalls}`);
+        assert.strictEqual(
+          rootCalls,
+          1,
+          `expected docJson root realpathSync 1 time, got ${rootCalls}`,
+        );
 
         rootCalls = 0;
         const rewrittenHtml = imageUriRewriteMod.rewriteImageUrisInHtml(
@@ -2152,7 +2294,11 @@ suite('tier1-enhancements (#8 format / #4 image / #6 toc & headings)', () => {
           rootUri,
         );
         assert.ok(rewrittenHtml.includes('vscode-webview://hoist/'));
-        assert.strictEqual(rootCalls, 1, `expected html root realpathSync 1 time, got ${rootCalls}`);
+        assert.strictEqual(
+          rootCalls,
+          1,
+          `expected html root realpathSync 1 time, got ${rootCalls}`,
+        );
       } finally {
         fsCjs.realpathSync = origRealpathSync;
         fs.rmSync(tmpRoot, { recursive: true, force: true });

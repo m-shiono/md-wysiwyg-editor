@@ -113,11 +113,8 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
     });
 
     test('TC-MODE-011: media/editor.ts applies modeChanged unconditionally on valid editorMode', () => {
-      const editorSrc = fs.readFileSync(
-        path.resolve(process.cwd(), 'media/editor.ts'),
-        'utf8',
-      );
-      const modeChangedBlock = /case "modeChanged":([\s\S]*?)break;/.exec(editorSrc);
+      const editorSrc = fs.readFileSync(path.resolve(process.cwd(), 'media/editor.ts'), 'utf8');
+      const modeChangedBlock = /case 'modeChanged':([\s\S]*?)break;/.exec(editorSrc);
       assert.ok(modeChangedBlock, 'case "modeChanged": block must exist in media/editor.ts');
       assert.ok(
         /applyMode\(\s*message\.editorMode\s*,\s*false\s*\)/.test(modeChangedBlock![1]),
@@ -126,4 +123,3 @@ suite('default-editor-mode-config (TC-MODE-001–008)', () => {
     });
   });
 });
-

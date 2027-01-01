@@ -36,7 +36,9 @@ function resolveHelper<T>(name: string): T {
       return src[name] as T;
     }
   }
-  assert.fail(`Helper "${name}" must be exported from markdown-serializer, image-numbering, or sanitize`);
+  assert.fail(
+    `Helper "${name}" must be exported from markdown-serializer, image-numbering, or sanitize`,
+  );
 }
 
 function imageDoc(attrs: Record<string, unknown>): TipTapDoc {
@@ -67,13 +69,27 @@ const WEBVIEW_SRC = 'https://file+.vscode-resource.vscode-cdn.net/ws/doc/img/ima
 
 suite('image-rich-editing (TC-IRE-001–024)', () => {
   test('TC-IRE-001: width/align null serializes as standard Markdown image', () => {
-    const out = ser({ src: WEBVIEW_SRC, originalSrc: 'img/image-0001.png', alt: 'diagram', title: null, width: null, align: null });
+    const out = ser({
+      src: WEBVIEW_SRC,
+      originalSrc: 'img/image-0001.png',
+      alt: 'diagram',
+      title: null,
+      width: null,
+      align: null,
+    });
     assert.strictEqual(out, '![diagram](img/image-0001.png)');
   });
 
   test('TC-IRE-002: HTML <img /> fixed attribute order src→alt→title→width→align', () => {
     assert.strictEqual(
-      ser({ src: 'img/image-0001.png', originalSrc: 'img/image-0001.png', alt: 'diagram', title: 't', width: '50%', align: 'center' }),
+      ser({
+        src: 'img/image-0001.png',
+        originalSrc: 'img/image-0001.png',
+        alt: 'diagram',
+        title: 't',
+        width: '50%',
+        align: 'center',
+      }),
       '<img src="img/image-0001.png" alt="diagram" title="t" width="50%" align="center" />',
     );
     assert.strictEqual(
@@ -87,7 +103,10 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-003: parse→serialize round-trip is idempotent for Markdown and HTML images', () => {
-    for (const md of ['![a](img/x.png)\n', '<img src="img/x.png" alt="a" width="320" align="right" />\n']) {
+    for (const md of [
+      '![a](img/x.png)\n',
+      '<img src="img/x.png" alt="a" width="320" align="right" />\n',
+    ]) {
       const once = serializeMarkdown(parseMarkdown(md));
       const twice = serializeMarkdown(parseMarkdown(once));
       assert.strictEqual(once.trim(), md.trim());
@@ -118,19 +137,45 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-006: webview URI never leaks into serialized output', () => {
-    const md = ser({ src: WEBVIEW_SRC, originalSrc: 'img/image-0002.png', alt: 'x', title: null, width: null, align: null });
-    const html = ser({ src: WEBVIEW_SRC, originalSrc: 'img/image-0002.png', alt: 'x', title: null, width: '50%', align: null });
+    const md = ser({
+      src: WEBVIEW_SRC,
+      originalSrc: 'img/image-0002.png',
+      alt: 'x',
+      title: null,
+      width: null,
+      align: null,
+    });
+    const html = ser({
+      src: WEBVIEW_SRC,
+      originalSrc: 'img/image-0002.png',
+      alt: 'x',
+      title: null,
+      width: '50%',
+      align: null,
+    });
     for (const out of [md, html]) {
       assert.ok(!/vscode-resource|vscode-cdn|vscode-webview/.test(out), out);
       assert.ok(out.includes('img/image-0002.png'), out);
     }
-    const noOriginal = ser({ src: 'vscode-webview://abc/img/image-0003.png', alt: 'x', title: null, width: '50%', align: null });
+    const noOriginal = ser({
+      src: 'vscode-webview://abc/img/image-0003.png',
+      alt: 'x',
+      title: null,
+      width: '50%',
+      align: null,
+    });
     assert.ok(!noOriginal.includes('vscode-webview'), noOriginal);
   });
 
   test('TC-IRE-007: relative and external src preserved; unsafe paths not resolved', () => {
-    assert.strictEqual(ser({ src: 'img/sub/a.png', alt: '', title: null, width: '50%', align: null }), '<img src="img/sub/a.png" alt="" width="50%" />');
-    assert.strictEqual(ser({ src: 'https://example.com/a.png', alt: 'e', title: null, width: null, align: null }), '![e](https://example.com/a.png)');
+    assert.strictEqual(
+      ser({ src: 'img/sub/a.png', alt: '', title: null, width: '50%', align: null }),
+      '<img src="img/sub/a.png" alt="" width="50%" />',
+    );
+    assert.strictEqual(
+      ser({ src: 'https://example.com/a.png', alt: 'e', title: null, width: null, align: null }),
+      '![e](https://example.com/a.png)',
+    );
     assert.strictEqual(imageNumbering.isSafeImagePath('/ws/doc.md', 'img/sub/a.png'), true);
     assert.strictEqual(imageNumbering.isSafeImagePath('/ws/doc.md', '../a.png'), false);
     assert.strictEqual(imageNumbering.isSafeImagePath('/ws/doc.md', '/etc/a.png'), false);
@@ -140,17 +185,28 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
     const out = sanitize.sanitizeHtml(
       '<img src="img/a.png" alt="x" width="50%" height="10" align="left" data-align="left" onerror="alert(1)" onload="x" style="width:9px" class="c">',
     );
-    for (const keep of ['src="img/a.png"', 'alt="x"', 'width="50%"', 'height="10"', 'align="left"', 'data-align="left"']) {
+    for (const keep of [
+      'src="img/a.png"',
+      'alt="x"',
+      'width="50%"',
+      'height="10"',
+      'align="left"',
+      'data-align="left"',
+    ]) {
       assert.ok(out.includes(keep), `must keep ${keep}: ${out}`);
     }
     for (const drop of ['onerror', 'onload', 'style=', 'class=']) {
       assert.ok(!out.includes(drop), `must strip ${drop}: ${out}`);
     }
-    assert.ok(!/javascript:/i.test(sanitize.sanitizeHtml('<img src="javascript:alert(1)" alt="x">')));
+    assert.ok(
+      !/javascript:/i.test(sanitize.sanitizeHtml('<img src="javascript:alert(1)" alt="x">')),
+    );
   });
 
   test('TC-IRE-009: invalid align/width values parse to null', () => {
-    const img = findImage(parseMarkdown('<img src="img/a.png" alt="a" width="abc" align="middle" />\n').content);
+    const img = findImage(
+      parseMarkdown('<img src="img/a.png" alt="a" width="abc" align="middle" />\n').content,
+    );
     assert.ok(img, 'image node expected');
     assert.strictEqual(img.attrs?.align ?? null, null);
     assert.strictEqual(img.attrs?.width ?? null, null);
@@ -165,7 +221,10 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
     for (const a of ['left', 'center', 'right']) {
       assert.ok(new RegExp(`img\\[data-align=["']${a}["']\\]`).test(css), `css selector for ${a}`);
     }
-    assert.ok(/data-align/.test(editorTs) && /data-width/.test(editorTs), 'editor must render data-align/data-width');
+    assert.ok(
+      /data-align/.test(editorTs) && /data-width/.test(editorTs),
+      'editor must render data-align/data-width',
+    );
     assert.ok(!/\.style\.width\s*=/.test(editorTs), 'no element.style.width writes');
     assert.ok(!/'unsafe-inline'/.test(provider), "CSP must not include 'unsafe-inline'");
   });
@@ -179,7 +238,8 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-013: align toggle helper', () => {
-    const f = resolveHelper<(cur: Align, clicked: Exclude<Align, null>) => Align>('toggleImageAlign');
+    const f =
+      resolveHelper<(cur: Align, clicked: Exclude<Align, null>) => Align>('toggleImageAlign');
     assert.strictEqual(f(null, 'center'), 'center');
     assert.strictEqual(f('center', 'center'), null);
     assert.strictEqual(f('left', 'right'), 'right');
@@ -204,7 +264,10 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-021: Lightbox open conditions by mode and trigger', () => {
-    const f = resolveHelper<(ctx: { mode: Mode; readonly: boolean; trigger: 'click' | 'dblclick' | 'zoom' }) => boolean>('shouldOpenLightbox');
+    const f =
+      resolveHelper<
+        (ctx: { mode: Mode; readonly: boolean; trigger: 'click' | 'dblclick' | 'zoom' }) => boolean
+      >('shouldOpenLightbox');
     assert.strictEqual(f({ mode: 'preview', readonly: false, trigger: 'click' }), true);
     assert.strictEqual(f({ mode: 'visual', readonly: false, trigger: 'click' }), false);
     assert.strictEqual(f({ mode: 'visual', readonly: false, trigger: 'dblclick' }), true);
@@ -213,7 +276,10 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
   });
 
   test('TC-IRE-022: Lightbox closes on Escape / backdrop', () => {
-    const f = resolveHelper<(ev: { key?: string; target: 'backdrop' | 'image' | 'none' }) => boolean>('shouldCloseLightbox');
+    const f =
+      resolveHelper<(ev: { key?: string; target: 'backdrop' | 'image' | 'none' }) => boolean>(
+        'shouldCloseLightbox',
+      );
     assert.strictEqual(f({ key: 'Escape', target: 'none' }), true);
     assert.strictEqual(f({ target: 'backdrop' }), true);
     assert.strictEqual(f({ target: 'image' }), false);
@@ -226,14 +292,27 @@ suite('image-rich-editing (TC-IRE-001–024)', () => {
     assert.ok(m, 'lightbox implementation must exist in media/editor.ts');
     const md = '<img src="img/a.png" alt="a" width="50%" />\n';
     const doc = parseMarkdown(md);
-    const f = resolveHelper<(ctx: { mode: Mode; readonly: boolean; trigger: 'click' | 'dblclick' | 'zoom' }) => boolean>('shouldOpenLightbox');
+    const f =
+      resolveHelper<
+        (ctx: { mode: Mode; readonly: boolean; trigger: 'click' | 'dblclick' | 'zoom' }) => boolean
+      >('shouldOpenLightbox');
     f({ mode: 'preview', readonly: false, trigger: 'click' });
     assert.strictEqual(serializeMarkdown(doc), serializeMarkdown(parseMarkdown(md)));
   });
 
   test('TC-IRE-024: image popover UI strings exist in English', () => {
     const providerSrc = readRepoFile('src', 'providers', 'markdown-editor-provider.ts');
-    for (const label of ['25%', '50%', '75%', '100%', 'Align left', 'Align center', 'Align right', 'Alt text', 'Zoom']) {
+    for (const label of [
+      '25%',
+      '50%',
+      '75%',
+      '100%',
+      'Align left',
+      'Align center',
+      'Align right',
+      'Alt text',
+      'Zoom',
+    ]) {
       assert.ok(providerSrc.includes(label), `popover label missing: ${label}`);
     }
   });

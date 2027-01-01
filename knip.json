@@ -1,0 +1,7 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["src/test/suite/**/*.test.ts", "src/test/suite/index.ts"],
+  "project": ["src/**/*.ts", "media/**/*.ts"],
+  "ignore": ["src/test/helpers/**", "src/test/mocks/**"],
+  "ignoreExportsUsedInFile": true
+}

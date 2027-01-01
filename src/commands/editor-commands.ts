@@ -8,9 +8,7 @@ const RELOAD_WINDOW_COMMAND = 'workbench.action.reloadWindow';
  * Registers Workbench clipboard commands (`md-wysiwyg-editor.copy` and
  * `md-wysiwyg-editor.copyPlainText`) that bridge to the active Custom Editor Webview.
  */
-export function registerClipboardCommands(
-  provider: MarkdownEditorProvider,
-): vscode.Disposable[] {
+export function registerClipboardCommands(provider: MarkdownEditorProvider): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand('md-wysiwyg-editor.copy', () => {
       provider.requestCopyInActivePanel(false);
@@ -25,9 +23,7 @@ export function registerClipboardCommands(
  * Registers Workbench find/replace commands (`md-wysiwyg-editor.find` and
  * `md-wysiwyg-editor.replace`) that bridge to the active Custom Editor Webview.
  */
-export function registerFindReplaceCommands(
-  provider: MarkdownEditorProvider,
-): vscode.Disposable[] {
+export function registerFindReplaceCommands(provider: MarkdownEditorProvider): vscode.Disposable[] {
   return [
     vscode.commands.registerCommand('md-wysiwyg-editor.find', () => {
       provider.openFindInActivePanel(false);

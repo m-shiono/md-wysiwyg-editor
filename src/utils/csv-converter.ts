@@ -122,10 +122,7 @@ function escapePipeCell(cell: string): string {
  * Parse CSV or TSV string into 2D string matrix according to RFC 4180.
  * In-cell newlines are normalized to '<br />'.
  */
-export function parseCsvToMatrix(
-  csvText: string,
-  delimiter?: ',' | '\t'
-): string[][] {
+export function parseCsvToMatrix(csvText: string, delimiter?: ',' | '\t'): string[][] {
   const delim = delimiter || detectDelimiter(csvText);
   const rows = parseDelimitedRows(csvText, delim, '<br />');
   if (rows.length === 0) {
@@ -138,10 +135,7 @@ export function parseCsvToMatrix(
 /**
  * Format 2D string matrix into CSV or TSV string with proper quoting.
  */
-export function formatMatrixToCsv(
-  matrix: string[][],
-  delimiter: ',' | '\t' = ','
-): string {
+export function formatMatrixToCsv(matrix: string[][], delimiter: ',' | '\t' = ','): string {
   return matrix
     .map((row) =>
       row
@@ -158,7 +152,7 @@ export function formatMatrixToCsv(
           }
           return normalized;
         })
-        .join(delimiter)
+        .join(delimiter),
     )
     .join('\n');
 }
@@ -200,10 +194,7 @@ export function csvToMarkdownTable(csvText: string): string {
 /**
  * Convert Markdown table text into CSV or TSV text.
  */
-export function markdownTableToCsv(
-  markdownTableText: string,
-  delimiter: ',' | '\t' = ','
-): string {
+export function markdownTableToCsv(markdownTableText: string, delimiter: ',' | '\t' = ','): string {
   const lines = markdownTableText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -241,9 +232,7 @@ export function isSmartPasteTsv(text: string): boolean {
   // Raw line check for unquoted text: reject if lines only have leading tabs (tab-indented code)
   const hasQuotes = text.includes('"');
   if (!hasQuotes) {
-    const rawLines = text
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0);
+    const rawLines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (rawLines.length < 2) {
       return false;
     }
@@ -277,10 +266,7 @@ export function isSmartPasteTsv(text: string): boolean {
     return false;
   }
   // Reject tab-indented code containing quotes (e.g. "\tconst a = \"x\";\n\tconst b = \"y\";" or "\tlet x\t= \"a\";")
-  if (
-    rows.every((r) => r.slice(0, -1).every((c) => c === '')) ||
-    rows.every((r) => r[0] === '')
-  ) {
+  if (rows.every((r) => r.slice(0, -1).every((c) => c === '')) || rows.every((r) => r[0] === '')) {
     return false;
   }
   if (!rows.every((r) => r.length === expectedCols)) {
@@ -482,4 +468,3 @@ export function convertSmartPasteToTipTapTable(
     content: rows,
   };
 }
-

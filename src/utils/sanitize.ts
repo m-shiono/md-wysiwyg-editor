@@ -213,19 +213,14 @@ const ALLOWED_URI_SCHEMES = new Set([
   'vscode-webview-resource',
   'vscode-resource',
 ]);
-const SAFE_DATA_IMAGE_URI_RE =
-  /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|ico|x-icon);/;
+const SAFE_DATA_IMAGE_URI_RE = /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|ico|x-icon);/;
 const TAG_HEAD_RE = /<\s*(\/?)\s*([a-zA-Z][\w:-]*)(?=[\s/>]|$)/y;
 
 /** Check whether a URI attribute value uses a disallowed dangerous scheme. */
 export function isDangerousUri(value: string): boolean {
   const decoded = value
-    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) =>
-      String.fromCharCode(parseInt(hex, 16)),
-    )
-    .replace(/&#(\d+);?/g, (_, dec: string) =>
-      String.fromCharCode(parseInt(dec, 10)),
-    )
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec: string) => String.fromCharCode(parseInt(dec, 10)))
     .replace(/&colon;/gi, ':')
     .replace(/&tab;/gi, '\t')
     .replace(/&newline;/gi, '\n')
@@ -596,10 +591,7 @@ function sanitizeTagAttributes(
         : attrName === 'preserveaspectratio'
           ? 'preserveAspectRatio'
           : attrName;
-    const escapedValue = value
-      .replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    const escapedValue = value.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     out.push(` ${outName}="${escapedValue}"`);
   }
 

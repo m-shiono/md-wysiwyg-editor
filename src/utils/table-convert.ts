@@ -111,9 +111,7 @@ function flattenCellContent(nodes: TipTapNodeLike[]): TipTapNodeLike[] {
   return paragraphs.length > 0 ? paragraphs : [{ type: 'paragraph', content: [] }];
 }
 
-export function extractAlignFromAttrString(
-  attrStr: string,
-): 'left' | 'center' | 'right' | null {
+export function extractAlignFromAttrString(attrStr: string): 'left' | 'center' | 'right' | null {
   const alignMatch = attrStr.match(/\b(?:data-)?align\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
   if (alignMatch) {
     const val = (alignMatch[1] ?? alignMatch[2] ?? alignMatch[3] ?? '').trim().toLowerCase();
@@ -153,10 +151,7 @@ export function mapTableAtIndex<T extends TipTapDocLike>(
 }
 
 /** Convert one table at `tableIndex` from HTML format to GFM (flatten rich cells). */
-export function convertTableToGfmAtIndex<T extends TipTapDocLike>(
-  doc: T,
-  tableIndex: number,
-): T {
+export function convertTableToGfmAtIndex<T extends TipTapDocLike>(doc: T, tableIndex: number): T {
   return mapTableAtIndex(doc, tableIndex, (table) => {
     const rows = (table.content ?? []).map((row) => ({
       ...row,
@@ -218,9 +213,7 @@ export function setColumnAlignment<T extends TipTapNodeLike>(
     .filter((cell): cell is TipTapNodeLike => cell !== undefined);
   const allAligned =
     existingCells.length > 0 &&
-    existingCells.every(
-      (cell) => ((cell.attrs?.textAlign as ColumnAlignment) ?? null) === align,
-    );
+    existingCells.every((cell) => ((cell.attrs?.textAlign as ColumnAlignment) ?? null) === align);
   const nextAlign: ColumnAlignment = align !== null && allAligned ? null : align;
 
   const updatedRows = rows.map((row) => {
@@ -358,12 +351,10 @@ export function duplicateTableRow<T extends TipTapNodeLike>(
   };
 }
 
-
 const TABLE_MAX_ROWS = 100;
 const TABLE_MAX_COLS = 20;
 
-export const TABLE_SOFT_LIMIT_MESSAGE =
-  'Table exceeds recommended size (100 rows × 20 columns)';
+export const TABLE_SOFT_LIMIT_MESSAGE = 'Table exceeds recommended size (100 rows × 20 columns)';
 
 interface TableLimitResult {
   exceeded: boolean;

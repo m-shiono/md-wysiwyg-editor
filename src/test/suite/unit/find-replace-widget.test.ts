@@ -52,26 +52,54 @@ suite('Find & Replace Widget Tests (JSDOM runtime)', () => {
   test('TC-I31-018a: compileRegex handles literal, case, whole-word, valid regex, and invalid regex', () => {
     const { compileRegex } = loadFindWidgetModule();
 
-    assert.strictEqual(compileRegex({ term: '', matchCase: false, matchWholeWord: false, useRegex: false }), null);
+    assert.strictEqual(
+      compileRegex({ term: '', matchCase: false, matchWholeWord: false, useRegex: false }),
+      null,
+    );
 
-    const escaped = compileRegex({ term: 'a+b(c)', matchCase: false, matchWholeWord: false, useRegex: false });
+    const escaped = compileRegex({
+      term: 'a+b(c)',
+      matchCase: false,
+      matchWholeWord: false,
+      useRegex: false,
+    });
     assert.ok(escaped);
     assert.strictEqual('x a+b(c) y'.match(escaped)?.length, 1);
     assert.strictEqual('x aaabc y'.match(escaped), null);
 
-    const caseSensitive = compileRegex({ term: 'Alpha', matchCase: true, matchWholeWord: false, useRegex: false });
+    const caseSensitive = compileRegex({
+      term: 'Alpha',
+      matchCase: true,
+      matchWholeWord: false,
+      useRegex: false,
+    });
     assert.ok(caseSensitive);
     assert.strictEqual('Alpha alpha ALPHA'.match(caseSensitive)?.length, 1);
 
-    const wholeWord = compileRegex({ term: 'cat', matchCase: false, matchWholeWord: true, useRegex: false });
+    const wholeWord = compileRegex({
+      term: 'cat',
+      matchCase: false,
+      matchWholeWord: true,
+      useRegex: false,
+    });
     assert.ok(wholeWord);
     assert.strictEqual('cat scatter caterpillar cat'.match(wholeWord)?.length, 2);
 
-    const validRegex = compileRegex({ term: 'foo\\d+', matchCase: true, matchWholeWord: false, useRegex: true });
+    const validRegex = compileRegex({
+      term: 'foo\\d+',
+      matchCase: true,
+      matchWholeWord: false,
+      useRegex: true,
+    });
     assert.ok(validRegex);
     assert.strictEqual('foo1 bar foo23'.match(validRegex)?.length, 2);
 
-    const invalidRegex = compileRegex({ term: '[unclosed', matchCase: false, matchWholeWord: false, useRegex: true });
+    const invalidRegex = compileRegex({
+      term: '[unclosed',
+      matchCase: false,
+      matchWholeWord: false,
+      useRegex: true,
+    });
     assert.strictEqual(invalidRegex, null);
   });
 
@@ -115,7 +143,9 @@ suite('Find & Replace Widget Tests (JSDOM runtime)', () => {
       widget.previous();
       assert.strictEqual(countLabel?.textContent, '3 of 3');
 
-      const replaceInput = dom.document.getElementById('replace-input') as unknown as { value: string };
+      const replaceInput = dom.document.getElementById('replace-input') as unknown as {
+        value: string;
+      };
       replaceInput.value = 'Omega';
       widget.replace();
       assert.strictEqual(textarea.value, 'Alpha beta alpha Omega');
@@ -149,7 +179,10 @@ suite('Find & Replace Widget Tests (JSDOM runtime)', () => {
       const marks = previewRoot.querySelectorAll('mark.find-highlight');
       assert.strictEqual(marks.length, 2);
       assert.strictEqual(dom.document.getElementById('find-count')?.textContent, '1 of 2');
-      assert.strictEqual(dom.document.getElementById('replace-row')?.classList.contains('hidden'), true);
+      assert.strictEqual(
+        dom.document.getElementById('replace-row')?.classList.contains('hidden'),
+        true,
+      );
       assert.strictEqual(adapter.replace('Nope'), false);
       assert.strictEqual(adapter.replaceAll('Nope'), 0);
 
@@ -198,6 +231,9 @@ suite('Find & Replace Widget Tests (JSDOM runtime)', () => {
   test('TC-I31-018e: editor.css defines find highlight classes', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'media/editor.css'), 'utf8');
     assert.ok(css.includes('.find-highlight'), 'media/editor.css must style .find-highlight');
-    assert.ok(css.includes('.find-highlight-current'), 'media/editor.css must style .find-highlight-current');
+    assert.ok(
+      css.includes('.find-highlight-current'),
+      'media/editor.css must style .find-highlight-current',
+    );
   });
 });

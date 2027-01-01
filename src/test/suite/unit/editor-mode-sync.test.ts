@@ -1,5 +1,8 @@
 import * as assert from 'assert';
-import { buildModeSwitchMessages, shouldProjectDocJsonOnModeSwitch } from '../../../utils/preview-projection';
+import {
+  buildModeSwitchMessages,
+  shouldProjectDocJsonOnModeSwitch,
+} from '../../../utils/preview-projection';
 
 suite('Editor mode sync projection (AD-016)', () => {
   const docJson = '{"type":"doc","content":[]}';
@@ -20,7 +23,9 @@ suite('Editor mode sync projection (AD-016)', () => {
   test('TC-080: Markdown mode switch re-projects docJson from Document', () => {
     assert.strictEqual(shouldProjectDocJsonOnModeSwitch('markdown'), true);
     const messages = buildModeSwitchMessages('markdown', docJson, markdownText);
-    assert.ok(messages.some((m) => m.type === 'docUpdated' && 'docJson' in m && m.docJson === docJson));
+    assert.ok(
+      messages.some((m) => m.type === 'docUpdated' && 'docJson' in m && m.docJson === docJson),
+    );
   });
 
   test('TC-081: Raw mode switch projects markdownText only', () => {

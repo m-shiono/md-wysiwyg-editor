@@ -31,7 +31,9 @@ suite('marp-render plugins (marp-core v5 regression guard)', () => {
   });
 
   test('escapes code in unknown languages instead of injecting it', () => {
-    const html = renderMarpPreviewFragment(`${FRONT}\`\`\`nosuchlang\n<img src=x onerror=alert(1)>\n\`\`\`\n`)!;
+    const html = renderMarpPreviewFragment(
+      `${FRONT}\`\`\`nosuchlang\n<img src=x onerror=alert(1)>\n\`\`\`\n`,
+    )!;
     assert.ok(html.includes('&lt;img'));
     assert.ok(!/<img[^>]*onerror/i.test(html));
   });

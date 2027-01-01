@@ -40,7 +40,8 @@ suite('csv-converter (TC-CSV-001–006)', () => {
     });
 
     test('handles quotes with commas, newlines, and escaped double quotes (TC-CSV-003)', () => {
-      const csv = '"Name, Full","Bio with\nNewline","Quote ""Hello"""\n"Doe, John","Developer","Said ""OK"""';
+      const csv =
+        '"Name, Full","Bio with\nNewline","Quote ""Hello"""\n"Doe, John","Developer","Said ""OK"""';
       const matrix = parseCsvToMatrix(csv);
       assert.strictEqual(matrix.length, 2);
       assert.strictEqual(matrix[0][0], 'Name, Full');
@@ -69,10 +70,7 @@ suite('csv-converter (TC-CSV-001–006)', () => {
         ['Bob, Jr.', 'Says "Hi"'],
       ];
       const csv = formatMatrixToCsv(matrix);
-      assert.strictEqual(
-        csv,
-        'Name,Bio\nAlice,"Line 1\nLine 2"\n"Bob, Jr.","Says ""Hi"""'
-      );
+      assert.strictEqual(csv, 'Name,Bio\nAlice,"Line 1\nLine 2"\n"Bob, Jr.","Says ""Hi"""');
     });
   });
 

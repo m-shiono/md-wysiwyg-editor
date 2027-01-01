@@ -41,10 +41,7 @@ export function isBuiltinSwitchToSameMdFile(
     ) {
       return false;
     }
-    return (
-      activeTab.input.uri.toString() === disposedKey &&
-      viewType !== wysiwygViewType
-    );
+    return activeTab.input.uri.toString() === disposedKey && viewType !== wysiwygViewType;
   }
 
   return false;
@@ -73,9 +70,7 @@ function getActiveMarkdownUri(): vscode.Uri | undefined {
   return undefined;
 }
 
-export function registerEditorSwitchGuard(
-  _context: vscode.ExtensionContext,
-): vscode.Disposable {
+export function registerEditorSwitchGuard(_context: vscode.ExtensionContext): vscode.Disposable {
   return vscode.commands.registerCommand(
     'md-wysiwyg-editor.openWithWysiwyg',
     async (uri?: vscode.Uri) => {

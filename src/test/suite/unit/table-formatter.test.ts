@@ -123,7 +123,6 @@ suite('table-formatter (TC-TAB-001–009)', () => {
     });
   });
 
-
   suite('findTableBlockAtCursor & navigateTable (TC-TAB-005–009)', () => {
     const sampleDoc = `
 # Title
@@ -158,7 +157,10 @@ Some footer text.
       const result = navigateTable(sampleDoc, cursorOffset, 'next', 'aligned');
       assert.ok(result !== null);
       // New cursor should be at A2 cell
-      const newCellText = result.updatedText.slice(result.newCursorOffset, result.newCursorOffset + 2);
+      const newCellText = result.updatedText.slice(
+        result.newCursorOffset,
+        result.newCursorOffset + 2,
+      );
       assert.strictEqual(newCellText, 'A2');
     });
 
@@ -167,7 +169,10 @@ Some footer text.
       const result = navigateTable(sampleDoc, cursorOffset, 'prev', 'aligned');
       assert.ok(result !== null);
       // New cursor should be at A1 cell
-      const newCellText = result.updatedText.slice(result.newCursorOffset, result.newCursorOffset + 2);
+      const newCellText = result.updatedText.slice(
+        result.newCursorOffset,
+        result.newCursorOffset + 2,
+      );
       assert.strictEqual(newCellText, 'A1');
     });
 
@@ -190,9 +195,15 @@ Some footer text.
       assert.ok(result !== null);
       // New cursor must still be right after 'Ali'
       const textBefore = result.updatedText.slice(0, result.newCursorOffset);
-      assert.ok(textBefore.endsWith('Ali'), `Cursor must remain after 'Ali'. Preceding: ${JSON.stringify(textBefore)}`);
+      assert.ok(
+        textBefore.endsWith('Ali'),
+        `Cursor must remain after 'Ali'. Preceding: ${JSON.stringify(textBefore)}`,
+      );
       const textAfter = result.updatedText.slice(result.newCursorOffset);
-      assert.ok(textAfter.startsWith('ce'), `Text after cursor must start with 'ce'. Got: ${JSON.stringify(textAfter)}`);
+      assert.ok(
+        textAfter.startsWith('ce'),
+        `Text after cursor must start with 'ce'. Got: ${JSON.stringify(textAfter)}`,
+      );
     });
 
     test('places cursor right after "| " in empty cell when direction is stay', () => {
@@ -213,4 +224,3 @@ Some footer text.
     });
   });
 });
-

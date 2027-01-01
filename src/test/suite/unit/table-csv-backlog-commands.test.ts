@@ -117,11 +117,7 @@ suite('table-csv-backlog-commands (TC-CMD-001–005 / TC-I31-016–017)', () => 
 
     // 5. pasteBacklogAsMarkdown
     await vscode.env.clipboard.writeText('* BacklogTitle\n- listItem');
-    const pasteEditor = mockVscode.createMockTextEditor(
-      uri,
-      '',
-      new vscode.Selection(0, 0, 0, 0),
-    );
+    const pasteEditor = mockVscode.createMockTextEditor(uri, '', new vscode.Selection(0, 0, 0, 0));
     (vscode.window as unknown as { activeTextEditor: unknown }).activeTextEditor = pasteEditor;
     await vscode.commands.executeCommand('md-wysiwyg-editor.pasteBacklogAsMarkdown');
     assert.ok(

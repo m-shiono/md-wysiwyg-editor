@@ -234,10 +234,7 @@ suite('property-based tests (Phase C)', () => {
 
     assertProperty(
       'padMatrixColumns yields uniform column width >= minCols',
-      arb.tuple(
-        arb.array(arb.array(arb.stringFrom('ab|', 0, 4), 0, 6), 1, 8),
-        arb.int(1, 5),
-      ),
+      arb.tuple(arb.array(arb.array(arb.stringFrom('ab|', 0, 4), 0, 6), 1, 8), arb.int(1, 5)),
       ([rows, minCols]) => {
         const padded = padMatrixColumns(rows, minCols);
         const expected = padded[0].length;
@@ -346,13 +343,18 @@ suite('property-based tests (Phase C)', () => {
       },
       (grid) => {
         const csv = grid
-          .map((row) =>
-            row.map((c) => `"${c.replace(/"/g, '""')}"`).join(','),
-          )
+          .map((row) => row.map((c) => `"${c.replace(/"/g, '""')}"`).join(','))
           .join('\n');
         const md = csvToMarkdownTable(csv);
         const back = markdownTableToCsv(md);
-        assert.strictEqual(back, grid.map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',')).join('\n'));
+        assert.strictEqual(
+          back,
+          grid
+            .map((r) =>
+              r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(','),
+            )
+            .join('\n'),
+        );
       },
       { runs: 100 },
     );
@@ -402,10 +404,7 @@ suite('property-based tests (Phase C)', () => {
   test('yaml-frontmatter, isMarpDocument, link-navigation, image-numbering, preview-typography, table-convert, document-stats, and undo-grouping', () => {
     assertProperty(
       'splitYamlFrontmatter/joinYamlFrontmatter preserves non-empty frontmatter and body',
-      arb.tuple(
-        arb.stringFrom('abc: 123\n', 1, 20),
-        arb.stringFrom('hello world\n', 0, 20),
-      ),
+      arb.tuple(arb.stringFrom('abc: 123\n', 1, 20), arb.stringFrom('hello world\n', 0, 20)),
       ([fmRaw, body]) => {
         const fm = fmRaw.replace(/\n+$/, '') || 'a: 1';
         const doc = `---\n${fm}\n---\n\n${body}`;
@@ -462,10 +461,7 @@ suite('property-based tests (Phase C)', () => {
 
     assertProperty(
       'preview-typography clamps numeric bounds and blocks CSS injection tokens',
-      arb.tuple(
-        arb.int(-100, 200),
-        arb.stringFrom('aA"\';{}<>\\@()/* ', 0, 30),
-      ),
+      arb.tuple(arb.int(-100, 200), arb.stringFrom('aA"\';{}<>\\@()/* ', 0, 30)),
       ([num, font]) => {
         const size = clampPreviewFontSize(num);
         const lh = clampPreviewLineHeight(num / 10);
@@ -654,7 +650,9 @@ suite('property-based tests (Phase C)', () => {
               }
               assertInvariants();
             }
-            transcripts.push(`${doc.markdownText}|${doc.isDirty}|${doc.undoDepth}|${doc.isRawParseFailed}`);
+            transcripts.push(
+              `${doc.markdownText}|${doc.isDirty}|${doc.undoDepth}|${doc.isRawParseFailed}`,
+            );
           } finally {
             setParseFailureMock(false);
             doc.dispose();
@@ -771,11 +769,7 @@ suite('property-based tests (Phase C)', () => {
   });
 
   test('TC-T1-073: markdown-serializer converges on adjacent <del>/~~ and composite mark HTML without webview URI leak', () => {
-    const htmlMarks = [
-      '<del>a</del><del>b</del>',
-      '~~a~~~~b~~',
-      '<s>a</s><del>b</del>',
-    ];
+    const htmlMarks = ['<del>a</del><del>b</del>', '~~a~~~~b~~', '<s>a</s><del>b</del>'];
     assertProperty(
       'adjacent del and composite marks round-trip',
       arb.array(arb.oneOf(htmlMarks), 1, 5),
@@ -801,11 +795,7 @@ suite('property-based tests (Phase C)', () => {
 
     assertProperty(
       'image originalSrc priority prevents webview URI leak in serializeMarkdown',
-      arb.oneOf([
-        'img/a.png',
-        'assets/diagram.png',
-        '../../shared/図 1.png',
-      ]),
+      arb.oneOf(['img/a.png', 'assets/diagram.png', '../../shared/図 1.png']),
       (rel) => {
         const doc = {
           type: 'doc' as const,
@@ -974,7 +964,9 @@ suite('property-based tests (Phase C)', () => {
 
     const resolver = createWebviewUriResolver({
       asWebviewUri: (uri) =>
-        vscode.Uri.parse(`https://mock.vscode-resource.vscode-cdn.net/${uri.scheme}/${uri.authority}${uri.path}`),
+        vscode.Uri.parse(
+          `https://mock.vscode-resource.vscode-cdn.net/${uri.scheme}/${uri.authority}${uri.path}`,
+        ),
     });
     assertProperty(
       'rewriteImageSrcForDisplay preserves scheme/authority and rejects untitled',
@@ -1100,7 +1092,14 @@ suite('property-based tests (Phase C)', () => {
     assertProperty(
       'list/task/smart-url/line-offset/code-fence helpers stay in bounds',
       (rng) => ({
-        line: rng.pick(['- item', '1. first', '- [ ] todo', '- [x] done', 'plain text', '- '] as const),
+        line: rng.pick([
+          '- item',
+          '1. first',
+          '- [ ] todo',
+          '- [x] done',
+          'plain text',
+          '- ',
+        ] as const),
         offset: rng.int(0, 20),
         dir: rng.pick(['indent', 'outdent'] as const),
       }),
@@ -1167,7 +1166,10 @@ suite('property-based tests (Phase C)', () => {
         const backlog = markdownToBacklog(md);
         const expected = lines.map((_, d) => `${'-'.repeat(d + 1)} item${d}`).join('\n');
         assert.strictEqual(backlog, expected);
-        assert.strictEqual(backlogToMarkdown(backlog), lines.map((_, d) => `${'  '.repeat(d)}- item${d}`).join('\n'));
+        assert.strictEqual(
+          backlogToMarkdown(backlog),
+          lines.map((_, d) => `${'  '.repeat(d)}- item${d}`).join('\n'),
+        );
       },
       { runs: 25 },
     );
@@ -1232,7 +1234,17 @@ suite('property-based tests (Phase C)', () => {
   test('TC-T1-085: resolveConfiguredEditorMode normalizes arbitrary inputs and buildMermaidRenderSource removes CR', () => {
     assertProperty(
       'resolveConfiguredEditorMode returns closed union',
-      arb.oneOf<unknown>(['source', 'VISUAL', ' preview ', 'unknown', '', null, undefined, 123, {}]),
+      arb.oneOf<unknown>([
+        'source',
+        'VISUAL',
+        ' preview ',
+        'unknown',
+        '',
+        null,
+        undefined,
+        123,
+        {},
+      ]),
       (raw) => {
         const mode = resolveConfiguredEditorMode(raw);
         assert.ok(mode === 'preview' || mode === 'markdown' || mode === 'raw');
@@ -1248,7 +1260,10 @@ suite('property-based tests (Phase C)', () => {
       arb.array(arb.oneOf(['graph TD', 'A-->B', '\r\n', '\r', '\n']), 1, 8),
       (parts) => {
         const out = buildMermaidRenderSource(parts.join(''));
-        assert.ok(!out.includes('\r'), `CR survived in buildMermaidRenderSource: ${JSON.stringify(out)}`);
+        assert.ok(
+          !out.includes('\r'),
+          `CR survived in buildMermaidRenderSource: ${JSON.stringify(out)}`,
+        );
       },
       { runs: 60 },
     );
@@ -1323,13 +1338,17 @@ suite('property-based tests (Phase C)', () => {
         'RawSearchAdapter replaceAll handles regex metacharacters and literal $$ safely',
         arb.oneOf(['a+b', '$.*?', '[foo](bar)', '$$', 'a\\b']),
         (needle) => {
-          const textarea = (dom.window.document as { getElementById: (id: string) => {
-            value: string;
-            selectionStart: number;
-            selectionEnd: number;
-            setSelectionRange: (s: number, e: number) => void;
-            dispatchEvent: (ev: unknown) => boolean;
-          } }).getElementById('t');
+          const textarea = (
+            dom.window.document as {
+              getElementById: (id: string) => {
+                value: string;
+                selectionStart: number;
+                selectionEnd: number;
+                setSelectionRange: (s: number, e: number) => void;
+                dispatchEvent: (ev: unknown) => boolean;
+              };
+            }
+          ).getElementById('t');
           textarea.value = `x ${needle} y ${needle} z`;
           const adapter = new RawSearchAdapter(textarea);
           const q = { term: needle, useRegex: false, matchCase: true, matchWholeWord: false };

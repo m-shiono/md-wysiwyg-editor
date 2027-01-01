@@ -87,4 +87,3 @@ suite('table-convert', () => {
     );
   });
 });
-

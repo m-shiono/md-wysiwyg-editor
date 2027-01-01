@@ -1,9 +1,9 @@
-import { Extension } from "@tiptap/core";
-import type { NodeType, NodeRange } from "@tiptap/pm/model";
-import { Fragment, Slice } from "@tiptap/pm/model";
-import type { Command, EditorState, Transaction } from "@tiptap/pm/state";
-import { ReplaceAroundStep } from "@tiptap/pm/transform";
-import { liftListItem } from "@tiptap/pm/schema-list";
+import { Extension } from '@tiptap/core';
+import type { NodeType, NodeRange } from '@tiptap/pm/model';
+import { Fragment, Slice } from '@tiptap/pm/model';
+import type { Command, EditorState, Transaction } from '@tiptap/pm/state';
+import { ReplaceAroundStep } from '@tiptap/pm/transform';
+import { liftListItem } from '@tiptap/pm/schema-list';
 
 /**
  * クリップボードにテキスト（text/plain や text/html）が含まれているか判定する。
@@ -12,8 +12,8 @@ import { liftListItem } from "@tiptap/pm/schema-list";
 export function shouldDelegateToTextPaste(clipboardData: {
   getData: (format: string) => string;
 }): boolean {
-  const plainText = clipboardData.getData("text/plain");
-  const htmlText = clipboardData.getData("text/html");
+  const plainText = clipboardData.getData('text/plain');
+  const htmlText = clipboardData.getData('text/html');
   return Boolean((plainText && plainText.length > 0) || (htmlText && htmlText.length > 0));
 }
 
@@ -67,16 +67,10 @@ function executeSink(
   }
 
   if (dispatch) {
-    const nestedBefore =
-      nodeBefore.lastChild && nodeBefore.lastChild.type === parent.type;
+    const nestedBefore = nodeBefore.lastChild && nodeBefore.lastChild.type === parent.type;
     const inner = Fragment.from(nestedBefore ? itemType.create() : null);
     const slice = new Slice(
-      Fragment.from(
-        itemType.create(
-          null,
-          Fragment.from(parent.type.create(null, inner)),
-        ),
-      ),
+      Fragment.from(itemType.create(null, Fragment.from(parent.type.create(null, inner)))),
       nestedBefore ? 3 : 1,
       0,
     );
@@ -106,10 +100,7 @@ function findListRange(
   $to: EditorState['selection']['$to'],
   itemType: NodeType,
 ): NodeRange | null {
-  return $from.blockRange(
-    $to,
-    (node) => node.childCount > 0 && node.firstChild!.type === itemType,
-  );
+  return $from.blockRange($to, (node) => node.childCount > 0 && node.firstChild!.type === itemType);
 }
 
 /**
@@ -188,7 +179,7 @@ export function customLiftListItem(itemType: NodeType): Command {
 }
 
 export const ListKeymap = Extension.create({
-  name: "enhancedListKeymap",
+  name: 'enhancedListKeymap',
   priority: 150,
 
   addKeyboardShortcuts() {
@@ -198,20 +189,14 @@ export const ListKeymap = Extension.create({
         if (!itemType) {
           return false;
         }
-        return customSinkListItem(itemType)(
-          this.editor.state,
-          this.editor.view.dispatch,
-        );
+        return customSinkListItem(itemType)(this.editor.state, this.editor.view.dispatch);
       },
-      "Shift-Tab": () => {
+      'Shift-Tab': () => {
         const itemType = getActiveListItemType(this.editor.state);
         if (!itemType) {
           return false;
         }
-        return customLiftListItem(itemType)(
-          this.editor.state,
-          this.editor.view.dispatch,
-        );
+        return customLiftListItem(itemType)(this.editor.state, this.editor.view.dispatch);
       },
     };
   },

@@ -4,8 +4,7 @@ import type { MarkdownEditorProvider } from '../providers/markdown-editor-provid
 
 const PREVIEW_COMMAND = 'md-wysiwyg-editor.showNativeMarkdownPreview';
 const LEGACY_PREVIEW_COMMAND = 'md-wysiwyg-editor.showNativeMarkdownPreviewToSide';
-const DIRTY_WARNING =
-  'Document has unsaved changes. Save before opening the Markdown Preview?';
+const DIRTY_WARNING = 'Document has unsaved changes. Save before opening the Markdown Preview?';
 
 interface ShowNativeMarkdownPreviewArgs {
   uri?: vscode.Uri;
@@ -72,9 +71,7 @@ async function movePreviewIntoSameGroup(
       value: preferredTabPosition,
     });
   } catch {
-    logInfo(
-      'Preferred tab index moveActiveEditor failed or skipped (same-group already applied)',
-    );
+    logInfo('Preferred tab index moveActiveEditor failed or skipped (same-group already applied)');
   }
 }
 
@@ -86,7 +83,9 @@ function captureActiveGroupPlacement(): {
   const tabs = targetGroup.tabs ?? [];
   const activeTab = targetGroup.activeTab;
   const activeIndex =
-    activeTab && tabs.length > 0 ? Math.max(0, tabs.indexOf(activeTab)) : Math.max(0, tabs.length - 1);
+    activeTab && tabs.length > 0
+      ? Math.max(0, tabs.indexOf(activeTab))
+      : Math.max(0, tabs.length - 1);
   return { targetGroup, activeIndex };
 }
 

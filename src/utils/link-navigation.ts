@@ -56,8 +56,7 @@ export function classifyLinkHref(href: string): ClassifiedLink {
   // Relative file path (strip optional ?query and #fragment)
   const hashIdx = trimmed.indexOf('#');
   const withoutFragment = hashIdx >= 0 ? trimmed.slice(0, hashIdx) : trimmed;
-  const fragment =
-    hashIdx >= 0 ? safeDecodeURIComponent(trimmed.slice(hashIdx + 1)) : undefined;
+  const fragment = hashIdx >= 0 ? safeDecodeURIComponent(trimmed.slice(hashIdx + 1)) : undefined;
   const queryIdx = withoutFragment.indexOf('?');
   const rawPath = queryIdx >= 0 ? withoutFragment.slice(0, queryIdx) : withoutFragment;
   const decodedPath = safeDecodeURIComponent(rawPath).trim();
@@ -72,7 +71,9 @@ export function classifyLinkHref(href: string): ClassifiedLink {
   ) {
     return { kind: 'unsafe', reason: 'Control characters or unsafe path in decoded href' };
   }
-  return fragment ? { kind: 'relative', path: decodedPath, fragment } : { kind: 'relative', path: decodedPath };
+  return fragment
+    ? { kind: 'relative', path: decodedPath, fragment }
+    : { kind: 'relative', path: decodedPath };
 }
 
 /**

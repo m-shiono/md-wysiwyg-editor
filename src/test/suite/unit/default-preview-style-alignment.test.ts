@@ -9,7 +9,11 @@ import * as vscode from 'vscode';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
-import { docToJson, parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
+import {
+  docToJson,
+  parseMarkdown,
+  serializeMarkdown,
+} from '../../../serializers/markdown-serializer';
 import { getWebviewCspContent } from '../../helpers/test-utils';
 import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
@@ -155,7 +159,11 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
 
   test('TC-DPSA-001: resolvePreviewTypography returns Default Preview fallback values when unset', () => {
     const resolvePreviewTypography = getUtilExport<
-      (raw?: { fontFamily?: unknown; fontSize?: unknown; lineHeight?: unknown }) => PreviewTypographyConfig
+      (raw?: {
+        fontFamily?: unknown;
+        fontSize?: unknown;
+        lineHeight?: unknown;
+      }) => PreviewTypographyConfig
     >('preview-typography', 'resolvePreviewTypography');
     assert.ok(
       resolvePreviewTypography,
@@ -178,7 +186,11 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
 
   test('TC-DPSA-002: resolvePreviewTypography preserves and trims valid custom typography values', () => {
     const resolvePreviewTypography = getUtilExport<
-      (raw?: { fontFamily?: unknown; fontSize?: unknown; lineHeight?: unknown }) => PreviewTypographyConfig
+      (raw?: {
+        fontFamily?: unknown;
+        fontSize?: unknown;
+        lineHeight?: unknown;
+      }) => PreviewTypographyConfig
     >('preview-typography', 'resolvePreviewTypography');
     assert.ok(resolvePreviewTypography, 'resolvePreviewTypography export required');
 
@@ -299,10 +311,7 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
     assert.ok(sanitizePreviewFontFamily, 'sanitizePreviewFontFamily export required');
 
     for (const emptyOrInvalid of ['', '   \t  ', null, undefined, 123, {}]) {
-      assert.strictEqual(
-        sanitizePreviewFontFamily!(emptyOrInvalid),
-        EXPECTED_DEFAULT_FONT_FAMILY,
-      );
+      assert.strictEqual(sanitizePreviewFontFamily!(emptyOrInvalid), EXPECTED_DEFAULT_FONT_FAMILY);
     }
 
     const exact512 = 'A'.repeat(512);
@@ -422,10 +431,14 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
       assert.ok(cspNonceMatch, 'CSP style-src must include nonce');
       const expectedNonce = cspNonceMatch![1];
 
-      const styleMatch = /<style\b(?=[^>]*\bid=(["'])md-preview-typography\1)(?=[^>]*\bnonce=(["'])([^"']+)\2)[^>]*>([\s\S]*?)<\/style>/i.exec(
-        html,
+      const styleMatch =
+        /<style\b(?=[^>]*\bid=(["'])md-preview-typography\1)(?=[^>]*\bnonce=(["'])([^"']+)\2)[^>]*>([\s\S]*?)<\/style>/i.exec(
+          html,
+        );
+      assert.ok(
+        styleMatch,
+        'initial HTML must embed <style id="md-preview-typography" nonce="...">',
       );
-      assert.ok(styleMatch, 'initial HTML must embed <style id="md-preview-typography" nonce="...">');
       assert.strictEqual(
         styleMatch![3],
         expectedNonce,
@@ -433,7 +446,10 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
       );
 
       const styleContent = styleMatch![4];
-      assert.ok(!styleContent.includes('evil'), 'malicious fontFamily must be sanitized in getHtml');
+      assert.ok(
+        !styleContent.includes('evil'),
+        'malicious fontFamily must be sanitized in getHtml',
+      );
       assert.ok(styleContent.includes(EXPECTED_DEFAULT_FONT_FAMILY));
       assert.match(styleContent, /--md-wysiwyg-font-size:\s*18px/);
       assert.match(styleContent, /--md-wysiwyg-line-height:\s*2(?:\.0)?\b/);
@@ -843,7 +859,7 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
       (s) =>
         isProseMirrorElementSelector(s, 'li > p') ||
         isProseMirrorElementSelector(s, 'li p') ||
-        s.replace(/['"]/g, '"').includes('data-type="taskItem"') && s.endsWith(' p'),
+        (s.replace(/['"]/g, '"').includes('data-type="taskItem"') && s.endsWith(' p')),
     );
     assert.ok(taskItemPDecls.size > 0, 'taskItem paragraphs must also have margin 0');
 
@@ -865,7 +881,9 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
     const css = readRepoFile('media/editor.css');
     const rules = parseCssRules(css);
 
-    const codeDecls = getCascadedDeclarations(rules, (s) => isProseMirrorElementSelector(s, 'code'));
+    const codeDecls = getCascadedDeclarations(rules, (s) =>
+      isProseMirrorElementSelector(s, 'code'),
+    );
     assert.ok(
       codeDecls.get('font-family')?.includes('var(--vscode-editor-font-family'),
       'inline code must explicitly set var(--vscode-editor-font-family)',
@@ -945,9 +963,7 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
 
     const wrapperDecls = getCascadedDeclarations(
       rules,
-      (s) =>
-        s === '.tableWrapper' ||
-        isProseMirrorElementSelector(s, '.tableWrapper'),
+      (s) => s === '.tableWrapper' || isProseMirrorElementSelector(s, '.tableWrapper'),
     );
     assert.strictEqual(
       wrapperDecls.get('overflow-x'),
@@ -964,11 +980,7 @@ suite('default-preview-style-alignment (TC-DPSA-001..023)', () => {
       const decls = getCascadedDeclarations(rules, (s) =>
         isProseMirrorElementSelector(s, cellChild),
       );
-      assert.match(
-        decls.get('margin') ?? '',
-        /^0(?:px)?$/,
-        `${cellChild} must reset margin to 0`,
-      );
+      assert.match(decls.get('margin') ?? '', /^0(?:px)?$/, `${cellChild} must reset margin to 0`);
     }
 
     for (const multiPara of ['th > p + p', 'td > p + p']) {

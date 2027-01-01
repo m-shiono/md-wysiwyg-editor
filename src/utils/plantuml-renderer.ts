@@ -100,9 +100,10 @@ export class PlantUmlRenderer {
     // Test run with -version (coalesced across concurrent callers)
     const probe = new Promise<boolean>((resolve) => {
       try {
-        const testArgs = execInfo.command === 'java'
-          ? [execInfo.args[0], execInfo.args[1], execInfo.args[2], '-version']
-          : ['-version'];
+        const testArgs =
+          execInfo.command === 'java'
+            ? [execInfo.args[0], execInfo.args[1], execInfo.args[2], '-version']
+            : ['-version'];
 
         const proc = child_process.spawn(execInfo.command, testArgs, {
           stdio: ['ignore', 'ignore', 'ignore'],
@@ -171,11 +172,13 @@ export class PlantUmlRenderer {
 
     const gen = this.cacheGeneration;
     const timeoutMs = options?.timeoutMs ?? 5000;
-    const task = this.spawnAndRender(execInfo, normalizedSource, hash, timeoutMs, gen).finally(() => {
-      if (this.cacheGeneration === gen && this.renderInFlight.get(hash) === task) {
-        this.renderInFlight.delete(hash);
-      }
-    });
+    const task = this.spawnAndRender(execInfo, normalizedSource, hash, timeoutMs, gen).finally(
+      () => {
+        if (this.cacheGeneration === gen && this.renderInFlight.get(hash) === task) {
+          this.renderInFlight.delete(hash);
+        }
+      },
+    );
     this.renderInFlight.set(hash, task);
     return task;
   }
@@ -187,7 +190,6 @@ export class PlantUmlRenderer {
     timeoutMs: number,
     gen: number,
   ): Promise<string> {
-
     return new Promise<string>((resolve, reject) => {
       let stdout = '';
       let timedOut = false;
@@ -247,7 +249,10 @@ export class PlantUmlRenderer {
           } catch {
             // ignore
           }
-          finish('reject', new Error(`PlantUML SVG output exceeded ${MAX_PLANTUML_SVG_BYTES} bytes`));
+          finish(
+            'reject',
+            new Error(`PlantUML SVG output exceeded ${MAX_PLANTUML_SVG_BYTES} bytes`),
+          );
           return;
         }
         stdout += stdoutDecoder.write(chunk);
@@ -270,9 +275,8 @@ export class PlantUmlRenderer {
           // Extract SVG part if extra text exists
           const svgStart = stdout.indexOf('<svg');
           const svgEnd = stdout.lastIndexOf('</svg>');
-          const finalSvg = svgStart >= 0 && svgEnd >= 0
-            ? stdout.substring(svgStart, svgEnd + 6)
-            : stdout;
+          const finalSvg =
+            svgStart >= 0 && svgEnd >= 0 ? stdout.substring(svgStart, svgEnd + 6) : stdout;
 
           if (this.cacheGeneration === gen) {
             const entryBytes = Buffer.byteLength(finalSvg, 'utf8');
@@ -288,7 +292,10 @@ export class PlantUmlRenderer {
                 const oldestVal = this.cache.get(oldestKey);
                 this.cache.delete(oldestKey);
                 if (oldestVal !== undefined) {
-                  this.cacheBytes = Math.max(0, this.cacheBytes - Buffer.byteLength(oldestVal, 'utf8'));
+                  this.cacheBytes = Math.max(
+                    0,
+                    this.cacheBytes - Buffer.byteLength(oldestVal, 'utf8'),
+                  );
                 }
               }
               this.cache.set(hash, finalSvg);
@@ -336,7 +343,8 @@ export function getDefaultPlantUmlRenderer(configGetter?: () => PlantUmlConfig):
   if (!defaultInstance) {
     defaultInstance = new PlantUmlRenderer(configGetter);
   } else if (configGetter) {
-    (defaultInstance as unknown as { configGetter: () => PlantUmlConfig }).configGetter = configGetter;
+    (defaultInstance as unknown as { configGetter: () => PlantUmlConfig }).configGetter =
+      configGetter;
     defaultInstance.resetCache();
   }
   return defaultInstance;

@@ -111,9 +111,7 @@ export function clampPreviewLineHeight(raw: unknown): number {
 }
 
 /** Normalize raw `markdown.preview.*` configuration into safe typography values. */
-export function resolvePreviewTypography(
-  raw?: RawPreviewTypographyInput,
-): PreviewTypographyConfig {
+export function resolvePreviewTypography(raw?: RawPreviewTypographyInput): PreviewTypographyConfig {
   return {
     fontFamily: sanitizePreviewFontFamily(raw?.fontFamily),
     fontSize: clampPreviewFontSize(raw?.fontSize),

@@ -152,14 +152,20 @@ suite('table-pipe-alignment-toggle (TC-TAB-013–018)', () => {
       )!;
       const raw = harness.document.getElementById('raw-editor') as unknown as HTMLTextAreaElement;
 
-      assert.strictEqual(harness.document.body.getAttribute('data-table-pipe-alignment'), 'aligned');
+      assert.strictEqual(
+        harness.document.body.getAttribute('data-table-pipe-alignment'),
+        'aligned',
+      );
       assert.strictEqual(btn.textContent, 'Table: Aligned');
 
       harness.sendHostMessage({
         type: 'tablePipeAlignmentUpdated',
         alignment: 'compact',
       });
-      assert.strictEqual(harness.document.body.getAttribute('data-table-pipe-alignment'), 'compact');
+      assert.strictEqual(
+        harness.document.body.getAttribute('data-table-pipe-alignment'),
+        'compact',
+      );
       assert.strictEqual(btn.textContent, 'Table: Compact');
       // Switching alone must not mutate existing aligned table
       assert.strictEqual(raw.value, makeAlignedTableText());
@@ -223,7 +229,10 @@ suite('table-pipe-alignment-toggle (TC-TAB-013–018)', () => {
       harness.postedMessages.length = 0;
       btn.click();
       assert.strictEqual(btn.textContent, 'Table: Compact');
-      assert.strictEqual(harness.document.body.getAttribute('data-table-pipe-alignment'), 'compact');
+      assert.strictEqual(
+        harness.document.body.getAttribute('data-table-pipe-alignment'),
+        'compact',
+      );
       assert.deepStrictEqual(
         JSON.parse(
           JSON.stringify(harness.postedMessages.filter((m) => m.type === 'setTablePipeAlignment')),
@@ -350,7 +359,11 @@ suite('table-pipe-alignment-toggle (TC-TAB-013–018)', () => {
         shiftKey: true,
       });
       assert.strictEqual(btn.textContent, 'Table: Aligned');
-      assert.strictEqual(raw.value, makeRawTableText(), 'toggle alone must still not reformat text');
+      assert.strictEqual(
+        raw.value,
+        makeRawTableText(),
+        'toggle alone must still not reformat text',
+      );
 
       raw.selectionStart = 2;
       raw.selectionEnd = 2;

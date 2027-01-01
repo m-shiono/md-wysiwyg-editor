@@ -5,10 +5,7 @@
  */
 import * as assert from 'assert';
 import { sanitizeMermaidSvg } from '../../../utils/mermaid-sanitize';
-import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { mountJsdomGlobals } from '../../helpers/webview-jsdom-harness';
 
 type MermaidThemeConfig = {
@@ -61,9 +58,9 @@ function mermaidPreviewAppendedBeforeSource(editorSrc: string): boolean {
   );
   const slice = nodeViewMatch?.[0] ?? editorSrc;
   const previewIdx = slice.indexOf("classList.add('mermaid-preview')");
-  const previewIdxAlt = slice.indexOf('classList.add("mermaid-preview")');
+  const previewIdxAlt = slice.indexOf("classList.add('mermaid-preview')");
   const sourceIdx = slice.indexOf("classList.add('mermaid-source')");
-  const sourceIdxAlt = slice.indexOf('classList.add("mermaid-source")');
+  const sourceIdxAlt = slice.indexOf("classList.add('mermaid-source')");
   const p = previewIdx >= 0 ? previewIdx : previewIdxAlt;
   const s = sourceIdx >= 0 ? sourceIdx : sourceIdxAlt;
   return p >= 0 && s >= 0 && p < s;
@@ -97,8 +94,7 @@ const KIND_THEME_MAP: Record<'light' | 'dark' | 'highContrast', string> = {
 /** Host 同一 nonce 付き presentation `<style>` 再注入経路があるか */
 function hasPresentationNonceReinject(editorSrc: string): boolean {
   const hasNonceAttr =
-    /setAttribute\(\s*['"]nonce['"]/.test(editorSrc) ||
-    /\.nonce\s*=/.test(editorSrc);
+    /setAttribute\(\s*['"]nonce['"]/.test(editorSrc) || /\.nonce\s*=/.test(editorSrc);
   const hasStyleInject =
     /createElement\(\s*['"]style['"]\s*\)/.test(editorSrc) ||
     /reinject.*[Ss]tyle|injectMermaid.*[Ss]tyle|applyMermaidPresentation/i.test(editorSrc);
@@ -130,7 +126,7 @@ suite('fix-mermaid-edge-styles', () => {
     assert.ok(
       /style-src[^;]*nonce-/.test(providerSrc) ||
         /style-src\s+\$\{webview\.cspSource\}\s+'nonce-\$\{nonce\}'/.test(providerSrc),
-      "style-src must allow nonce- (Host nonce)",
+      'style-src must allow nonce- (Host nonce)',
     );
     // Custom Editor の style-src 行に unsafe-inline が無いこと（Marp は対象外）
     const styleSrcLines = providerSrc
@@ -160,7 +156,10 @@ suite('fix-mermaid-edge-styles', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -183,7 +182,10 @@ suite('fix-mermaid-edge-styles', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -206,7 +208,10 @@ suite('fix-mermaid-edge-styles', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -236,7 +241,11 @@ suite('fix-mermaid-edge-styles', () => {
     assert.ok(buildMermaidThemeConfig, 'buildMermaidThemeConfig export required');
     for (const kind of ['light', 'dark', 'highContrast'] as const) {
       const config = buildMermaidThemeConfig!(kind);
-      assert.strictEqual(config.securityLevel, 'strict', `kind ${kind} must keep securityLevel strict`);
+      assert.strictEqual(
+        config.securityLevel,
+        'strict',
+        `kind ${kind} must keep securityLevel strict`,
+      );
     }
   });
 
@@ -276,7 +285,9 @@ suite('fix-mermaid-edge-styles', () => {
     const serializerSrc = readRepoFile('src/serializers/markdown-serializer.ts');
     const documentSrc = readRepoFile('src/providers/markdown-document.ts');
     assert.ok(
-      !/HTML_INTEGRATION_POINTS|sanitizeMermaidSvg|fill:\s*none|mermaid-preview/.test(serializerSrc),
+      !/HTML_INTEGRATION_POINTS|sanitizeMermaidSvg|fill:\s*none|mermaid-preview/.test(
+        serializerSrc,
+      ),
       'markdown-serializer must not own Mermaid display CSS/sanitize',
     );
     assert.ok(
@@ -284,7 +295,10 @@ suite('fix-mermaid-edge-styles', () => {
       'markdown-document must not own Mermaid display CSS/sanitize',
     );
     const themeSrc = readRepoFile('src/utils/mermaid-theme.ts');
-    assert.ok(/buildMermaidThemeConfig/.test(themeSrc), 'theme helper stays in display-layer utils');
+    assert.ok(
+      /buildMermaidThemeConfig/.test(themeSrc),
+      'theme helper stays in display-layer utils',
+    );
   });
 
   test('TC-013: themeUpdated re-init follows redux kind theme map', () => {

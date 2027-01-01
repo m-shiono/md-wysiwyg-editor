@@ -178,7 +178,10 @@ suite('Contribution ID & Marketplace ID guard', () => {
     assert.ok(schemes.includes('file'), 'selector must include scheme: "file"');
     assert.ok(schemes.includes('untitled'), 'selector must include scheme: "untitled"');
     assert.ok(schemes.includes('vscode-remote'), 'selector must include scheme: "vscode-remote"');
-    assert.ok(!schemes.includes('git'), 'selector must NOT include scheme: "git" so diffs fall back');
+    assert.ok(
+      !schemes.includes('git'),
+      'selector must NOT include scheme: "git" so diffs fall back',
+    );
 
     for (const item of editor.selector) {
       assert.strictEqual(item.filenamePattern, '*.md', 'filenamePattern must be *.md');
@@ -191,7 +194,10 @@ suite('Contribution ID & Marketplace ID guard', () => {
     assert.ok(configDefaults, 'contributes must define configurationDefaults');
 
     const diffAssociations = configDefaults['workbench.diffEditorAssociations'];
-    assert.ok(diffAssociations, 'configurationDefaults must define workbench.diffEditorAssociations');
+    assert.ok(
+      diffAssociations,
+      'configurationDefaults must define workbench.diffEditorAssociations',
+    );
     assert.strictEqual(
       diffAssociations['*.md'],
       'default',

@@ -29,7 +29,8 @@ suite('Table HTML→GFM convert integration', () => {
     const uri = vscode.Uri.file(mdPath);
 
     const originalShowWarning = vscode.window.showWarningMessage;
-    vscode.window.showWarningMessage = (async () => '変換') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      '変換') as typeof vscode.window.showWarningMessage;
 
     try {
       await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);

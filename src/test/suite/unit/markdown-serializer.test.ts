@@ -3,13 +3,13 @@ import * as serializer from '../../../serializers/markdown-serializer';
 import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serializer';
 import * as serializerHelpers from '../../helpers/serializer-test-helpers';
 import { sanitizeHtml } from '../../../utils/sanitize';
-import { checkTableLimits, convertTableToGfmAtIndex, TABLE_SOFT_LIMIT_MESSAGE } from '../../../utils/table-convert';
+import {
+  checkTableLimits,
+  convertTableToGfmAtIndex,
+  TABLE_SOFT_LIMIT_MESSAGE,
+} from '../../../utils/table-convert';
 
-const {
-  parseMarkdown,
-  serializeMarkdown,
-  setSerializeFailureMock,
-} = serializer;
+const { parseMarkdown, serializeMarkdown, setSerializeFailureMock } = serializer;
 const { roundTrip } = serializerHelpers;
 
 function getTable(doc: TipTapDoc): TipTapNode | undefined {
@@ -17,7 +17,12 @@ function getTable(doc: TipTapDoc): TipTapNode | undefined {
 }
 
 function normalizeMd(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  return (
+    text
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd() + '\n'
+  );
 }
 
 function isGfmPipeTable(md: string): boolean {
@@ -174,7 +179,11 @@ suite('Markdown serializer unit tests', () => {
     const doc = parseMarkdown(md);
     const tableNode = getTable(doc);
     assert.ok(tableNode, 'HTML table must become TipTap table model');
-    assert.strictEqual(tableNode?.attrs?.tableFormat, 'html', 'HTML source must infer tableFormat html');
+    assert.strictEqual(
+      tableNode?.attrs?.tableFormat,
+      'html',
+      'HTML source must infer tableFormat html',
+    );
     assert.ok(
       (tableNode?.content?.length ?? 0) > 0,
       'HTML table must have editable row/cell content (not empty atom)',
@@ -190,9 +199,17 @@ suite('Markdown serializer unit tests', () => {
     const doc = parseMarkdown(md);
     const table = getTable(doc);
     assert.ok(table);
-    assert.strictEqual(table?.attrs?.tableFormat, 'gfm', 'GFM pipe source must infer tableFormat gfm');
+    assert.strictEqual(
+      table?.attrs?.tableFormat,
+      'gfm',
+      'GFM pipe source must infer tableFormat gfm',
+    );
     const edited = editTableCell(doc, 1, 0, 'edited');
-    assert.strictEqual(getTable(edited)?.attrs?.tableFormat, 'gfm', 'cell edit must not change tableFormat');
+    assert.strictEqual(
+      getTable(edited)?.attrs?.tableFormat,
+      'gfm',
+      'cell edit must not change tableFormat',
+    );
     const out = serializeMarkdown(edited);
     assert.ok(isGfmPipeTable(out), 'edited GFM table must serialize as GFM pipe table');
     assert.ok(!out.includes('<table>'), 'must not auto-convert to HTML on edit');
@@ -344,7 +361,11 @@ suite('Markdown serializer unit tests', () => {
     const result = roundTrip(md);
     assert.ok(isGfmPipeTable(result), 'GFM round-trip must stay GFM pipe table');
     assert.ok(!result.includes('<table>'), 'GFM round-trip must not emit HTML table');
-    assert.strictEqual(normalizeMd(result), normalizeMd(md), 'AD-013 byte-identical GFM round-trip');
+    assert.strictEqual(
+      normalizeMd(result),
+      normalizeMd(md),
+      'AD-013 byte-identical GFM round-trip',
+    );
   });
 
   test('TC-092: html table round-trip preserves html format', () => {
@@ -365,7 +386,9 @@ suite('Markdown serializer unit tests', () => {
     assert.ok(image, 'image node must be parsed');
     assert.strictEqual(image?.attrs?.src, 'img/image-0001.png');
     const out = serializeMarkdown(doc);
-    assert.ok(out.includes('![alt text](img/image-0001.png)') || out.includes('img/image-0001.png'));
+    assert.ok(
+      out.includes('![alt text](img/image-0001.png)') || out.includes('img/image-0001.png'),
+    );
   });
 
   test('TC-056: serialize failure throws', () => {
@@ -415,8 +438,14 @@ suite('Markdown serializer unit tests', () => {
     const second = roundTrip(first);
 
     for (const output of [first, second]) {
-      assert.ok(output.includes('| table1 | col |\n| --- | --- |\n| 1 | 2 |'), `table1 must remain intact:\n${output}`);
-      assert.ok(output.includes('| table2 | col |\n| --- | --- |\n| 3 | 4 |'), `table2 must remain intact:\n${output}`);
+      assert.ok(
+        output.includes('| table1 | col |\n| --- | --- |\n| 1 | 2 |'),
+        `table1 must remain intact:\n${output}`,
+      );
+      assert.ok(
+        output.includes('| table2 | col |\n| --- | --- |\n| 3 | 4 |'),
+        `table2 must remain intact:\n${output}`,
+      );
       assert.strictEqual(
         (output.match(/brokenA/g) ?? []).length,
         1,
@@ -463,7 +492,9 @@ suite('Markdown serializer unit tests', () => {
     ].join('\n');
 
     const doc = parseMarkdown(md);
-    const quotedTable = doc.content.find((n) => n.type === 'blockquote')?.content?.find((n) => n.type === 'table');
+    const quotedTable = doc.content
+      .find((n) => n.type === 'blockquote')
+      ?.content?.find((n) => n.type === 'table');
     const rootTable = getTable(doc);
     assert.strictEqual(quotedTable?.attrs?.gfmSourceMarkdown, undefined);
     assert.strictEqual(
@@ -512,13 +543,19 @@ suite('Markdown serializer unit tests', () => {
             {
               type: 'tableRow',
               content: [
-                { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'new' }] }] },
+                {
+                  type: 'tableHeader',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'new' }] }],
+                },
               ],
             },
             {
               type: 'tableRow',
               content: [
-                { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'val' }] }] },
+                {
+                  type: 'tableCell',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'val' }] }],
+                },
               ],
             },
           ],

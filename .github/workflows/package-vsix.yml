@@ -37,6 +37,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Format check
+        run: npm run format:check
+
+      - name: Unused code and circular dependencies
+        run: npm run check:deps
+
       - name: Typecheck
         run: npm run typecheck
 

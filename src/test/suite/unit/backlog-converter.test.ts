@@ -34,11 +34,23 @@ suite('backlog-converter (TC-BL-001–006)', () => {
       assert.strictEqual(lines.length, 4); // Header, Delimiter, 2 data rows
       assert.strictEqual(lines[0].includes('Name'), true);
       // Verify delimiter row has left, center, right alignments
-      const delimiterCells = lines[1].split('|').map((s) => s.trim()).filter((s) => s.length > 0);
+      const delimiterCells = lines[1]
+        .split('|')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
       assert.strictEqual(delimiterCells.length, 3);
-      assert.strictEqual(delimiterCells[0].startsWith(':') && !delimiterCells[0].endsWith(':'), true); // left
-      assert.strictEqual(delimiterCells[1].startsWith(':') && delimiterCells[1].endsWith(':'), true); // center
-      assert.strictEqual(!delimiterCells[2].startsWith(':') && delimiterCells[2].endsWith(':'), true); // right
+      assert.strictEqual(
+        delimiterCells[0].startsWith(':') && !delimiterCells[0].endsWith(':'),
+        true,
+      ); // left
+      assert.strictEqual(
+        delimiterCells[1].startsWith(':') && delimiterCells[1].endsWith(':'),
+        true,
+      ); // center
+      assert.strictEqual(
+        !delimiterCells[2].startsWith(':') && delimiterCells[2].endsWith(':'),
+        true,
+      ); // right
       assert.strictEqual(lines[2].includes('Alice'), true);
       assert.strictEqual(lines[3].includes('Bob'), true);
     });

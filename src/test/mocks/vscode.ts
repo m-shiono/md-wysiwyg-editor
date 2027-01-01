@@ -229,9 +229,8 @@ export class Uri {
     if (!value) {
       return new Uri('file', '', '/');
     }
-    const matchWithAuth = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(
-      value,
-    );
+    const matchWithAuth =
+      /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(value);
     if (matchWithAuth) {
       const [, scheme, authority, uriPath, query = '', fragment = ''] = matchWithAuth;
       return new Uri(scheme, authority, uriPath || '/', query, fragment);
@@ -325,7 +324,10 @@ function uriKey(uri: { toString(): string; fsPath: string }): string {
   return uri.toString();
 }
 
-export function setMockFile(uri: Uri | { toString(): string; fsPath: string }, content: string | Uint8Array): void {
+export function setMockFile(
+  uri: Uri | { toString(): string; fsPath: string },
+  content: string | Uint8Array,
+): void {
   const key = uriKey(uri);
   const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
   fileContents.set(key, bytes);
@@ -624,22 +626,30 @@ const createdPanels: MockWebviewPanel[] = [];
 const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
 const registeredCustomEditors = new Map<string, { provider: unknown; options?: unknown }>();
 const executedCommandCalls: Array<{ command: string; args: unknown[] }> = [];
-const recordedMessages: Array<{ level: 'info' | 'warn' | 'error'; message: string; items: unknown[] }> = [];
+const recordedMessages: Array<{
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  items: unknown[];
+}> = [];
 const recordedOutputLines: string[] = [];
 const openedExternalUris: Uri[] = [];
 let clipboardText = '';
 
 let quickPickHandler:
-  | ((items: unknown[], options?: unknown) => unknown | Promise<unknown>)
-  | undefined;
-let saveDialogHandler: ((options?: unknown) => Uri | undefined | Promise<Uri | undefined>) | undefined;
+  ((items: unknown[], options?: unknown) => unknown | Promise<unknown>) | undefined;
+let saveDialogHandler:
+  ((options?: unknown) => Uri | undefined | Promise<Uri | undefined>) | undefined;
 let inputBoxHandler:
-  | ((options?: unknown) => string | undefined | Promise<string | undefined>)
-  | undefined;
+  ((options?: unknown) => string | undefined | Promise<string | undefined>) | undefined;
 let messageHandler:
-  | ((level: 'info' | 'warn' | 'error', message: string, ...items: unknown[]) => unknown | Promise<unknown>)
+  | ((
+      level: 'info' | 'warn' | 'error',
+      message: string,
+      ...items: unknown[]
+    ) => unknown | Promise<unknown>)
   | undefined;
-let commandInterceptor: ((command: string, ...args: unknown[]) => unknown | Promise<unknown>) | undefined;
+let commandInterceptor:
+  ((command: string, ...args: unknown[]) => unknown | Promise<unknown>) | undefined;
 
 export function setMockQuickPickHandler(
   handler: ((items: unknown[], options?: unknown) => unknown | Promise<unknown>) | undefined,
@@ -661,7 +671,11 @@ export function setMockInputBoxHandler(
 
 export function setMockMessageHandler(
   handler:
-    | ((level: 'info' | 'warn' | 'error', message: string, ...items: unknown[]) => unknown | Promise<unknown>)
+    | ((
+        level: 'info' | 'warn' | 'error',
+        message: string,
+        ...items: unknown[]
+      ) => unknown | Promise<unknown>)
     | undefined,
 ): void {
   messageHandler = handler;
@@ -755,7 +769,9 @@ const workspace = {
       fileContents.delete(uriKey(uri));
       directories.delete(uriKey(uri));
     },
-    stat: async (uri: Uri): Promise<{ type: FileType; size: number; ctime: number; mtime: number }> => {
+    stat: async (
+      uri: Uri,
+    ): Promise<{ type: FileType; size: number; ctime: number; mtime: number }> => {
       const data = fileContents.get(uriKey(uri));
       if (data) {
         return { type: FileType.File, size: data.byteLength, ctime: 0, mtime: 0 };
@@ -799,11 +815,7 @@ const workspace = {
           workspaceFolderValue: scoped && key in scoped ? scoped[key] : undefined,
         };
       },
-      update: async (
-        key: string,
-        value: unknown,
-        target?: ConfigurationTarget,
-      ): Promise<void> => {
+      update: async (key: string, value: unknown, target?: ConfigurationTarget): Promise<void> => {
         const useScoped =
           Boolean(scopeKey) &&
           (target === ConfigurationTarget.WorkspaceFolder ||
@@ -860,9 +872,13 @@ const workspace = {
     createdWatchers.push(watcher);
     return watcher;
   },
-  openTextDocument: async (uriOrOptions: Uri | string | { content?: string; language?: string }): Promise<MockTextDocument> => {
+  openTextDocument: async (
+    uriOrOptions: Uri | string | { content?: string; language?: string },
+  ): Promise<MockTextDocument> => {
     if (uriOrOptions instanceof Uri) {
-      const existing = workspace.textDocuments.find((d) => d.uri.toString() === uriOrOptions.toString());
+      const existing = workspace.textDocuments.find(
+        (d) => d.uri.toString() === uriOrOptions.toString(),
+      );
       if (existing) {
         return existing;
       }
@@ -908,7 +924,10 @@ const window = {
   },
   withProgress: async <R>(
     _options: unknown,
-    task: (progress: { report: (value: unknown) => void }, token: CancellationTokenSource['token']) => Promise<R>,
+    task: (
+      progress: { report: (value: unknown) => void },
+      token: CancellationTokenSource['token'],
+    ) => Promise<R>,
   ): Promise<R> => {
     const cts = new CancellationTokenSource();
     return task({ report: () => undefined }, cts.token);
@@ -939,9 +958,7 @@ const window = {
     createdStatusBarItems.push(item);
     return item;
   },
-  onDidChangeActiveTextEditor: (
-    _listener: (e: unknown) => unknown,
-  ): Disposable => new Disposable(),
+  onDidChangeActiveTextEditor: (_listener: (e: unknown) => unknown): Disposable => new Disposable(),
   createOutputChannel: (name: string) => ({
     appendLine: (line: string): void => {
       recordedOutputLines.push(line);
@@ -964,7 +981,11 @@ const window = {
     const col = typeof showOptions === 'number' ? showOptions : showOptions.viewColumn;
     return createMockWebviewPanel(viewType, title, col, options);
   },
-  registerCustomEditorProvider: (viewType: string, provider: unknown, options?: unknown): Disposable => {
+  registerCustomEditorProvider: (
+    viewType: string,
+    provider: unknown,
+    options?: unknown,
+  ): Disposable => {
     registeredCustomEditors.set(viewType, { provider, options });
     return new Disposable(() => {
       registeredCustomEditors.delete(viewType);
@@ -999,10 +1020,7 @@ const commands = {
     }
     return undefined;
   },
-  registerCommand: (
-    id: string,
-    handler: (...args: unknown[]) => unknown,
-  ): Disposable => {
+  registerCommand: (id: string, handler: (...args: unknown[]) => unknown): Disposable => {
     registeredCommands.set(id, handler);
     return new Disposable(() => {
       registeredCommands.delete(id);
@@ -1045,9 +1063,7 @@ export interface MockExtensionContext {
   };
 }
 
-export function createMockExtensionContext(
-  extensionPath = process.cwd(),
-): MockExtensionContext {
+export function createMockExtensionContext(extensionPath = process.cwd()): MockExtensionContext {
   const wsMap = new Map<string, unknown>();
   const globalMap = new Map<string, unknown>();
   return {
@@ -1105,9 +1121,4 @@ export function resetVscodeMock(): void {
   env.remoteName = undefined;
 }
 
-export {
-  workspace,
-  window,
-  commands,
-  env,
-};
+export { workspace, window, commands, env };

@@ -1,10 +1,7 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import {
-  extractOutlineHeadings,
-  findLineStartOffset,
-} from '../../../utils/editor-assist';
+import { extractOutlineHeadings, findLineStartOffset } from '../../../utils/editor-assist';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
@@ -36,9 +33,7 @@ async function openOutlineJsdom(
   if (readonly) {
     await ctx.workspaceState.update(`readonly:${uri.toString()}`, true);
   }
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -73,18 +68,12 @@ async function openOutlineJsdom(
         if (msg.type === 'ready') {
           panel.webview.simulateReceiveMessage({ type: 'ready' });
         } else {
-          await provider.deliverWebviewMessageForTest(
-            uri,
-            msg as unknown as WebviewInboundMessage,
-          );
+          await provider.deliverWebviewMessageForTest(uri, msg as unknown as WebviewInboundMessage);
         }
       }
       await sleep(0);
       while (cursorFromHost < panel.webview.postedMessages.length) {
-        const out = panel.webview.postedMessages[cursorFromHost++] as Record<
-          string,
-          unknown
-        >;
+        const out = panel.webview.postedMessages[cursorFromHost++] as Record<string, unknown>;
         progressed = true;
         harness.sendHostMessage(out);
       }
@@ -202,7 +191,12 @@ suite('document-outline (TC-OUT-001–009)', () => {
 
   test('Outline refreshes on full docUpdated and tracks active heading on Source cursor move', async () => {
     const uri = vscode.Uri.file('/tmp/outline-sync.md');
-    const { harness } = await openOutlineJsdom(uri, '# First\n\nBody\n\n## Second\n\nTail', 'raw', false);
+    const { harness } = await openOutlineJsdom(
+      uri,
+      '# First\n\nBody\n\n## Second\n\nTail',
+      'raw',
+      false,
+    );
     try {
       const toggleBtn = harness.document.querySelector(
         '#mode-toolbar button[data-action="toggle-outline"]',
@@ -227,7 +221,11 @@ suite('document-outline (TC-OUT-001–009)', () => {
       const updatedDocJson = JSON.stringify({
         type: 'doc',
         content: [
-          { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Updated Heading' }] },
+          {
+            type: 'heading',
+            attrs: { level: 1 },
+            content: [{ type: 'text', text: 'Updated Heading' }],
+          },
         ],
       });
       harness.sendHostMessage({

@@ -1,10 +1,7 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import {
-  MAX_UNDO_HISTORY,
-  UndoGroupTracker,
-} from '../../../utils/undo-grouping';
+import { MAX_UNDO_HISTORY, UndoGroupTracker } from '../../../utils/undo-grouping';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
@@ -34,9 +31,7 @@ async function openProviderWithJsdom(
   mockVscode.setMockConfiguration('md-wysiwyg-editor', {
     defaultMode: editorMode === 'raw' ? 'source' : 'visual',
   });
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -71,18 +66,12 @@ async function openProviderWithJsdom(
         if (msg.type === 'ready') {
           panel.webview.simulateReceiveMessage({ type: 'ready' });
         } else {
-          await provider.deliverWebviewMessageForTest(
-            uri,
-            msg as unknown as WebviewInboundMessage,
-          );
+          await provider.deliverWebviewMessageForTest(uri, msg as unknown as WebviewInboundMessage);
         }
       }
       await sleep(0);
       while (cursorFromHost < panel.webview.postedMessages.length) {
-        const out = panel.webview.postedMessages[cursorFromHost++] as Record<
-          string,
-          unknown
-        >;
+        const out = panel.webview.postedMessages[cursorFromHost++] as Record<string, unknown>;
         progressed = true;
         harness.sendHostMessage(out);
       }
@@ -452,11 +441,7 @@ suite('undo-redo (single-source history, grouping, IME, Ctrl+Z)', () => {
 
   test('TC-UNDO-010: Source mode reverts to initial text on first Ctrl+Z and restores cursor', async () => {
     const uri = vscode.Uri.file('/w/raw-initial-undo.md');
-    const { doc, harness, flushBridge, panel } = await openProviderWithJsdom(
-      uri,
-      'alpha',
-      'raw',
-    );
+    const { doc, harness, flushBridge, panel } = await openProviderWithJsdom(uri, 'alpha', 'raw');
     try {
       const rawEl = harness.document.getElementById('raw-editor')! as unknown as {
         value: string;
@@ -535,20 +520,23 @@ suite('undo-redo (single-source history, grouping, IME, Ctrl+Z)', () => {
       rawEl.setSelectionRange(6, 6);
       assert.strictEqual(harness.document.body.getAttribute('data-mode'), 'raw');
 
-      const ev = new (harness.window.KeyboardEvent as new (
-        t: string,
-        init?: Record<string, unknown>,
-      ) => { defaultPrevented: boolean })(
-        'keydown',
-        {
-          bubbles: true,
-          cancelable: true,
-          key: 'Enter',
-          isComposing: true,
-        },
-      );
+      const ev = new (
+        harness.window.KeyboardEvent as new (
+          t: string,
+          init?: Record<string, unknown>,
+        ) => { defaultPrevented: boolean }
+      )('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key: 'Enter',
+        isComposing: true,
+      });
       rawEl.dispatchEvent(ev);
-      assert.strictEqual(ev.defaultPrevented, false, 'IME Enter must not trigger list auto-continue');
+      assert.strictEqual(
+        ev.defaultPrevented,
+        false,
+        'IME Enter must not trigger list auto-continue',
+      );
       assert.strictEqual(rawEl.value, '- item');
     } finally {
       harness.dispose();
@@ -656,18 +644,14 @@ suite('undo-redo (single-source history, grouping, IME, Ctrl+Z)', () => {
     );
     try {
       await providerUpdateVisual(harness, flushBridge, 'Hello changed', 'edit-1');
-      const countBefore = harness.postedMessages.filter(
-        (m) => m.type === 'requestUndo',
-      ).length;
+      const countBefore = harness.postedMessages.filter((m) => m.type === 'requestUndo').length;
 
       // Focus Find input -> Ctrl+Z must NOT emit requestUndo
       const findInput = harness.document.getElementById('find-input')!;
       findInput.focus();
       const evFind = harness.dispatchKeydown(findInput, { key: 'z', ctrlKey: true });
       assert.strictEqual(evFind.defaultPrevented, false);
-      const countAfterFind = harness.postedMessages.filter(
-        (m) => m.type === 'requestUndo',
-      ).length;
+      const countAfterFind = harness.postedMessages.filter((m) => m.type === 'requestUndo').length;
       assert.strictEqual(countAfterFind, countBefore);
 
       // Toggle readonly ON -> Ctrl+Z on editor must NOT undo

@@ -48,4 +48,3 @@ suite('Image numbering unit tests', () => {
     assert.strictEqual(isSafeImagePath('file:///a/b.md', 'img/image-0001'), false);
   });
 });
-

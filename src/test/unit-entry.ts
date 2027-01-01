@@ -41,7 +41,6 @@ import './suite/unit/table-csv-backlog-commands.test';
 import './suite/unit/editor-mode-config.test';
 import './suite/unit/table-rich-editing.test';
 
-
 import './suite/unit/image-rich-editing.test';
 import './suite/unit/marp-preview-manager.test';
 import './suite/unit/issue-31-compat-and-security.test';

@@ -8,10 +8,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { sanitizeMermaidSvg } from '../../../utils/mermaid-sanitize';
-import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { mountJsdomGlobals } from '../../helpers/webview-jsdom-harness';
 
 type MermaidThemeConfig = {
@@ -36,9 +33,9 @@ function mermaidPreviewAppendedBeforeSource(editorSrc: string): boolean {
   );
   const slice = nodeViewMatch?.[0] ?? editorSrc;
   const previewIdx = slice.indexOf("classList.add('mermaid-preview')");
-  const previewIdxAlt = slice.indexOf('classList.add("mermaid-preview")');
+  const previewIdxAlt = slice.indexOf("classList.add('mermaid-preview')");
   const sourceIdx = slice.indexOf("classList.add('mermaid-source')");
-  const sourceIdxAlt = slice.indexOf('classList.add("mermaid-source")');
+  const sourceIdxAlt = slice.indexOf("classList.add('mermaid-source')");
   const p = previewIdx >= 0 ? previewIdx : previewIdxAlt;
   const s = sourceIdx >= 0 ? sourceIdx : sourceIdxAlt;
   return p >= 0 && s >= 0 && p < s;
@@ -110,8 +107,7 @@ function hasZoomControls(editorSrc: string): boolean {
   const hasLabels =
     /aria-label\s*=\s*['"]Zoom in['"]/i.test(editorSrc) &&
     /aria-label\s*=\s*['"]Zoom out['"]/i.test(editorSrc);
-  const hasApi =
-    /zoomIn|zoomOut|mermaidZoom|applyViewportZoom|viewportScale/i.test(editorSrc);
+  const hasApi = /zoomIn|zoomOut|mermaidZoom|applyViewportZoom|viewportScale/i.test(editorSrc);
   return hasLabels || hasApi;
 }
 
@@ -151,7 +147,9 @@ function hasContainOnRerender(editorSrc: string): boolean {
 /** themeUpdated bulk re-render contain-fits the viewport again. */
 function hasScaleOneOnThemeUpdated(editorSrc: string, themeSrc: string): boolean {
   const joined = `${editorSrc}\n${themeSrc}`;
-  return /themeUpdated|handleThemeUpdated/i.test(joined) && hasContainFillOnRenderContract(editorSrc);
+  return (
+    /themeUpdated|handleThemeUpdated/i.test(joined) && hasContainFillOnRenderContract(editorSrc)
+  );
 }
 
 function hasViewportUiInNodeView(editorSrc: string): boolean {
@@ -186,8 +184,7 @@ function hasPresentationNonceReinject(editorSrc: string): boolean {
   const hasStyleInject =
     /createElement\(\s*['"]style['"]\s*\)/.test(editorSrc) ||
     /reinject.*[Ss]tyle|injectMermaid.*[Ss]tyle|applyMermaidPresentation/i.test(editorSrc);
-  const scopesPreview =
-    /\.mermaid-preview/.test(editorSrc) || /mermaid-preview/.test(editorSrc);
+  const scopesPreview = /\.mermaid-preview/.test(editorSrc) || /mermaid-preview/.test(editorSrc);
   return hasNonceAttr && hasStyleInject && scopesPreview;
 }
 
@@ -218,8 +215,9 @@ function hasCenterOnSmallerAxesContract(editorSrc: string, css: string): boolean
 
 /** Measure Host-nonce CSS matches density typography (font-size / family / line-height). */
 function hasMeasureLabelTypographyContract(editorSrc: string): boolean {
-  const hasFontSize =
-    /font-size:\s*\$\{MERMAID_DENSITY_FONT_SIZE\}|font-size:\s*16px/.test(editorSrc);
+  const hasFontSize = /font-size:\s*\$\{MERMAID_DENSITY_FONT_SIZE\}|font-size:\s*16px/.test(
+    editorSrc,
+  );
   const hasFontFamily =
     /font-family:\s*[^;]*trebuchet\s*ms/i.test(editorSrc) &&
     /font-family:\s*[^;]*verdana/i.test(editorSrc) &&
@@ -236,9 +234,8 @@ function hasZoomOriginViewportCenter(editorSrc: string, css: string): boolean {
     /transform-origin\s*:\s*(?:center|50%\s+50%|center\s+center)/i.test(joined) ||
     /transformOrigin\s*=\s*['"](?:center|50%)/i.test(editorSrc) ||
     /zoomOrigin|viewportCenter|pivot.*(?:center|viewport)/i.test(joined);
-  const canvasPinnedTopLeft = /\.mermaid-viewport-canvas[^{]*\{[^}]*transform-origin\s*:\s*0\s+0/i.test(
-    css,
-  );
+  const canvasPinnedTopLeft =
+    /\.mermaid-viewport-canvas[^{]*\{[^}]*transform-origin\s*:\s*0\s+0/i.test(css);
   return hasCenterOrigin && !canvasPinnedTopLeft;
 }
 
@@ -340,7 +337,9 @@ suite('mermaid-readable-viewport', () => {
   test('TC-003b: flowchart initialize passes wrappingWidth 200 and padding from config', () => {
     const editorSrc = readRepoFile('media/editor.ts');
     assert.ok(
-      /wrappingWidth\s*:\s*config\.flowchart\.wrappingWidth|wrappingWidth\s*:\s*200/.test(editorSrc),
+      /wrappingWidth\s*:\s*config\.flowchart\.wrappingWidth|wrappingWidth\s*:\s*200/.test(
+        editorSrc,
+      ),
       'both mermaid.initialize paths must pass flowchart.wrappingWidth (200)',
     );
     assert.ok(
@@ -395,7 +394,9 @@ suite('mermaid-readable-viewport', () => {
       'measure CSS must use Host-identical nonce (no style-src unsafe-inline)',
     );
     assert.ok(
-      !/style-src[^;]*unsafe-inline/.test(readRepoFile('src/providers/markdown-editor-provider.ts')),
+      !/style-src[^;]*unsafe-inline/.test(
+        readRepoFile('src/providers/markdown-editor-provider.ts'),
+      ),
       "must not add style-src 'unsafe-inline'",
     );
   });
@@ -587,8 +588,14 @@ suite('mermaid-readable-viewport', () => {
     const sanitized = runProductionSanitize(
       '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="80" height="40"><div xmlns="http://www.w3.org/1999/xhtml">Cause A</div></foreignObject><script>alert(1)</script><g onclick="evil()"></g></svg>',
     );
-    assert.ok(/<foreignObject/i.test(sanitized), 'sanitizeMermaidSvg must preserve foreignObject shell (AD-008)');
-    assert.ok(/Cause A/.test(sanitized), 'sanitizeMermaidSvg must preserve foreignObject XHTML label (HIP)');
+    assert.ok(
+      /<foreignObject/i.test(sanitized),
+      'sanitizeMermaidSvg must preserve foreignObject shell (AD-008)',
+    );
+    assert.ok(
+      /Cause A/.test(sanitized),
+      'sanitizeMermaidSvg must preserve foreignObject XHTML label (HIP)',
+    );
     assert.ok(!/<script\b/i.test(sanitized), 'sanitizeMermaidSvg must strip script tags');
     assert.ok(!/\son\w+\s*=/i.test(sanitized), 'sanitizeMermaidSvg must strip on* attributes');
 
@@ -756,7 +763,10 @@ suite('mermaid-readable-viewport', () => {
       'markdown-document must not own Mermaid viewport/display',
     );
     const themeSrc = readRepoFile('src/utils/mermaid-theme.ts');
-    assert.ok(/buildMermaidThemeConfig/.test(themeSrc), 'theme helper stays in display-layer utils');
+    assert.ok(
+      /buildMermaidThemeConfig/.test(themeSrc),
+      'theme helper stays in display-layer utils',
+    );
   });
 
   // --- mermaid-label-metrics (TC-MRV-024–027) ---
@@ -845,7 +855,9 @@ suite('mermaid-readable-viewport', () => {
       'measure CSS must use Host-identical nonce (no style-src unsafe-inline)',
     );
     assert.ok(
-      !/style-src[^;]*unsafe-inline/.test(readRepoFile('src/providers/markdown-editor-provider.ts')),
+      !/style-src[^;]*unsafe-inline/.test(
+        readRepoFile('src/providers/markdown-editor-provider.ts'),
+      ),
       "must not add style-src 'unsafe-inline'",
     );
   });
@@ -892,7 +904,9 @@ suite('mermaid-readable-viewport', () => {
       'editor.ts must define mermaidRenderQueue',
     );
     assert.ok(
-      /function\s+queueMermaidRender\s*<\s*T\s*>\s*\(task:\s*\(\)\s*=>\s*Promise<T>\)/.test(editorSrc),
+      /function\s+queueMermaidRender\s*<\s*T\s*>\s*\(task:\s*\(\)\s*=>\s*Promise<T>\)/.test(
+        editorSrc,
+      ),
       'editor.ts must declare queueMermaidRender function',
     );
     assert.ok(

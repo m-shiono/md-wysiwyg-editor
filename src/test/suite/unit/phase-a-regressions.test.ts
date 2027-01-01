@@ -35,14 +35,16 @@ suite('phase-a-regressions', () => {
 
   test('sanitizeHtml and sanitizeExportHtml neutralize arbitrarily nested <script> tags in linear time', () => {
     const deep4 = '<scr<scr<scr<script>ipt>ipt>ipt>alert(1)</scr</scr</scr</script>ipt>ipt>ipt>';
-    const deep20 =
-      '<scr'.repeat(20) + '<script>alert(1)</script>' + 'ipt>'.repeat(20);
+    const deep20 = '<scr'.repeat(20) + '<script>alert(1)</script>' + 'ipt>'.repeat(20);
     const mxsFoo = '<scr<foo>ipt>alert(1)</scr<foo>ipt>';
     for (const payload of [deep4, deep20, mxsFoo]) {
       assert.ok(!/<script\b/i.test(sanitizeHtml(payload)), sanitizeHtml(payload));
       assert.ok(!/<script\b/i.test(sanitizeExportHtml(payload)), sanitizeExportHtml(payload));
     }
-    assert.strictEqual(sanitizeHtml('<p>a</p><script>alert(1)</script><p>b</p>'), '<p>a</p><p>b</p>');
+    assert.strictEqual(
+      sanitizeHtml('<p>a</p><script>alert(1)</script><p>b</p>'),
+      '<p>a</p><p>b</p>',
+    );
   });
 
   test('splitRowCells handles thousands of unique backtick runs in linear time', () => {

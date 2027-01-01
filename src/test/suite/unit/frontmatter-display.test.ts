@@ -37,14 +37,10 @@ suite('frontmatter-display', () => {
     assert.ok(text.includes('name: test-skill'));
     assert.ok(text.includes('Line one'));
     const yamlAsHeading = doc.content.find(
-      (n) =>
-        n.type === 'heading' &&
-        flattenNodeText(n).includes('name: test-skill'),
+      (n) => n.type === 'heading' && flattenNodeText(n).includes('name: test-skill'),
     );
     assert.strictEqual(yamlAsHeading, undefined, 'YAML must not parse as a heading');
-    const workflow = doc.content.find(
-      (n) => n.type === 'heading' && n.attrs?.level === 2,
-    );
+    const workflow = doc.content.find((n) => n.type === 'heading' && n.attrs?.level === 2);
     assert.ok(workflow, 'body headings parse normally');
   });
 

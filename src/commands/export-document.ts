@@ -567,50 +567,53 @@ export function registerExportCommands(
 
   // Main Export Menu
   disposables.push(
-    vscode.commands.registerCommand('md-wysiwyg-editor.exportDocument', async (uri?: vscode.Uri) => {
-      const targetUri = getTargetUri(uri);
-      if (!targetUri) {
-        void vscode.window.showWarningMessage('Open a Markdown file first to export.');
-        return;
-      }
+    vscode.commands.registerCommand(
+      'md-wysiwyg-editor.exportDocument',
+      async (uri?: vscode.Uri) => {
+        const targetUri = getTargetUri(uri);
+        if (!targetUri) {
+          void vscode.window.showWarningMessage('Open a Markdown file first to export.');
+          return;
+        }
 
-      const options: Array<vscode.QuickPickItem & { command: string }> = [
-        {
-          label: '$(file-code) HTML',
-          description: 'Standalone HTML with embedded styles and images',
-          detail: 'No external tools required. Ideal for sharing and browser viewing.',
-          command: 'md-wysiwyg-editor.exportHtml',
-        },
-        {
-          label: '$(file-pdf) PDF',
-          description: 'PDF document via browser print or Marp CLI',
-          detail: 'High fidelity printable layout.',
-          command: 'md-wysiwyg-editor.exportPdf',
-        },
-        {
-          label: '$(file-text) DOCX (Word)',
-          description: 'Microsoft Word document via Pandoc',
-          detail: 'Requires Pandoc installed on your system.',
-          command: 'md-wysiwyg-editor.exportDocx',
-        },
-        {
-          label: '$(play) PPTX (PowerPoint)',
-          description: 'PowerPoint presentation via Marp',
-          detail: 'For Marp slide documents only (with marp: true).',
-          command: 'md-wysiwyg-editor.exportPptx',
-        },
-      ];
+        const options: Array<vscode.QuickPickItem & { command: string }> = [
+          {
+            label: '$(file-code) HTML',
+            description: 'Standalone HTML with embedded styles and images',
+            detail: 'No external tools required. Ideal for sharing and browser viewing.',
+            command: 'md-wysiwyg-editor.exportHtml',
+          },
+          {
+            label: '$(file-pdf) PDF',
+            description: 'PDF document via browser print or Marp CLI',
+            detail: 'High fidelity printable layout.',
+            command: 'md-wysiwyg-editor.exportPdf',
+          },
+          {
+            label: '$(file-text) DOCX (Word)',
+            description: 'Microsoft Word document via Pandoc',
+            detail: 'Requires Pandoc installed on your system.',
+            command: 'md-wysiwyg-editor.exportDocx',
+          },
+          {
+            label: '$(play) PPTX (PowerPoint)',
+            description: 'PowerPoint presentation via Marp',
+            detail: 'For Marp slide documents only (with marp: true).',
+            command: 'md-wysiwyg-editor.exportPptx',
+          },
+        ];
 
-      const selected = await vscode.window.showQuickPick(options, {
-        placeHolder: 'Select export format for current document',
-      });
+        const selected = await vscode.window.showQuickPick(options, {
+          placeHolder: 'Select export format for current document',
+        });
 
-      if (!selected) {
-        return;
-      }
+        if (!selected) {
+          return;
+        }
 
-      await vscode.commands.executeCommand(selected.command, targetUri);
-    }),
+        await vscode.commands.executeCommand(selected.command, targetUri);
+      },
+    ),
   );
 
   // 1. Export HTML
@@ -708,7 +711,9 @@ export function registerExportCommands(
       }
 
       if (targetUri.scheme !== 'file') {
-        void vscode.window.showWarningMessage('Save document to local disk before exporting to DOCX.');
+        void vscode.window.showWarningMessage(
+          'Save document to local disk before exporting to DOCX.',
+        );
         return;
       }
 
@@ -762,7 +767,9 @@ export function registerExportCommands(
       }
 
       if (targetUri.scheme !== 'file') {
-        void vscode.window.showWarningMessage('Save document to local disk before exporting to PPTX.');
+        void vscode.window.showWarningMessage(
+          'Save document to local disk before exporting to PPTX.',
+        );
         return;
       }
 

@@ -30,9 +30,7 @@ async function openProviderWithJsdom(
   mockVscode.setMockConfiguration('md-wysiwyg-editor', {
     defaultMode: editorMode === 'raw' ? 'source' : 'visual',
   });
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -67,18 +65,12 @@ async function openProviderWithJsdom(
         if (msg.type === 'ready') {
           panel.webview.simulateReceiveMessage({ type: 'ready' });
         } else {
-          await provider.deliverWebviewMessageForTest(
-            uri,
-            msg as unknown as WebviewInboundMessage,
-          );
+          await provider.deliverWebviewMessageForTest(uri, msg as unknown as WebviewInboundMessage);
         }
       }
       await sleep(0);
       while (cursorFromHost < panel.webview.postedMessages.length) {
-        const out = panel.webview.postedMessages[cursorFromHost++] as Record<
-          string,
-          unknown
-        >;
+        const out = panel.webview.postedMessages[cursorFromHost++] as Record<string, unknown>;
         progressed = true;
         harness.sendHostMessage(out);
       }
@@ -163,8 +155,11 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
 
   test('TC-SMSR-001: immediate saveCustomDocument within 250ms debounce persists latest Source edit', async () => {
     const uri = vscode.Uri.file('/w/immediate-save-raw.md');
-    const { provider, doc, panel, harness, runWithLiveBridge } =
-      await openProviderWithJsdom(uri, '# Original\n', 'raw');
+    const { provider, doc, panel, harness, runWithLiveBridge } = await openProviderWithJsdom(
+      uri,
+      '# Original\n',
+      'raw',
+    );
     try {
       const raw = harness.document.getElementById('raw-editor')! as unknown as {
         value: string;
@@ -183,9 +178,7 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
       });
 
       // Save immediately before 250ms debounce timer fires
-      await runWithLiveBridge(() =>
-        provider.saveCustomDocument(doc, makeCancellationToken()),
-      );
+      await runWithLiveBridge(() => provider.saveCustomDocument(doc, makeCancellationToken()));
 
       const saved = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
       assert.strictEqual(saved, '# Updated Immediately\n');
@@ -214,9 +207,7 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
       dispatchComposition(harness.window, raw, 'compositionstart', '');
       raw.value = 'Before 日本語\n';
       // Simulate lost compositionend followed by save handshake
-      await runWithLiveBridge(() =>
-        provider.saveCustomDocument(doc, makeCancellationToken()),
-      );
+      await runWithLiveBridge(() => provider.saveCustomDocument(doc, makeCancellationToken()));
       const savedFirst = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
       assert.strictEqual(savedFirst, 'Before 日本語\n');
 
@@ -245,7 +236,11 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
       const visualJson = JSON.stringify({
         type: 'doc',
         content: [
-          { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'From Visual' }] },
+          {
+            type: 'heading',
+            attrs: { level: 1 },
+            content: [{ type: 'text', text: 'From Visual' }],
+          },
         ],
       });
       await provider.deliverWebviewMessageForTest(uri, {
@@ -283,9 +278,7 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
         inputType: 'insertText',
         data: 'e',
       });
-      await runWithLiveBridge(() =>
-        provider.saveCustomDocument(doc, makeCancellationToken()),
-      );
+      await runWithLiveBridge(() => provider.saveCustomDocument(doc, makeCancellationToken()));
       const saved = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
       assert.strictEqual(saved, '# From Visual\n\nAnd Source\n');
     } finally {
@@ -304,15 +297,16 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
     assert.strictEqual(doc.applyRawSource(updatedRaw, 'Raw edit'), true);
 
     setSerializeFailureMock(true);
-    await assert.rejects(
-      () => doc.save(makeCancellationToken()),
-      /serialize failure/i,
-    );
+    await assert.rejects(() => doc.save(makeCancellationToken()), /serialize failure/i);
     setSerializeFailureMock(false);
 
     await doc.save(makeCancellationToken());
     const written = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-    assert.strictEqual(written, updatedRaw, 'raw source formatting and CRLF must be preserved on save');
+    assert.strictEqual(
+      written,
+      updatedRaw,
+      'raw source formatting and CRLF must be preserved on save',
+    );
     assert.strictEqual(doc.isDirty, false);
     doc.dispose();
   });
@@ -326,10 +320,18 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
     const restored = await MarkdownDocument.create(uri, backupUri.toString());
     assert.ok(restored);
     assert.strictEqual(restored!.markdownText, '# Unsaved Backup Version\n');
-    assert.strictEqual(restored!.isDirty, true, 'restored backup differing from disk must be dirty');
+    assert.strictEqual(
+      restored!.isDirty,
+      true,
+      'restored backup differing from disk must be dirty',
+    );
 
     const reloaded = await restored!.reloadFromDisk();
-    assert.strictEqual(reloaded, false, 'dirty restored backup must not be overwritten by reloadFromDisk');
+    assert.strictEqual(
+      reloaded,
+      false,
+      'dirty restored backup must not be overwritten by reloadFromDisk',
+    );
     assert.strictEqual(restored!.markdownText, '# Unsaved Backup Version\n');
 
     // backupCustomDocument delete() removes backup file
@@ -417,10 +419,11 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
       const raw = harness.document.getElementById('raw-editor')!;
       const before = harness.postedMessages.filter((m) => m.type === 'requestUndo').length;
 
-      const EventCtor = (
-        (harness.window as unknown as Record<string, unknown>).InputEvent ??
-        harness.window.Event
-      ) as new (t: string, opts?: Record<string, unknown>) => { defaultPrevented: boolean };
+      const EventCtor = ((harness.window as unknown as Record<string, unknown>).InputEvent ??
+        harness.window.Event) as new (
+        t: string,
+        opts?: Record<string, unknown>,
+      ) => { defaultPrevented: boolean };
       const ev = new EventCtor('beforeinput', {
         bubbles: true,
         cancelable: true,
@@ -476,7 +479,11 @@ suite('save-and-mode-sync-regression (prevent backdating & history desync)', () 
 
     // Only one document subscription should be registered (no double onDidChangeCustomDocument)
     doc.applyRawSource('# Shared Edit 1\n', 'Raw edit');
-    assert.strictEqual(changeEvents.length, 1, 'two panels for same URI must not double-fire custom document edits');
+    assert.strictEqual(
+      changeEvents.length,
+      1,
+      'two panels for same URI must not double-fire custom document edits',
+    );
 
     // Dispose panelA -> panelB and document must remain open and synced
     panelA.dispose();

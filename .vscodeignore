@@ -30,3 +30,6 @@ CLAUDE.md
 !media/katex.min.css
 !media/fonts/**
 **/*.map
+.prettierrc.json
+.git-blame-ignore-revs
+knip.json

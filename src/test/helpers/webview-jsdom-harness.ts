@@ -35,7 +35,14 @@ export interface DomElementLike {
   focus: () => void;
   blur: () => void;
   setSelectionRange?: (start: number, end: number) => void;
-  getBoundingClientRect: () => { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  getBoundingClientRect: () => {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    width: number;
+    height: number;
+  };
 }
 
 export interface DomDocumentLike {
@@ -51,8 +58,14 @@ export interface DomDocumentLike {
 export interface DomWindowLike {
   document: DomDocumentLike;
   Event: new (type: string, init?: Record<string, unknown>) => unknown;
-  KeyboardEvent: new (type: string, init?: Record<string, unknown>) => { defaultPrevented: boolean } & Record<string, unknown>;
-  MouseEvent: new (type: string, init?: Record<string, unknown>) => { defaultPrevented: boolean } & Record<string, unknown>;
+  KeyboardEvent: new (
+    type: string,
+    init?: Record<string, unknown>,
+  ) => { defaultPrevented: boolean } & Record<string, unknown>;
+  MouseEvent: new (
+    type: string,
+    init?: Record<string, unknown>,
+  ) => { defaultPrevented: boolean } & Record<string, unknown>;
   MessageEvent: new (type: string, init?: Record<string, unknown>) => unknown;
   dispatchEvent: (event: unknown) => boolean;
   close: () => void;
@@ -65,7 +78,14 @@ export interface WebviewHarness {
   sendHostMessage: (message: Record<string, unknown>) => void;
   dispatchKeydown: (
     target: DomElementLike | DomDocumentLike,
-    init: { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean },
+    init: {
+      key: string;
+      code?: string;
+      ctrlKey?: boolean;
+      metaKey?: boolean;
+      shiftKey?: boolean;
+      altKey?: boolean;
+    },
   ) => { defaultPrevented: boolean };
   dispose: () => void;
 }
@@ -243,7 +263,10 @@ export function bootEditorWebviewInJsdom(options?: {
   };
 }): WebviewHarness {
   const { JSDOM } = require('jsdom') as {
-    JSDOM: new (html: string, cfg?: Record<string, unknown>) => {
+    JSDOM: new (
+      html: string,
+      cfg?: Record<string, unknown>,
+    ) => {
       window: DomWindowLike & Record<string, unknown>;
       getInternalVMContext: () => vm.Context;
     };
@@ -330,7 +353,10 @@ export function mountJsdomGlobals(html?: string): {
   dispose: () => void;
 } {
   const { JSDOM } = require('jsdom') as {
-    JSDOM: new (html: string, cfg?: Record<string, unknown>) => {
+    JSDOM: new (
+      html: string,
+      cfg?: Record<string, unknown>,
+    ) => {
       window: DomWindowLike & Record<string, unknown>;
     };
   };

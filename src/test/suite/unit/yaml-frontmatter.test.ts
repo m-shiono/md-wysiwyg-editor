@@ -1,8 +1,5 @@
 import * as assert from 'assert';
-import {
-  joinYamlFrontmatter,
-  splitYamlFrontmatter,
-} from '../../../utils/yaml-frontmatter';
+import { joinYamlFrontmatter, splitYamlFrontmatter } from '../../../utils/yaml-frontmatter';
 
 suite('yaml-frontmatter', () => {
   test('splitYamlFrontmatter extracts leading fence and body', () => {

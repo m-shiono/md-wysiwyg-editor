@@ -13,10 +13,7 @@ import {
   decodeBasicHtmlEntities,
 } from '../../../utils/sanitize';
 import { calculateStringWidth } from '../../../utils/table-formatter';
-import {
-  csvToMarkdownTable,
-  markdownTableToCsv,
-} from '../../../utils/csv-converter';
+import { csvToMarkdownTable, markdownTableToCsv } from '../../../utils/csv-converter';
 import { backlogToMarkdown } from '../../../utils/backlog-converter';
 import { updateOrInsertTableOfContents } from '../../../utils/editor-assist';
 import { parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
@@ -29,8 +26,32 @@ const joined = (tokens: readonly string[], max: number) => (rng: Prng) =>
   arb.array(arb.oneOf(tokens), 0, max)(rng).join('');
 
 const HTML_TOKENS = [
-  '<', '>', '/', 'a', 'p', '.', '`', '=', '"', "'", ' ', 'x', 'onclick', 'onerror',
-  '!', '-', '--', '&', '<!--', '-->', '--!>', '<a', '</', 'script', 'svg', '\n',
+  '<',
+  '>',
+  '/',
+  'a',
+  'p',
+  '.',
+  '`',
+  '=',
+  '"',
+  "'",
+  ' ',
+  'x',
+  'onclick',
+  'onerror',
+  '!',
+  '-',
+  '--',
+  '&',
+  '<!--',
+  '-->',
+  '--!>',
+  '<a',
+  '</',
+  'script',
+  'svg',
+  '\n',
 ];
 const SANITIZERS = [sanitizeHtml, sanitizeExportHtml, sanitizeMarpHtml];
 
@@ -105,7 +126,10 @@ suite('bug regression properties', () => {
       arb.array(arb.tuple(cell, cell), 2, 4),
       (rows) => {
         // Shrinking may produce rows outside the generator; only 2x2+ applies.
-        if (rows.length < 2 || rows.some((r) => r?.length !== 2 || r.some((c) => !/^x.*x$/s.test(c)))) {
+        if (
+          rows.length < 2 ||
+          rows.some((r) => r?.length !== 2 || r.some((c) => !/^x.*x$/s.test(c)))
+        ) {
           return;
         }
         const csv = rows.map((r) => r.join(',')).join('\n');
@@ -135,7 +159,10 @@ suite('bug regression properties', () => {
   test('combining marks never change the display width', () => {
     assertProperty(
       'zero width marks',
-      arb.tuple(joined(['a', '日', 'か', ' '], 8), joined(['\u0301', '\u3099', '\u200d', '\ufe0f'], 4)),
+      arb.tuple(
+        joined(['a', '日', 'か', ' '], 8),
+        joined(['\u0301', '\u3099', '\u200d', '\ufe0f'], 4),
+      ),
       ([base, marks]) => {
         assert.strictEqual(calculateStringWidth(base + marks), calculateStringWidth(base));
       },
@@ -145,7 +172,10 @@ suite('bug regression properties', () => {
   test('Marp sanitizing keeps class on the tags KaTeX and highlight.js use', () => {
     assertProperty(
       'class preserved',
-      arb.tuple(arb.oneOf(['span', 'code', 'pre', 'div', 'p', 'section']), arb.stringFrom('abc-', 1, 8)),
+      arb.tuple(
+        arb.oneOf(['span', 'code', 'pre', 'div', 'p', 'section']),
+        arb.stringFrom('abc-', 1, 8),
+      ),
       ([tag, cls]) => {
         const html = `<${tag} class="${cls}">t</${tag}>`;
         assert.strictEqual(sanitizeMarpHtml(html), html);
@@ -183,11 +213,18 @@ suite('bug regression properties', () => {
   test('a visual update that changes nothing never dirties the document', () => {
     assertProperty(
       'no-op update stays clean',
-      arb.array(arb.oneOf(['# T', 'a  \nb', '* item', '__b__', 'Title\n===', '| a |\n|-|\n| 1 |']), 1, 5),
+      arb.array(
+        arb.oneOf(['# T', 'a  \nb', '* item', '__b__', 'Title\n===', '| a |\n|-|\n| 1 |']),
+        1,
+        5,
+      ),
       (blocks) => {
         const source = blocks.join('\n\n');
         // The constructor is private; build the document from bytes without file I/O.
-        const Ctor = MarkdownDocument as unknown as new (u: vscode.Uri, d: Uint8Array) => MarkdownDocument;
+        const Ctor = MarkdownDocument as unknown as new (
+          u: vscode.Uri,
+          d: Uint8Array,
+        ) => MarkdownDocument;
         const doc = new Ctor(vscode.Uri.file('/tmp/noop.md'), Buffer.from(source));
         doc.updateFromJson(doc.docJson);
         assert.strictEqual(doc.isDirty, false);

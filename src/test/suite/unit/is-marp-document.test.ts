@@ -3,10 +3,7 @@ import { isMarpDocument } from '../../../utils/is-marp-document';
 
 suite('is-marp-document (splitYamlFrontmatter integration)', () => {
   test('returns true when front matter contains marp: true', () => {
-    assert.strictEqual(
-      isMarpDocument('---\nmarp: true\n---\n\n# Slide\n'),
-      true,
-    );
+    assert.strictEqual(isMarpDocument('---\nmarp: true\n---\n\n# Slide\n'), true);
     assert.strictEqual(
       isMarpDocument('---\nmarp: true\n---'),
       true,

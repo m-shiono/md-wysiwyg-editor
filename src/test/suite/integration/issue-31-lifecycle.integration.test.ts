@@ -3,10 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import {
-  getExtensionContext,
-  getMarkdownEditorProvider,
-} from '../../../utils/extension-hooks';
+import { getExtensionContext, getMarkdownEditorProvider } from '../../../utils/extension-hooks';
 import { isReadonly, setReadonly } from '../../../utils/readonly-state';
 import { getWebviewCspContent } from '../../helpers/test-utils';
 import { waitFor } from '../../helpers/test-utils';
@@ -342,11 +339,12 @@ suite('Issue #31 Real Extension Host Lifecycle & Webview Tests', () => {
 
     const origShowError = vscode.window.showErrorMessage;
     const shownErrors: string[] = [];
-    (vscode.window as unknown as { showErrorMessage: (m: string) => Promise<unknown> }).showErrorMessage =
-      async (m: string) => {
-        shownErrors.push(m);
-        return undefined;
-      };
+    (
+      vscode.window as unknown as { showErrorMessage: (m: string) => Promise<unknown> }
+    ).showErrorMessage = async (m: string) => {
+      shownErrors.push(m);
+      return undefined;
+    };
 
     try {
       await openCustomEditor(provider, uri);
@@ -386,8 +384,15 @@ suite('Issue #31 Real Extension Host Lifecycle & Webview Tests', () => {
         'TC-I31-009: getWebviewDiagnosticForTest required to verify real Chromium Mermaid ESM dynamic import under CSP',
       );
       const diag = await provider.getWebviewDiagnosticForTest(uri, 12000);
-      assert.strictEqual(diag.mermaidErrors.length, 0, `Mermaid errors: ${diag.mermaidErrors.join('; ')}`);
-      assert.ok(diag.mermaidSvgCount >= 1, 'Expected at least 1 rendered Mermaid <svg> in real Webview');
+      assert.strictEqual(
+        diag.mermaidErrors.length,
+        0,
+        `Mermaid errors: ${diag.mermaidErrors.join('; ')}`,
+      );
+      assert.ok(
+        diag.mermaidSvgCount >= 1,
+        'Expected at least 1 rendered Mermaid <svg> in real Webview',
+      );
     } finally {
       await cleanupWorkspaceEditors(provider, [uri], tmpDir);
     }
@@ -417,7 +422,11 @@ suite('Issue #31 Real Extension Host Lifecycle & Webview Tests', () => {
         'TC-I31-010: getWebviewDiagnosticForTest required to verify real Chromium ELK ESM chunk import under CSP',
       );
       const diag = await provider.getWebviewDiagnosticForTest(uri, 12000);
-      assert.strictEqual(diag.mermaidErrors.length, 0, `ELK errors: ${diag.mermaidErrors.join('; ')}`);
+      assert.strictEqual(
+        diag.mermaidErrors.length,
+        0,
+        `ELK errors: ${diag.mermaidErrors.join('; ')}`,
+      );
       assert.ok(diag.mermaidSvgCount >= 1, 'Expected rendered ELK Mermaid <svg> in real Webview');
     } finally {
       await cleanupWorkspaceEditors(provider, [uri], tmpDir);

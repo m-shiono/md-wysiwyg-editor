@@ -76,4 +76,3 @@ suite('Extension integration tests', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
-

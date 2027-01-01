@@ -4,7 +4,11 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { convertTableToGfmAtIndex } from '../../../utils/table-convert';
-import { docToJson, parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
+import {
+  docToJson,
+  parseMarkdown,
+  serializeMarkdown,
+} from '../../../serializers/markdown-serializer';
 
 type VscodeTestShim = typeof vscode & {
   setMockFile: (uri: vscode.Uri, content: string) => void;
@@ -114,7 +118,13 @@ suite('MarkdownDocument content-change signaling', () => {
       for (const row of table.content) {
         if (row.content) {
           for (const cell of row.content) {
-            cell.attrs = { ...(cell.attrs ?? {}), colspan: 1, rowspan: 1, colwidth: null, align: null };
+            cell.attrs = {
+              ...(cell.attrs ?? {}),
+              colspan: 1,
+              rowspan: 1,
+              colwidth: null,
+              align: null,
+            };
           }
         }
       }
@@ -123,7 +133,11 @@ suite('MarkdownDocument content-change signaling', () => {
 
     doc.updateDoc(next, 'Edit', { syncWebview: false });
 
-    assert.strictEqual(dirtyEvents, 0, 'must not fire onDidChange when serialized markdown is unchanged');
+    assert.strictEqual(
+      dirtyEvents,
+      0,
+      'must not fire onDidChange when serialized markdown is unchanged',
+    );
     assert.strictEqual(doc.isDirty, false, 'document must remain clean');
     doc.dispose();
   });
@@ -153,7 +167,9 @@ suite('MarkdownDocument content-change signaling', () => {
     });
 
     // 1. Substantive raw change
-    const rawSuccess = doc.applyRawSource('# Title\n\nHello world\n', 'Raw edit', { syncWebview: false });
+    const rawSuccess = doc.applyRawSource('# Title\n\nHello world\n', 'Raw edit', {
+      syncWebview: false,
+    });
     assert.strictEqual(rawSuccess, true);
     assert.strictEqual(dirtyEvents, 1, 'must fire onDidChange when raw markdown is changed');
     assert.strictEqual(doc.isDirty, true, 'document must become dirty');

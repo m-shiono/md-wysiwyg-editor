@@ -41,7 +41,7 @@ export function sleep(ms: number): Promise<void> {
 export async function waitFor(
   predicate: () => boolean | Promise<boolean>,
   timeoutMs: number = 5000,
-  intervalMs: number = 50
+  intervalMs: number = 50,
 ): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -67,9 +67,9 @@ export function safeSanitizeSvg(svg: string, options?: Record<string, unknown>):
   try {
     (globalThis as Record<string, unknown>).window = dom.window;
     (globalThis as Record<string, unknown>).document = dom.window.document;
-    const createDOMPurify = require('dompurify') as (
-      win: object
-    ) => { sanitize: (dirty: string, cfg?: Record<string, unknown>) => string };
+    const createDOMPurify = require('dompurify') as (win: object) => {
+      sanitize: (dirty: string, cfg?: Record<string, unknown>) => string;
+    };
     const purify = createDOMPurify(dom.window);
     return purify.sanitize(svg, options);
   } finally {
