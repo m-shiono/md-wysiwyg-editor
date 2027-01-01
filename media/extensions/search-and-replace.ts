@@ -63,7 +63,7 @@ export function findMatchesInDoc(
   doc.descendants((node, pos) => {
     if (node.isText && node.text) {
       regex.lastIndex = 0;
-      let match: RegExpExecArray | null = null;
+      let match: RegExpExecArray | null;
       while ((match = regex.exec(node.text)) !== null) {
         if (match[0].length === 0) {
           advanceRegexLastIndex(regex, node.text);

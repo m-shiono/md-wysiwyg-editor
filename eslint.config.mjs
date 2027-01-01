@@ -49,6 +49,20 @@ export default [
     },
   },
   {
-    ignores: ['dist/**', 'out/**', 'media/**', 'node_modules/**'],
+    files: ['media/**/*.ts'],
+    languageOptions: {
+      parser: tsparser,
+      parserOptions: { ecmaVersion: 2022, sourceType: 'module' },
+    },
+    plugins: { '@typescript-eslint': tseslint },
+    rules: {
+      // 型チェック (tsconfig.media.json) が未定義の参照を検出する。
+      'no-undef': 'off',
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    ignores: ['dist/**', 'out/**', 'media/**/*.js', 'node_modules/**'],
   },
 ];

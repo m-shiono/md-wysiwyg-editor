@@ -123,7 +123,7 @@ export class RawSearchAdapter implements SearchAdapter {
     }
 
     const text = this.textarea.value;
-    let match: RegExpExecArray | null = null;
+    let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
       if (match[0].length === 0) {
         advanceRegexLastIndex(regex, text);
@@ -580,7 +580,7 @@ export class MarpSearchAdapter implements SearchAdapter {
     for (const node of textNodes) {
       const text = node.textContent ?? "";
       regex.lastIndex = 0;
-      let match: RegExpExecArray | null = null;
+      let match: RegExpExecArray | null;
       let lastIndex = 0;
       const fragments: Node[] = [];
 
