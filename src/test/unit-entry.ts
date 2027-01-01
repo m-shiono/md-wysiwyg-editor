@@ -59,3 +59,5 @@ import './suite/unit/phase-a-regressions.test';
 import './suite/unit/properties.test';
 import './suite/unit/tier1-enhancements.test';
 import './suite/unit/bug-regressions-properties.test';
+import './suite/unit/message-guards.test';
+import './suite/unit/markdown-golden.test';

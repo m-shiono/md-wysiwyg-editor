@@ -281,4 +281,11 @@ suite('bug regression properties', () => {
       { runs: 100 },
     );
   });
+
+  test('an unclosed fence inside a preserved block does not grow on each save', () => {
+    for (const input of ['```js {1}\na\n', '3. ```', '```- ^\n\n']) {
+      const once = serializeMarkdown(parseMarkdown(input));
+      assert.strictEqual(serializeMarkdown(parseMarkdown(once)), once, JSON.stringify(input));
+    }
+  });
 });
