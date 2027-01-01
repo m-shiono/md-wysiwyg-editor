@@ -619,9 +619,7 @@ export class MarpSearchAdapter implements SearchAdapter {
       if (jumpToMatch) {
         this.highlightCurrent();
       } else {
-        this.matches.forEach((el, idx) => {
-          el.classList.toggle("find-highlight-current", idx === 0);
-        });
+        this.toggleCurrentHighlight(0);
       }
     }
 
@@ -651,10 +649,14 @@ export class MarpSearchAdapter implements SearchAdapter {
     return this.stepIndex(-1);
   }
 
-  private highlightCurrent(): void {
+  private toggleCurrentHighlight(activeIndex: number): void {
     this.matches.forEach((el, idx) => {
-      el.classList.toggle("find-highlight-current", idx === this.currentIndex);
+      el.classList.toggle("find-highlight-current", idx === activeIndex);
     });
+  }
+
+  private highlightCurrent(): void {
+    this.toggleCurrentHighlight(this.currentIndex);
     if (this.currentIndex >= 0 && this.currentIndex < this.matches.length) {
       this.matches[this.currentIndex].scrollIntoView({
         behavior: "smooth",

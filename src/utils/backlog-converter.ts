@@ -12,6 +12,7 @@ import {
   parseDelimiterAlignment,
   formatDelimiterCell,
 } from './table-formatter';
+import { stepCodeFenceState, type CodeFenceState } from './editor-assist';
 
 /**
  * Convert a Markdown table to Backlog table syntax.
@@ -35,8 +36,8 @@ export function markdownTableToBacklogTable(markdownTableText: string): string {
     }
   }
 
-  const rawRows: string[][] = lines.map(splitRowCells);
-  const colCount = Math.max(...rawRows.map((r) => r.length), 1);
+  const rawRows: string[][] = padMatrixColumns(lines.map(splitRowCells), 1);
+  const colCount = rawRows[0].length;
 
   // Column alignments
   const alignments: ('left' | 'center' | 'right' | 'none')[] = [];
@@ -59,10 +60,6 @@ export function markdownTableToBacklogTable(markdownTableText: string): string {
       continue;
     }
     const row = rawRows[r];
-    // Pad row if needed
-    while (row.length < colCount) {
-      row.push('');
-    }
 
     if (!isHeaderDone) {
       // First non-delimiter row is header in Backlog
@@ -208,11 +205,12 @@ export function backlogTableToMarkdownTable(backlogTableText: string): string {
     }
   }
 
-  const colCount = Math.max(
-    headerRowCells.length,
-    ...dataRows.map((r) => r.length),
-    1
-  );
+  let colCount = Math.max(headerRowCells.length, 1);
+  for (const r of dataRows) {
+    if (r.length > colCount) {
+      colCount = r.length;
+    }
+  }
 
   const [paddedHeader, ...normalizedDataRows] = padMatrixColumns(
     [headerRowCells, ...dataRows],
@@ -243,8 +241,7 @@ export function markdownToBacklog(markdownText: string): string {
   const lines = markdownText.split(/\r?\n/);
   const resultLines: string[] = [];
 
-  let fenceChar: '`' | '~' | null = null;
-  let fenceLen = 0;
+  let fenceState: CodeFenceState = null;
   let inTable = false;
   const tableLines: string[] = [];
   let inQuote = false;
@@ -272,29 +269,21 @@ export function markdownToBacklog(markdownText: string): string {
     const line = lines[i];
 
     // 1. Code blocks: ```lang ... ``` or ~~~lang ... ~~~ -> {code:lang} ... {/code}
-    const trimmed = line.trim();
-    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
-    if (fenceMatch) {
-      const ch = fenceMatch[1][0] as '`' | '~';
-      const len = fenceMatch[1].length;
-      if (fenceChar === null) {
+    const stepped = stepCodeFenceState(line, fenceState);
+    if (stepped.isFenceLine) {
+      if (fenceState === null) {
         flushTable();
         flushQuote();
-        fenceChar = ch;
-        fenceLen = len;
-        const codeBlockLang = fenceMatch[2].trim();
+        const codeBlockLang = line.trim().replace(/^(?:`{3,}|~{3,})/, '').trim();
         resultLines.push(codeBlockLang ? `{code:${codeBlockLang}}` : '{code}');
-        continue;
-      }
-      if (ch === fenceChar && len >= fenceLen && fenceMatch[2].trim() === '') {
-        fenceChar = null;
-        fenceLen = 0;
+      } else {
         resultLines.push('{/code}');
-        continue;
       }
+      fenceState = stepped.next;
+      continue;
     }
 
-    if (fenceChar !== null) {
+    if (fenceState !== null) {
       resultLines.push(line);
       continue;
     }

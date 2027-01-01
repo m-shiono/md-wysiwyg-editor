@@ -22,9 +22,9 @@ function getLineBounds(text: string, cursorOffset: number): { lineStart: number;
   return { lineStart, lineEnd, currentLine: text.slice(lineStart, lineEnd) };
 }
 
-type CodeFenceState = { char: '`' | '~'; len: number } | null;
+export type CodeFenceState = { char: '`' | '~'; len: number } | null;
 
-function stepCodeFenceState(line: string, state: CodeFenceState): { next: CodeFenceState; isFenceLine: boolean } {
+export function stepCodeFenceState(line: string, state: CodeFenceState): { next: CodeFenceState; isFenceLine: boolean } {
   const trimmed = line.trim();
   const match = trimmed.match(/^(`{3,}|~{3,})/);
   if (!match) {
@@ -449,7 +449,6 @@ export function isOffsetInsideCodeFence(text: string, offset: number): boolean {
  */
 export function updateOrInsertTableOfContents(markdown: string): string {
   const tocBlock = generateTableOfContents(markdown);
-  const tocRegex = /<!--\s*TOC\s*-->[\s\S]*?<!--\s*\/TOC\s*-->/i;
 
   // Locate an existing TOC marker block outside CommonMark fenced code blocks
   let matchStart = -1;
@@ -510,10 +509,6 @@ export function updateOrInsertTableOfContents(markdown: string): string {
 
   if (matchStart >= 0 && matchEnd >= matchStart) {
     return markdown.slice(0, matchStart) + tocBlock + markdown.slice(matchEnd);
-  }
-  // Defensive fallback only if no fenced code block exists
-  if (fenceState === null && !/^\s*(?:`{3,}|~{3,})/m.test(markdown) && tocRegex.test(markdown)) {
-    return markdown.replace(tocRegex, () => tocBlock);
   }
 
   // If no TOC exists, insert at the beginning (or after YAML frontmatter)

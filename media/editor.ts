@@ -3718,6 +3718,22 @@ function updateContextMenuCopyButtons(menu: HTMLElement, hasSelection: boolean):
   });
 }
 
+function bindCopyOpMenuItems(menuEl: HTMLElement, closeMenu: () => void): void {
+  menuEl.querySelectorAll("[data-copy-op]").forEach((item) => {
+    item.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const op = (item as HTMLElement).getAttribute("data-copy-op");
+      const snapshot = pendingContextMenuPayload;
+      closeMenu();
+      if (op === "plain") {
+        void copySelectionToClipboard(true, snapshot);
+      } else if (op === "rich") {
+        void copySelectionToClipboard(false, snapshot);
+      }
+    });
+  });
+}
+
 function attachClipboardShortcuts(): void {
   if (document.body.dataset.clipboardShortcutsBound === "1") {
     return;
@@ -3750,19 +3766,7 @@ function attachClipboardShortcuts(): void {
     selectionMenu.addEventListener("mousedown", (event) => {
       event.preventDefault();
     });
-    selectionMenu.querySelectorAll("[data-copy-op]").forEach((item) => {
-      item.addEventListener("click", (event) => {
-        event.stopPropagation();
-        const op = (item as HTMLElement).getAttribute("data-copy-op");
-        const snapshot = pendingContextMenuPayload;
-        closeSelectionContextMenu();
-        if (op === "plain") {
-          void copySelectionToClipboard(true, snapshot);
-        } else if (op === "rich") {
-          void copySelectionToClipboard(false, snapshot);
-        }
-      });
-    });
+    bindCopyOpMenuItems(selectionMenu, closeSelectionContextMenu);
   }
 
   document.addEventListener("contextmenu", (event: MouseEvent) => {
@@ -4852,6 +4856,24 @@ function applyExternalDoc(
   try {
     const prepared = prepareDocForEditor(doc);
     let appliedDiff = false;
+    const applyClampedSelection = (
+      tr: NonNullable<typeof editor>["state"]["tr"],
+      visSel: { anchor: number; head: number },
+    ): NonNullable<typeof editor>["state"]["tr"] => {
+      const maxPos = tr.doc.content.size;
+      const anchor = Math.max(0, Math.min(visSel.anchor, maxPos));
+      const head = Math.max(0, Math.min(visSel.head, maxPos));
+      try {
+        return tr.setSelection(TextSelection.create(tr.doc, anchor, head));
+      } catch {
+        try {
+          return tr.setSelection(TextSelection.near(tr.doc.resolve(head)));
+        } catch {
+          return tr;
+        }
+      }
+    };
+
     try {
       const newPmDoc = editor.schema.nodeFromJSON(prepared);
       const oldDoc = editor.state.doc;
@@ -4869,18 +4891,7 @@ function applyExternalDoc(
       }
       const visSel = options?.selection?.visual;
       if (visSel) {
-        const maxPos = tr.doc.content.size;
-        const anchor = Math.max(0, Math.min(visSel.anchor, maxPos));
-        const head = Math.max(0, Math.min(visSel.head, maxPos));
-        try {
-          tr = tr.setSelection(TextSelection.create(tr.doc, anchor, head));
-        } catch {
-          try {
-            tr = tr.setSelection(TextSelection.near(tr.doc.resolve(head)));
-          } catch {
-            // Ignore if selection position cannot be resolved
-          }
-        }
+        tr = applyClampedSelection(tr, visSel);
       }
       if (tr.docChanged || tr.selectionSet) {
         editor.view.dispatch(tr.scrollIntoView());
@@ -4894,16 +4905,9 @@ function applyExternalDoc(
       editor.commands.setContent(prepared);
       const visSel = options?.selection?.visual;
       if (visSel) {
-        try {
-          const maxPos = editor.state.doc.content.size;
-          const anchor = Math.max(0, Math.min(visSel.anchor, maxPos));
-          const head = Math.max(0, Math.min(visSel.head, maxPos));
-          const tr = editor.state.tr.setSelection(
-            TextSelection.create(editor.state.doc, anchor, head),
-          );
+        const tr = applyClampedSelection(editor.state.tr, visSel);
+        if (tr.selectionSet) {
           editor.view.dispatch(tr.scrollIntoView());
-        } catch {
-          // Ignore fallback selection error
         }
       }
     }
@@ -5494,65 +5498,33 @@ function attachRawEditorHandlers(): void {
     }
 
     // 4. Formatting shortcuts (guard modifiers so VS Code system shortcuts pass through)
-    if (isMod && !e.altKey && !e.shiftKey && (e.key === "b" || e.key === "B")) {
-      e.preventDefault();
-      const res = toggleFormatting(
-        raw.value,
-        raw.selectionStart,
-        raw.selectionEnd,
-        "**",
-      );
-      applyRawTextChange(
-        res.updatedText,
-        res.newSelectionStart,
-        res.newSelectionEnd,
-      );
-      return;
-    }
-    if (isMod && !e.altKey && !e.shiftKey && (e.key === "i" || e.key === "I")) {
-      e.preventDefault();
-      const res = toggleFormatting(
-        raw.value,
-        raw.selectionStart,
-        raw.selectionEnd,
-        "*",
-      );
-      applyRawTextChange(
-        res.updatedText,
-        res.newSelectionStart,
-        res.newSelectionEnd,
-      );
-      return;
-    }
-    if (e.altKey && !isMod && !e.shiftKey && (e.key === "s" || e.key === "S")) {
-      e.preventDefault();
-      const res = toggleFormatting(
-        raw.value,
-        raw.selectionStart,
-        raw.selectionEnd,
-        "~~",
-      );
-      applyRawTextChange(
-        res.updatedText,
-        res.newSelectionStart,
-        res.newSelectionEnd,
-      );
-      return;
-    }
-    if (isMod && !e.altKey && !e.shiftKey && (e.key === "m" || e.key === "M")) {
-      e.preventDefault();
-      const res = toggleFormatting(
-        raw.value,
-        raw.selectionStart,
-        raw.selectionEnd,
-        "$",
-      );
-      applyRawTextChange(
-        res.updatedText,
-        res.newSelectionStart,
-        res.newSelectionEnd,
-      );
-      return;
+    if (!e.shiftKey) {
+      const lowerKey = e.key.toLowerCase();
+      const rawWrapper: "**" | "*" | "~~" | "$" | null =
+        isMod && !e.altKey && lowerKey === "b"
+          ? "**"
+          : isMod && !e.altKey && lowerKey === "i"
+            ? "*"
+            : e.altKey && !isMod && lowerKey === "s"
+              ? "~~"
+              : isMod && !e.altKey && lowerKey === "m"
+                ? "$"
+                : null;
+      if (rawWrapper) {
+        e.preventDefault();
+        const res = toggleFormatting(
+          raw.value,
+          raw.selectionStart,
+          raw.selectionEnd,
+          rawWrapper,
+        );
+        applyRawTextChange(
+          res.updatedText,
+          res.newSelectionStart,
+          res.newSelectionEnd,
+        );
+        return;
+      }
     }
     if (isMod && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
@@ -6295,19 +6267,7 @@ function attachTableContextMenuHandlers(): void {
     event.preventDefault();
   });
 
-  menu.querySelectorAll("[data-copy-op]").forEach((item) => {
-    item.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute("data-copy-op");
-      const snapshot = pendingContextMenuPayload;
-      closeTableContextMenu();
-      if (op === "plain") {
-        void copySelectionToClipboard(true, snapshot);
-      } else if (op === "rich") {
-        void copySelectionToClipboard(false, snapshot);
-      }
-    });
-  });
+  bindCopyOpMenuItems(menu, closeTableContextMenu);
 
   menu.querySelectorAll("[data-table-op]").forEach((item) => {
     item.addEventListener("click", (event) => {

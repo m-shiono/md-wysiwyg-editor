@@ -45,33 +45,13 @@ export function buildMermaidThemeConfig(kind: ThemeKind): MermaidThemeConfig {
     wrappingWidth: MERMAID_FLOWCHART_LAYOUT.wrappingWidth,
     padding: MERMAID_FLOWCHART_LAYOUT.padding,
   };
-  switch (kind) {
-    case 'light':
-      return {
-        theme: 'redux',
-        themeVariables: densityThemeVariables(),
-        securityLevel: 'strict',
-        flowchart,
-      };
-    case 'dark':
-    case 'highContrast':
-      return {
-        theme: 'redux-dark',
-        themeVariables: densityThemeVariables(),
-        securityLevel: 'strict',
-        flowchart,
-      };
-    default: {
-      const _exhaustive: never = kind;
-      void _exhaustive;
-      return {
-        theme: 'redux',
-        themeVariables: densityThemeVariables(),
-        securityLevel: 'strict',
-        flowchart,
-      };
-    }
-  }
+  const theme = kind === 'dark' || kind === 'highContrast' ? 'redux-dark' : 'redux';
+  return {
+    theme,
+    themeVariables: densityThemeVariables(),
+    securityLevel: 'strict',
+    flowchart,
+  };
 }
 
 type MermaidThemeRuntime = {
