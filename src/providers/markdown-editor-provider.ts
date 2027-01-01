@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { MarkdownDocument } from './markdown-document';
@@ -17,12 +18,20 @@ import {
 import { type TablePipeAlignment } from '../utils/table-formatter';
 import { WYSIWYG_VIEW_TYPE } from '../utils/editor-switch-guard';
 import {
-  formatImageFilename,
+  buildDocumentRelativeImagePath,
+  DEFAULT_IMAGE_FILENAME_TEMPLATE,
+  DEFAULT_IMAGE_SAVE_DIRECTORY,
+  formatImageFilenameFromTemplate,
   getNextImageSequence,
   isSafeImagePath,
   mimeToExtension,
+  resolveImageFileNameTemplate,
+  resolveImageSaveDirectory,
+  resolveUniqueImageFilename,
+  validateImageRenameInput,
 } from '../utils/image-numbering';
-import { logError, logInfo } from '../utils/logger';
+import { resolveRealPathWithinRootAsync } from '../utils/path-security';
+import { logError, logInfo, logWarn } from '../utils/logger';
 import {
   acceptsWebviewContentUpdate,
   DEFAULT_EDITOR_MODE,
@@ -66,7 +75,7 @@ import {
   classifyLinkHref,
   resolveRelativeLinkTarget,
 } from '../utils/link-navigation';
-import { updateOrInsertTableOfContents } from '../utils/editor-assist';
+import { resolveTocOptions, updateOrInsertTableOfContents } from '../utils/editor-assist';
 
 export class MarkdownEditorProvider implements vscode.CustomEditorProvider<MarkdownDocument> {
   static readonly viewType = WYSIWYG_VIEW_TYPE;
@@ -181,6 +190,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
                 alignment,
               });
             }
+          }
+          if (event.affectsConfiguration('md-wysiwyg-editor.format', document.uri)) {
+            document.invalidateSerializeCache();
           }
         }
         if (event.affectsConfiguration('md-wysiwyg-editor.plantuml')) {
@@ -1323,7 +1335,17 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           return;
         }
         {
-          const updated = updateOrInsertTableOfContents(document.markdownText);
+          const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
+          const tocOptions = resolveTocOptions({
+            minLevel: config.get<unknown>('toc.minLevel'),
+            maxLevel: config.get<unknown>('toc.maxLevel'),
+            slugStyle: config.get<unknown>('toc.slugStyle'),
+          });
+          const updated = updateOrInsertTableOfContents(document.markdownText, {
+            minLevel: tocOptions.minLevel,
+            maxLevel: tocOptions.maxLevel,
+            slugStyle: tocOptions.slugStyle,
+          });
           const ok = document.applyRawSource(updated, 'Insert TOC', {
             syncWebview: false,
             undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
@@ -1689,25 +1711,138 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
 
     try {
-      const imgDirUri = vscode.Uri.joinPath(document.uri, '..', 'img');
+      const config = vscode.workspace.getConfiguration('md-wysiwyg-editor', document.uri);
+      const docDirUri = vscode.Uri.joinPath(document.uri, '..');
+      const allowedRootUri = getAllowedImageRoots(document.uri)[0] ?? docDirUri;
+      const isInWorkspace = (vscode.workspace.workspaceFolders ?? []).some((folder) => {
+        if (
+          folder.uri.scheme !== document.uri.scheme ||
+          folder.uri.authority !== document.uri.authority
+        ) {
+          return false;
+        }
+        const rootPath = folder.uri.path.replace(/\/$/, '');
+        return document.uri.path === rootPath || document.uri.path.startsWith(`${rootPath}/`);
+      });
+
+      const now = new Date();
+      const saveDirRes = resolveImageSaveDirectory(
+        config.get<unknown>('image.saveDirectory', DEFAULT_IMAGE_SAVE_DIRECTORY),
+        {
+          docUri: document.uri.toString(),
+          workspaceRootUri: isInWorkspace ? allowedRootUri.toString() : undefined,
+          date: now,
+        },
+      );
+      if (saveDirRes.fellBack) {
+        logWarn(`Invalid image.saveDirectory (${saveDirRes.reason ?? 'invalid'}); falling back to img`);
+      }
+
+      const templateRes = resolveImageFileNameTemplate(
+        config.get<unknown>('image.fileNameTemplate', DEFAULT_IMAGE_FILENAME_TEMPLATE),
+      );
+      if (templateRes.fellBack) {
+        logWarn(
+          `Invalid image.fileNameTemplate (${templateRes.reason ?? 'invalid'}); falling back to default`,
+        );
+      }
+
+      const imgDirUri = allowedRootUri.with({ path: saveDirRes.resolvedDir });
+      const checkRealPath =
+        document.uri.scheme === 'file' && fs.existsSync(allowedRootUri.fsPath);
+      if (checkRealPath) {
+        const dirCheck = await resolveRealPathWithinRootAsync(
+          allowedRootUri.fsPath,
+          imgDirUri.fsPath,
+          { allowMissingLeaf: true },
+        );
+        if (!dirCheck.ok) {
+          logWarn(`Blocked image save directory (${dirCheck.reason})`);
+          void vscode.window.showErrorMessage('Invalid image save directory');
+          return;
+        }
+      }
+
+      let filenames: string[] = [];
+      try {
+        const entries = await vscode.workspace.fs.readDirectory(imgDirUri);
+        filenames = entries.map(([name]) => name);
+      } catch {
+        filenames = [];
+      }
+
+      const seq = getNextImageSequence(filenames, templateRes.template);
+      const docname = path.posix.basename(document.uri.path).replace(/\.md$/i, '');
+      const candidateFilename = formatImageFilenameFromTemplate(templateRes.template, seq, ext, {
+        docname,
+        name: message.fileName,
+        date: now,
+      });
+      const candidateBase = candidateFilename.slice(0, -(ext.length + 1));
+      const uniqueFilename = resolveUniqueImageFilename(candidateBase, ext, filenames);
+      const uniqueBase = uniqueFilename.slice(0, -(ext.length + 1));
+
+      let finalFilename = uniqueFilename;
+      const promptForFilename = config.get<boolean>('image.promptForFilename', false) === true;
+      if (promptForFilename && !message.isMultiDrop) {
+        const entered = await vscode.window.showInputBox({
+          prompt: 'Enter image file name (extension is locked)',
+          value: uniqueBase,
+          validateInput: validateImageRenameInput,
+        });
+        if (entered === undefined) {
+          return;
+        }
+        const validationError = validateImageRenameInput(entered);
+        if (validationError) {
+          void vscode.window.showWarningMessage(validationError);
+          return;
+        }
+        finalFilename = resolveUniqueImageFilename(entered.trim(), ext, filenames);
+      }
+
+      const imageUri = vscode.Uri.joinPath(imgDirUri, finalFilename);
+      const relativePath = buildDocumentRelativeImagePath(docDirUri.path, imageUri.path);
+
+      if (
+        !isSafeImagePath(document.uri.toString(), relativePath, {
+          allowedRootPath: allowedRootUri.path,
+          docDirPath: docDirUri.path,
+        })
+      ) {
+        void vscode.window.showErrorMessage('Invalid image path');
+        return;
+      }
+
+      if (checkRealPath) {
+        const fileCheck = await resolveRealPathWithinRootAsync(
+          allowedRootUri.fsPath,
+          imageUri.fsPath,
+          { allowMissingLeaf: true },
+        );
+        if (!fileCheck.ok) {
+          logWarn(`Blocked image file path (${fileCheck.reason})`);
+          void vscode.window.showErrorMessage('Invalid image path');
+          return;
+        }
+        try {
+          const stat = await fs.promises.lstat(imageUri.fsPath);
+          if (stat.isSymbolicLink()) {
+            logWarn('Blocked overwriting symlink target');
+            void vscode.window.showErrorMessage('Invalid image path');
+            return;
+          }
+        } catch {
+          /* target does not yet exist */
+        }
+      }
+
       try {
         await vscode.workspace.fs.createDirectory(imgDirUri);
       } catch {
         /* may exist */
       }
 
-      const entries = await vscode.workspace.fs.readDirectory(imgDirUri);
-      const filenames = entries.map(([name]) => name);
-      const seq = getNextImageSequence(filenames);
-      const filename = formatImageFilename(seq, ext);
-      const relativePath = `img/${filename}`;
-
-      if (!isSafeImagePath(document.uri.toString(), relativePath)) {
-        void vscode.window.showErrorMessage('Invalid image path');
-        return;
-      }
-
-      const imageUri = vscode.Uri.joinPath(imgDirUri, filename);
       const data = Buffer.from(message.dataBase64, 'base64');
       await vscode.workspace.fs.writeFile(imageUri, data);
 
@@ -1715,7 +1850,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         type: 'imageInserted',
         relativePath,
       });
-      logInfo(`Image saved: ${relativePath}`);
+      logInfo('Image saved');
     } catch (error) {
       logError('Image paste failed', error);
       void vscode.window.showErrorMessage('Failed to save pasted image');

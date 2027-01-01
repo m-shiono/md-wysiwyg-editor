@@ -293,26 +293,87 @@ export function handleSmartUrlPaste(
   return `[${selectedText}](${trimmedUrl})`;
 }
 
-/**
- * Clean markdown markup from heading text for safe display in TOC link labels.
- */
-function cleanHeadingForToc(heading: string): string {
-  return heading
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // [link](url) -> link
-    .replace(/[*_~`]/g, '') // remove *, _, ~, `
-    .trim();
+export type TocSlugStyle = 'github' | 'gitlab';
+
+export interface TocOptions {
+  minLevel?: number;
+  maxLevel?: number;
+  slugStyle?: TocSlugStyle;
+  respectOmitComment?: boolean;
+}
+
+export interface ResolvedTocOptions {
+  minLevel: number;
+  maxLevel: number;
+  slugStyle: TocSlugStyle;
+  respectOmitComment: boolean;
+}
+
+export interface ShiftHeadingLevelsResult {
+  updatedText: string;
+  newSelectionStart: number;
+  newSelectionEnd: number;
+  changed: boolean;
+}
+
+const OMIT_TOC_INLINE_RE = /\s*<!--\s*omit\s+(?:from|in)\s+toc\s*-->\s*$/i;
+const OMIT_TOC_LINE_RE = /^\s*<!--\s*omit\s+(?:from|in)\s+toc\s*-->\s*$/i;
+const TOC_OPEN_RE = /<!--\s*TOC\s*-->/i;
+const TOC_CLOSE_RE = /<!--\s*\/TOC\s*-->/i;
+
+function clampHeadingLevel(raw: unknown, fallback: number): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return fallback;
+  }
+  return Math.min(6, Math.max(1, Math.floor(raw)));
+}
+
+/** Normalize TOC options with safe bounds clamping and fallback defaults. */
+export function resolveTocOptions(raw?: Record<string, unknown> | TocOptions): ResolvedTocOptions {
+  const minLevel = clampHeadingLevel(raw?.minLevel, 1);
+  const rawMaxLevel = clampHeadingLevel(raw?.maxLevel, 6);
+  const maxLevel = rawMaxLevel < minLevel ? minLevel : rawMaxLevel;
+  const slugStyle: TocSlugStyle = raw?.slugStyle === 'gitlab' ? 'gitlab' : 'github';
+  const respectOmitComment = raw?.respectOmitComment === true;
+  return { minLevel, maxLevel, slugStyle, respectOmitComment };
 }
 
 /**
- * Generate anchor slug for heading (GitHub Flavored Markdown compliant).
+ * Clean markdown markup from heading text for safe display in TOC link labels.
+ * Strips emphasis delimiters (`_italic_`, `__bold__`) at non-word boundaries while
+ * preserving literal underscores inside identifiers (`foo_bar`).
  */
-function slugifyHeading(heading: string): string {
-  const cleaned = cleanHeadingForToc(heading);
-  return cleaned
+function cleanHeadingForToc(heading: string): string {
+  let out = heading;
+  if (out.includes('<!--')) {
+    out = out.replace(OMIT_TOC_INLINE_RE, '');
+  }
+  if (out.includes('](')) {
+    out = out.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  }
+  if (/[*~`]/.test(out)) {
+    out = out.replace(/[*~`]/g, '');
+  }
+  if (out.includes('_')) {
+    out = out
+      .replace(/(?<![\p{L}\p{N}_])__([^_]+?)__(?![\p{L}\p{N}_])/gu, '$1')
+      .replace(/(?<![\p{L}\p{N}_])_([^_]+?)_(?![\p{L}\p{N}_])/gu, '$1');
+  }
+  return out.trim();
+}
+
+/**
+ * Generate anchor slug from already-cleaned heading text (GitHub or GitLab compliant; preserves identifier `_`).
+ */
+function slugifyCleanedHeading(cleanedHeading: string, slugStyle: TocSlugStyle = 'github'): string {
+  const cleaned = cleanedHeading
     .toLowerCase()
     .trim()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '') // preserve letters, numbers, whitespace, hyphens across all languages
-    .replace(/\s+/g, '-');
+    .replace(/[^\p{L}\p{N}\s_-]/gu, '');
+  if (slugStyle === 'gitlab') {
+    return cleaned.replace(/[\s-]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  return cleaned.replace(/\s+/g, '-');
 }
 
 interface HeadingItem {
@@ -326,64 +387,166 @@ export interface OutlineHeadingItem extends HeadingItem {
   index: number;
 }
 
-/**
- * Parse all headings (H1-H6) from markdown text with 1-based line numbers and order index.
- */
-export function extractOutlineHeadings(markdown: string): OutlineHeadingItem[] {
+interface ScanResult {
+  headings: OutlineHeadingItem[];
+  tocMatchStart: number;
+  tocMatchEnd: number;
+  frontmatterBody: string | null;
+  body: string;
+}
+
+function scanHeadingsAndTocBounds(
+  markdown: string,
+  options: ResolvedTocOptions,
+  findTocBounds: boolean,
+): ScanResult {
   const headings: OutlineHeadingItem[] = [];
   const fm = splitYamlFrontmatter(markdown);
   const body = fm.body;
+  const bodyOffset = markdown.length - body.length;
   const frontmatterLineOffset =
     fm.frontmatterBody !== null
-      ? markdown.slice(0, markdown.length - body.length).split(/\r?\n/).length - 1
+      ? markdown.slice(0, bodyOffset).split(/\r?\n/).length - 1
       : 0;
-  const lines = body.split(/\r?\n/);
+
+  const usedSlugs = new Set<string>();
   let fenceState: CodeFenceState = null;
+  let prevNonBlankWasOmit = false;
+  let openTocStart = -1;
+  let tocMatchStart = -1;
+  let tocMatchEnd = -1;
 
-  const slugCounts = new Map<string, number>();
+  let pos = 0;
+  let lineIdx = 0;
+  while (pos <= body.length) {
+    const nl = body.indexOf('\n', pos);
+    const rawEnd = nl === -1 ? body.length : nl;
+    const lineEnd = rawEnd > pos && body[rawEnd - 1] === '\r' ? rawEnd - 1 : rawEnd;
+    const line = body.slice(pos, lineEnd);
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
     const stepped = stepCodeFenceState(line, fenceState);
     if (stepped.isFenceLine) {
       fenceState = stepped.next;
-      continue;
-    }
-    if (fenceState !== null) {
-      continue;
-    }
-
-    const match = line.match(/^(#{1,6})\s+(.+)$/);
-    if (match) {
-      const level = match[1].length;
-      const rawHeading = match[2].trim();
-      const headingText = cleanHeadingForToc(rawHeading);
-      let slug = slugifyHeading(rawHeading);
-
-      // Handle duplicate slugs by appending -1, -2 etc.
-      const count = slugCounts.get(slug) || 0;
-      slugCounts.set(slug, count + 1);
-      if (count > 0) {
-        slug = `${slug}-${count}`;
+    } else if (fenceState === null) {
+      if (findTocBounds && tocMatchStart < 0) {
+        if (openTocStart < 0) {
+          const openMatch = TOC_OPEN_RE.exec(line);
+          if (openMatch) {
+            openTocStart = bodyOffset + pos + openMatch.index;
+            const sameLineClose = TOC_CLOSE_RE.exec(
+              line.slice(openMatch.index + openMatch[0].length),
+            );
+            if (sameLineClose) {
+              tocMatchStart = openTocStart;
+              tocMatchEnd =
+                openTocStart +
+                openMatch[0].length +
+                sameLineClose.index +
+                sameLineClose[0].length;
+            }
+          }
+        } else {
+          const closeMatch = TOC_CLOSE_RE.exec(line);
+          if (closeMatch) {
+            tocMatchStart = openTocStart;
+            tocMatchEnd = bodyOffset + pos + closeMatch.index + closeMatch[0].length;
+          }
+        }
       }
 
-      headings.push({
-        level,
-        text: headingText,
-        slug,
-        line: frontmatterLineOffset + i + 1,
-        index: headings.length,
-      });
+      if (line.trim() !== '') {
+        if (OMIT_TOC_LINE_RE.test(line)) {
+          prevNonBlankWasOmit = true;
+        } else {
+          const match = line.match(/^(#{1,6})\s+(.+)$/);
+          if (match) {
+            const level = match[1].length;
+            const rawHeading = match[2].trim();
+            const hasInlineOmit = rawHeading.includes('<!--') && OMIT_TOC_INLINE_RE.test(rawHeading);
+            const isOmitted = hasInlineOmit || prevNonBlankWasOmit;
+            prevNonBlankWasOmit = false;
+
+            const inLevelRange = level >= options.minLevel && level <= options.maxLevel;
+            if (inLevelRange && !(options.respectOmitComment && isOmitted)) {
+              const headingText = cleanHeadingForToc(rawHeading);
+              const baseSlug = slugifyCleanedHeading(headingText, options.slugStyle);
+              let slug = baseSlug;
+              if (usedSlugs.has(slug)) {
+                let n = 1;
+                while (usedSlugs.has(`${baseSlug}-${n}`)) {
+                  n += 1;
+                }
+                slug = `${baseSlug}-${n}`;
+              }
+              usedSlugs.add(slug);
+
+              headings.push({
+                level,
+                text: headingText,
+                slug,
+                line: frontmatterLineOffset + lineIdx + 1,
+                index: headings.length,
+              });
+            }
+          } else {
+            prevNonBlankWasOmit = false;
+          }
+        }
+      }
+    }
+
+    if (nl === -1) {
+      break;
+    }
+    pos = nl + 1;
+    lineIdx += 1;
+  }
+
+  return {
+    headings,
+    tocMatchStart,
+    tocMatchEnd,
+    frontmatterBody: fm.frontmatterBody,
+    body,
+  };
+}
+
+function formatTocBlock(headings: HeadingItem[]): string {
+  if (headings.length === 0) {
+    return '<!-- TOC -->\n<!-- /TOC -->';
+  }
+  let minLevel = 6;
+  for (const h of headings) {
+    if (h.level < minLevel) {
+      minLevel = h.level;
     }
   }
-  return headings;
+  const listItems = headings.map((h) => {
+    const indentLevel = Math.max(0, h.level - minLevel);
+    const indent = '  '.repeat(indentLevel);
+    return `${indent}- [${h.text}](#${h.slug})`;
+  });
+  return `<!-- TOC -->\n\n${listItems.join('\n')}\n\n<!-- /TOC -->`;
+}
+
+/**
+ * Parse headings (H1-H6) from markdown text with 1-based line numbers and order index.
+ * Defaults to `minLevel: 1, maxLevel: 6, slugStyle: 'github', respectOmitComment: false`
+ * so Outline panel and HTML export title extraction remain unaffected by omit comments.
+ */
+export function extractOutlineHeadings(
+  markdown: string,
+  options?: TocOptions,
+): OutlineHeadingItem[] {
+  const resolved = resolveTocOptions(options);
+  return scanHeadingsAndTocBounds(markdown, resolved, false).headings;
 }
 
 /**
  * Parse all headings (H1-H6) from markdown text.
  */
-export function extractHeadings(markdown: string): HeadingItem[] {
-  return extractOutlineHeadings(markdown).map(({ level, text, slug }) => ({
+export function extractHeadings(markdown: string, options?: TocOptions): HeadingItem[] {
+  return extractOutlineHeadings(markdown, options).map(({ level, text, slug }) => ({
     level,
     text,
     slug,
@@ -412,22 +575,14 @@ export function findLineStartOffset(text: string, lineNumber: number): number {
 }
 
 /**
- * Generate Markdown Table of Contents block from headings.
+ * Generate Markdown Table of Contents block from headings (always honors omit comments).
  */
-export function generateTableOfContents(markdown: string): string {
-  const headings = extractHeadings(markdown);
-  if (headings.length === 0) {
-    return '<!-- TOC -->\n<!-- /TOC -->';
-  }
-
-  const minLevel = Math.min(...headings.map((h) => h.level));
-  const listItems = headings.map((h) => {
-    const indentLevel = Math.max(0, h.level - minLevel);
-    const indent = '  '.repeat(indentLevel);
-    return `${indent}- [${h.text}](#${h.slug})`;
-  });
-
-  return `<!-- TOC -->\n\n${listItems.join('\n')}\n\n<!-- /TOC -->`;
+export function generateTableOfContents(
+  markdown: string,
+  options?: Omit<TocOptions, 'respectOmitComment'>,
+): string {
+  const resolved = resolveTocOptions({ ...options, respectOmitComment: true });
+  return formatTocBlock(scanHeadingsAndTocBounds(markdown, resolved, false).headings);
 }
 
 /**
@@ -445,81 +600,122 @@ export function isOffsetInsideCodeFence(text: string, offset: number): boolean {
 }
 
 /**
- * Insert or update TOC in the markdown text.
+ * Insert or update TOC in the markdown text using a single scan pass.
  */
-export function updateOrInsertTableOfContents(markdown: string): string {
-  const tocBlock = generateTableOfContents(markdown);
+export function updateOrInsertTableOfContents(
+  markdown: string,
+  options?: Omit<TocOptions, 'respectOmitComment'>,
+): string {
+  const resolved = resolveTocOptions({ ...options, respectOmitComment: true });
+  const scan = scanHeadingsAndTocBounds(markdown, resolved, true);
+  const rawTocBlock = formatTocBlock(scan.headings);
+  const eol: '\n' | '\r\n' = markdown.includes('\r\n') ? '\r\n' : '\n';
+  const tocBlock = eol === '\r\n' ? rawTocBlock.replace(/\r?\n/g, '\r\n') : rawTocBlock;
 
-  // Locate an existing TOC marker block outside CommonMark fenced code blocks
-  let matchStart = -1;
-  let matchEnd = -1;
-  const lineStarts: number[] = [];
-  const lineTexts: string[] = [];
-  {
-    let pos = 0;
-    while (pos <= markdown.length) {
-      const nl = markdown.indexOf('\n', pos);
-      const end = nl === -1 ? markdown.length : nl;
-      lineStarts.push(pos);
-      lineTexts.push(markdown.slice(pos, end));
-      if (nl === -1) {
-        break;
-      }
-      pos = nl + 1;
-    }
-  }
-  let fenceState: CodeFenceState = null;
-  let openTocStart = -1;
-  for (let i = 0; i < lineTexts.length; i++) {
-    const line = lineTexts[i];
-    const stepped = stepCodeFenceState(line, fenceState);
-    if (stepped.isFenceLine) {
-      fenceState = stepped.next;
-      continue;
-    }
-    if (fenceState !== null) {
-      continue;
-    }
-    if (openTocStart < 0) {
-      const openMatch = /<!--\s*TOC\s*-->/i.exec(line);
-      if (openMatch) {
-        openTocStart = lineStarts[i] + openMatch.index;
-        const sameLineClose = /<!--\s*\/TOC\s*-->/i.exec(
-          line.slice(openMatch.index + openMatch[0].length),
-        );
-        if (sameLineClose) {
-          matchStart = openTocStart;
-          matchEnd =
-            openTocStart +
-            openMatch[0].length +
-            sameLineClose.index +
-            sameLineClose[0].length;
-          break;
-        }
-      }
-    } else {
-      const closeMatch = /<!--\s*\/TOC\s*-->/i.exec(line);
-      if (closeMatch) {
-        matchStart = openTocStart;
-        matchEnd = lineStarts[i] + closeMatch.index + closeMatch[0].length;
-        break;
-      }
-    }
-  }
-
-  if (matchStart >= 0 && matchEnd >= matchStart) {
-    return markdown.slice(0, matchStart) + tocBlock + markdown.slice(matchEnd);
+  if (scan.tocMatchStart >= 0 && scan.tocMatchEnd >= scan.tocMatchStart) {
+    return (
+      markdown.slice(0, scan.tocMatchStart) +
+      tocBlock +
+      markdown.slice(scan.tocMatchEnd)
+    );
   }
 
   // If no TOC exists, insert at the beginning (or after YAML frontmatter)
-  const fm = splitYamlFrontmatter(markdown);
-  if (fm.frontmatterBody !== null) {
-    const eol: '\n' | '\r\n' = markdown.includes('\r\n') ? '\r\n' : '\n';
-    const normalizedToc = eol === '\r\n' ? tocBlock.replace(/\r?\n/g, '\r\n') : tocBlock;
+  if (scan.frontmatterBody !== null) {
     const bodyPrefix =
-      fm.body.trimStart().length > 0 ? `${normalizedToc}${eol}${eol}${fm.body}` : normalizedToc;
-    return joinYamlFrontmatter(fm.frontmatterBody, bodyPrefix, eol);
+      scan.body.trimStart().length > 0 ? `${tocBlock}${eol}${eol}${scan.body}` : tocBlock;
+    return joinYamlFrontmatter(scan.frontmatterBody, bodyPrefix, eol);
   }
 
-  return `${tocBlock}\n\n${markdown}`;
+  return `${tocBlock}${eol}${eol}${markdown}`;
+}
+
+/**
+ * Promote (`delta: -1`) or demote (`delta: 1`) ATX heading levels on the cursor line
+ * or within `[startOffset, endOffset]` (non-cascading). Preserves YAML frontmatter,
+ * fenced code blocks, and line endings, returning `changed: false` on no-op.
+ */
+export function shiftHeadingLevels(
+  markdown: string,
+  startOffset: number,
+  endOffset: number,
+  delta: -1 | 1,
+): ShiftHeadingLevelsResult {
+  const selStart = Math.max(0, Math.min(markdown.length, Math.min(startOffset, endOffset)));
+  const selEnd = Math.max(selStart, Math.min(markdown.length, Math.max(startOffset, endOffset)));
+  const fm = splitYamlFrontmatter(markdown);
+  const body = fm.body;
+  const bodyOffset = markdown.length - body.length;
+
+  let fenceState: CodeFenceState = null;
+  let changed = false;
+  let startDelta = 0;
+  let endDelta = 0;
+  const outParts: string[] = [];
+  if (bodyOffset > 0) {
+    outParts.push(markdown.slice(0, bodyOffset));
+  }
+
+  let pos = 0;
+  while (pos <= body.length) {
+    const nl = body.indexOf('\n', pos);
+    const rawEnd = nl === -1 ? body.length : nl;
+    const hasCr = rawEnd > pos && body[rawEnd - 1] === '\r';
+    const contentEnd = hasCr ? rawEnd - 1 : rawEnd;
+    const line = body.slice(pos, contentEnd);
+    const eolPart = body.slice(contentEnd, nl === -1 ? body.length : nl + 1);
+
+    const stepped = stepCodeFenceState(line, fenceState);
+    let nextLine = line;
+    if (stepped.isFenceLine) {
+      fenceState = stepped.next;
+    } else if (fenceState === null) {
+      const absStart = bodyOffset + pos;
+      const absEnd = bodyOffset + contentEnd;
+      const overlaps =
+        selStart === selEnd
+          ? absStart <= selStart && selStart <= absEnd
+          : absStart < selEnd && selStart < absEnd;
+      if (overlaps) {
+        const headingMatch = line.match(/^(#{1,6})(\s+.*)$/);
+        if (headingMatch) {
+          const curLevel = headingMatch[1].length;
+          const nextLevel = Math.min(6, Math.max(1, curLevel + delta));
+          if (nextLevel !== curLevel) {
+            const diff = nextLevel - curLevel;
+            nextLine = `${'#'.repeat(nextLevel)}${headingMatch[2]}`;
+            changed = true;
+            if (absStart < selStart) {
+              startDelta += diff;
+            }
+            if (absStart < selEnd) {
+              endDelta += diff;
+            }
+          }
+        }
+      }
+    }
+
+    outParts.push(nextLine, eolPart);
+    if (nl === -1) {
+      break;
+    }
+    pos = nl + 1;
+  }
+
+  if (!changed) {
+    return {
+      updatedText: markdown,
+      newSelectionStart: selStart,
+      newSelectionEnd: selEnd,
+      changed: false,
+    };
+  }
+  const updatedText = outParts.join('');
+  const newSelectionStart = Math.max(0, Math.min(updatedText.length, selStart + startDelta));
+  const newSelectionEnd = Math.max(
+    newSelectionStart,
+    Math.min(updatedText.length, selEnd + endDelta),
+  );
+  return { updatedText, newSelectionStart, newSelectionEnd, changed: true };
 }

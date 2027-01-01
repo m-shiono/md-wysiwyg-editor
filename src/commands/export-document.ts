@@ -13,6 +13,7 @@ import { isMarpDocument } from '../utils/is-marp-document';
 import { splitYamlFrontmatter } from '../utils/yaml-frontmatter';
 import { decodeBasicHtmlEntities, escapeHtml, sanitizeExportHtml } from '../utils/sanitize';
 import { hasAllowedDisplayImageExtension } from '../utils/image-numbering';
+import { isRealPathWithinRoot, resolveRealPathWithinRoot } from '../utils/path-security';
 import { extractOutlineHeadings } from '../utils/editor-assist';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
 import { getMarkdownEditorProvider } from '../utils/extension-hooks';
@@ -144,26 +145,17 @@ export async function convertMarkdownToStandaloneHtml(
       const ext = path.extname(cleanSrc).toLowerCase().replace('.', '');
       if (baseDir && hasAllowedDisplayImageExtension(cleanSrc)) {
         const fullPath = path.resolve(baseDir, cleanSrc);
-        const rel = path.relative(baseDir, fullPath);
-        if (
-          rel !== '..' &&
-          !rel.startsWith(`..${path.sep}`) &&
-          !path.isAbsolute(rel) &&
-          fs.existsSync(fullPath)
-        ) {
-          if (cachedRealBase === null) {
-            cachedRealBase = fs.realpathSync(baseDir);
-          }
-          const realFull = fs.realpathSync(fullPath);
-          const realRel = path.relative(cachedRealBase, realFull);
-          if (
-            realRel === '..' ||
-            realRel.startsWith(`..${path.sep}`) ||
-            path.isAbsolute(realRel) ||
-            !hasAllowedDisplayImageExtension(realFull)
-          ) {
+        if (isRealPathWithinRoot(fullPath, baseDir) && fs.existsSync(fullPath)) {
+          const resolved = resolveRealPathWithinRoot(
+            baseDir,
+            fullPath,
+            cachedRealBase ?? undefined,
+          );
+          if (!resolved.ok || !hasAllowedDisplayImageExtension(resolved.realTarget)) {
             return originalTag;
           }
+          cachedRealBase = resolved.realRoot;
+          const realFull = resolved.realTarget;
           let dataUri = imageDataUriCache.get(realFull);
           if (!dataUri) {
             const stat = fs.statSync(realFull);

@@ -8,7 +8,7 @@ VS Code 拡張 **md-wysiwyg-editor** の振る舞い仕様（WHAT）。実装詳
 
 ## 概要
 
-チーム向け技術ドキュメントを Git 管理しながら、Word/Excel に近い WYSIWYG 体験で Markdown（`.md`）を編集する VS Code 拡張機能。MVP では同一 Custom Editor 上の **Preview / Markdown / Raw 三点モード**、**GFM 書式ツールバー**（§2 — 取り消し線・H1–H6・インラインコード・引用・タスクリスト・水平線等）、**GFM / HTML 二形式表編集**（§3・アーキテクチャ AD-005）、ファイル単位 Readonly 切替、Mermaid リアルタイム描画（VS Code kind → Mermaid `redux` / `redux-dark`、表示密度 `themeVariables.fontSize: '16px'`・ラベル `font-family` は Mermaid default 相当・`line-height: 1`（`line-height: 1 !important` で `createText` 既定を上書き）、タイトル全文可視、Editor Preview / Rich Editor のみビューポート自然サイズ（scale 1）／Fit 時 contain／中央寄せ／ズーム／パン／スクロール、CSP 下 Host 同一 nonce による presentation `<style>` 再注入、frontmatter オプトイン ELK、Visual のみ図下ソース併記・Preview では非表示 — §5）、**Marp プレビュー**（§6 — サイド/パネル。**Preview モードでも Marp 検出時は同一 Webview 内にスライド描画可** — §1 / AD-008）、**Host 側 `img/` 画像 URI 解決**（§7 / §9）、クリップボード画像のローカル保存を提供する。リッチ表現（拡張記法・HTML 混在）を Markdown 厳密互換より優先する（UD-001）。今回追加の書式ノードは GFM として往復できること（§8）。
+チーム向け技術ドキュメントを Git 管理しながら、Word/Excel に近い WYSIWYG 体験で Markdown（`.md`）を編集する VS Code 拡張機能。MVP では同一 Custom Editor 上の **Preview / Markdown / Raw 三点モード**、**GFM 書式ツールバー**（§2 — 取り消し線・H1–H6・インラインコード・引用・タスクリスト・水平線等）、**GFM / HTML 二形式表編集**（§3・アーキテクチャ AD-005）、ファイル単位 Readonly 切替、Mermaid リアルタイム描画（VS Code kind → Mermaid `redux` / `redux-dark`、表示密度 `themeVariables.fontSize: '16px'`・ラベル `font-family` は Mermaid default 相当・`line-height: 1`（`line-height: 1 !important` で `createText` 既定を上書き）、タイトル全文可視、Editor Preview / Rich Editor のみビューポート自然サイズ（scale 1）／Fit 時 contain／中央寄せ／ズーム／パン／スクロール、CSP 下 Host 同一 nonce による presentation `<style>` 再注入、frontmatter オプトイン ELK、Visual のみ図下ソース併記・Preview では非表示 — §5）、**Marp プレビュー**（§6 — サイド/パネル。**Preview モードでも Marp 検出時は同一 Webview 内にスライド描画可** — §1 / AD-008）、**Host 側ローカル画像 URI 解決**（§7 / §9 — 既定 `img/`、`allowedRoot` 境界検証）、クリップボード画像のローカル保存を提供する。リッチ表現（拡張記法・HTML 混在）を Markdown 厳密互換より優先する（UD-001）。今回追加の書式ノードは GFM として往復できること（§8）。
 
 **feature-slug:** `vsc-md-wysiwyg`（既存 MVP testspec ファイル名。製品識別子は下表）
 
@@ -863,17 +863,21 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 ### 概要
 
-クリップボードからの画像貼り付け、および OS（Finder / Explorer）やファイルツリーからの画像ファイル（png/jpg/gif/svg/webp）ドラッグ＆ドロップにより、`.md` と同階層の `img/` に `img/image-NNNN.ext` 形式で保存し、相対パス参照を挿入する（AD-009, AD-020, UD-007）。**表示時**の画像 URI 解決は Extension Host が行い、Webview には `asWebviewUri` 済み URL のみ渡す（§9）。serialize / ディスク出力は **常に相対パス**を維持する（`preview-rich-embed` / `image-rich-editing` AD-002）。
-さらに、Visual モードで画像をクリック選択した際、**ドラッグリサイズハンドルおよびサイズプリセット（`25%` / `50%` / `75%` / `100%`）・配置切替（`left` \| `center` \| `right` \| `null`）・Alt テキスト編集**を備えたミニポップオーバー UI を提供し、`width` または `align` 指定時は決定的な HTML `<img src="img/..." alt="..." width="..." align="..." />`、ともに未指定（`null`）時は標準 Markdown `![alt](img/...)` で双方向往復（Round-trip）する。Preview モードクリック時および Visual モードの拡大アクション/ダブルクリック時には **Lightbox モーダル拡大表示**を提供する（`image-rich-editing` AD-001〜AD-005）。
+クリップボードからの画像貼り付け、および OS（Finder / Explorer）やファイルツリーからの画像ファイル（png/jpg/gif/svg/webp）ドラッグ＆ドロップにより、設定 `md-wysiwyg-editor.image.saveDirectory`（既定 `'img'`）および `md-wysiwyg-editor.image.fileNameTemplate`（既定 `'image-${seq:4}'`）に従ってローカル保存し、**常にドキュメント相対パス**（例: `img/image-0001.ext`、`../../assets/img/foo.png` — `UD-002=A`）を挿入する（AD-009, AD-020, AD-030, AD-031, UD-007）。**保存時・表示時・HTML エクスポート時**は `file:` スキームで symlink 実パス検証を併用する。**表示時**の画像 URI 解決（`src/utils/image-uri-rewrite.ts`）は Extension Host が `allowedRoot`（ワークスペース内は最長一致 WorkspaceFolder ルート、単体ファイルは `.md` 親ディレクトリ、`untitled:` は拒否）の真の子孫に対する論理 URI/パス境界検証および `file:` 実パス境界検証（`resolveRealPathWithinRoot` + ホイスト済み `fs.realpathSync(allowedRoot)` + `hasAllowedDisplayImageExtension(realTarget)`、`ENOENT` ルートはモック互換維持）の上で行い、Webview には `asWebviewUri` 済み URL のみ渡す（`vscode-remote:` は論理検証のみ — §9, RK-043）。serialize / ディスク出力は **常にドキュメント相対パス**を維持する（`preview-rich-embed` / `image-rich-editing` AD-002 / `tier1-enhancements`）。
+さらに、任意オプトインのリネームプロンプト（`md-wysiwyg-editor.image.promptForFilename`、既定 `false` — `UD-001=A`）を Extension Host 側 `showInputBox` で提供する。Visual モードで画像をクリック選択した際、**ドラッグリサイズハンドルおよびサイズプリセット（`25%` / `50%` / `75%` / `100%`）・配置切替（`left` \| `center` \| `right` \| `null`）・Alt テキスト編集**を備えたミニポップオーバー UI を提供し、`width` または `align` 指定時は決定的な HTML `<img src="..." alt="..." width="..." align="..." />`、ともに未指定（`null`）時は標準 Markdown `![alt](...)` で双方向往復（Round-trip）する。Preview モードクリック時および Visual モードの拡大アクション/ダブルクリック時には **Lightbox モーダル拡大表示**を提供する（`image-rich-editing` AD-001〜AD-005）。
 
 ### Inputs & Types
 
 | 入力 | 型 | 必須 | 最小 | 最大 | 備考 |
 |------|-----|------|------|------|------|
 | `clipboardOrDropImage` | `image/*` バイナリ / `FileList` | はい | 1 バイト | 実用上限未定（backlog） | クリップボード paste またはドラッグ＆ドロップ（`png` / `jpg`(`jpeg`) / `gif` / `svg` / `webp` — `image-rich-editing` AD-004）。複数ファイル同時ドロップ時は順次処理 |
-| `sequenceNumber` | 整数 | 自動 | 1 | 9999 | `image-NNNN` ゼロ埋め 4 桁 |
-| `targetMdUri` | `vscode.Uri` | はい | — | — | `file` または `vscode-remote` スキームの保存済み `.md`（同階層 `img/` 基準）。`vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority を保全。`untitled:` は拒否（`issue-31-test-review` AD-005） |
-| `imageSrc` / `originalSrc` | `string` | 任意 | — | — | Document / シリアライズ用の相対パス（例: `img/image-0001.png` または外部 `https:` URL）。表示投影時および `imageInserted` メッセージでは Host が `webview.asWebviewUri` で解決した表示用 URI（`displaySrc` 等）と相対パス（`relativePath` / `originalSrc`）を分離保持し、シリアライズ時は `originalSrc`（または Host 逆変換）により元の相対パスへ復元する（`image-rich-editing` AD-001, AD-002 / `issue-31-test-review` AD-004） |
+| `md-wysiwyg-editor.image.saveDirectory` | `string`（`scope: "resource"`） | 任意 | 1 文字 | — | 既定 `'img'`。許可トークン: `${filename}`（拡張子除く `.md` ベース名、サニタイズ済み）、`${workspaceFolder}`（ワークスペース内文書のみ展開、単体ファイルは親ディレクトリへフォールバック）、`${year}` / `${month}` / `${day}`。絶対 OS パス（`C:\...`, `/etc/...`）・`..` による `allowedRoot` 逸脱・`\`・NUL・スキーム・`.git` セグメント・予約デバイス名は拒否し既定 `'img'` へフォールバック |
+| `md-wysiwyg-editor.image.fileNameTemplate` | `string`（`scope: "resource"`） | 任意 | 1 文字 | 120 文字（展開後ベース名上限） | 既定 `'image-${seq:4}'`（既存 `image-0001.ext` 完全互換）。許可トークン: `${seq}` / `${seq:N}`（`N` は `1`〜`8` にクランプ、既定 `4`）、`${date}`（`YYYYMMDD`）、`${time}`（`HHmmss`）、`${timestamp}`（`YYYYMMDD-HHmmss`）、`${docname}`（サニタイズ済み `.md` 名）、`${name}`（D&D 元ファイル名ベース、paste 時は `'image'`）。拡張子はテンプレートで指定・偽装させず、常に MIME / 検証済み許可リストから付与 |
+| `md-wysiwyg-editor.image.promptForFilename` | `boolean`（`scope: "resource"`） | 任意 | — | — | 既定 `false`（`UD-001=A`）。`true` 時のみ単一 paste / 単一 D&D で Host `vscode.window.showInputBox` を表示。複数ファイル同時 D&D では常にスキップしてテンプレート＋連番で保存 |
+| `renameInput`（プロンプト有効時） | `string \| undefined` | 任意 | 1 UTF-16 文字 | 120 UTF-16 文字 | 初期値はテンプレート展開後の拡張子除くベース名。`/`、`\`、`..`、NUL、`<>:"\|?*`、制御文字、Windows 予約デバイス名（`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`、拡張子有無不問）、末尾 `.` / 空白、空文字を拒否。`undefined` / `Escape` はサイレント中断 |
+| `sequenceNumber` | 整数 | 自動 | 1 | `10^8 - 1`（表示幅 `N ∈ [1, 8]`、超過桁は切り詰めない） | `${seq}` / `${seq:N}` のゼロ埋め連番（既定 4 桁）。`${seq}` 非含有テンプレートで同名衝突時は `-2`, `-3`, ... を自動付与して非上書き保証（UD-007） |
+| `targetMdUri` | `vscode.Uri` | はい | — | — | `file` または `vscode-remote` スキームの保存済み `.md`。`vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority を保全。`untitled:` は拒否（`issue-31-test-review` AD-005） |
+| `imageSrc` / `originalSrc` | `string` | 任意 | — | — | Document / シリアライズ用の**ドキュメント相対パス**（例: `img/image-0001.png`、`../../assets/img/foo.png` または外部 `https:` URL — `UD-002=A`）。表示投影時および `imageInserted` メッセージでは Host（`postDisplayMessage` → `applyDisplayUriRewrite`）が `displaySrc`（`webview.asWebviewUri` 済み）と `relativePath`（ドキュメント相対）を分離保持し、Webview は `src: displaySrc`・`originalSrc: relativePath` として扱う。シリアライズ時は常に `originalSrc` を最優先し Webview URI を漏洩させない |
 | `imageAlt` (`alt`) | `string \| null` | 任意 | 空文字可 | — | ミニポップオーバーのインライン入力欄から編集可能。`<img />` 出力時は空文字でも `alt=""` として保持、特殊文字は HTML エスケープ（`image-rich-editing` AD-002, AD-003） |
 | `imageWidth` (`width`) | `string \| null` | 任意 | `32` (`32px`) / `'25%'` | 親コンテナ幅 / `'100%'` | ドラッグリサイズ時（px 整数値文字列、例: `'320'` または `'320px'`）またはプリセット選択時（`'25%'` \| `'50%'` \| `'75%'`）。`100% (Reset)` 選択時および初期値は `null`。CSP 厳守のため DOM ではインライン `style` を使わず HTML `width` 属性（および `data-width`）で描画する（`image-rich-editing` AD-001, AD-003, RK-025） |
 | `imageAlign` (`align`) | `'left' \| 'center' \| 'right' \| null` | 任意 | — | — | 既定値 `null`。同一配置の再クリックで `null` にトグル解除。CSP 厳守のため DOM ではインライン `style` を使わず `data-align` / `align` 属性と `media/editor.css` のセレクタで描画する（`image-rich-editing` AD-001, AD-003） |
@@ -883,11 +887,14 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 | 条件 | 戻り値 / ステータス | 備考 |
 |------|-------------------|------|
-| 成功（paste / D&D ドロップ） | `img/image-NNNN.ext` 保存 + `imageInserted`（表示用 URI + 相対パス分離）送信 + TipTap 挿入＋`epoch: updateEpoch` 付き `update` 送信 | 上書きなし（UD-007）。Document 正本は相対パス、画面は即時表示。HTML→GFM 変換後の同一セッションでも更新破棄されない（`issue-31-test-review` AD-004）。複数画像ドロップ時はファイルリスト順に順次採番・挿入（`image-rich-editing` AD-004） |
-| 成功（表示投影） | TipTap `image.src`（Markdown 由来・HTML `<img>` 由来とも）および Marp HTML `<img src>` が webview URI | Host rewrite。Document / serialize は常に相対パス（`img/image-NNNN.ext`）のまま維持（Webview URI 漏洩厳禁 — RK-026） |
+| 成功（paste / D&D ドロップ） | 検証済み保存先（既定 `img/`）へテンプレート展開名で保存 + `imageInserted`（`relativePath` = ドキュメント相対、`displaySrc` = Host `asWebviewUri` 済み表示 URI）送信 + TipTap 挿入（`src: displaySrc`, `originalSrc: relativePath`）＋`epoch: updateEpoch` 付き `update` 送信 | 上書きなし（UD-007）。`${seq}` なし衝突時は `-2`, `-3`, ... 自動付与。HTML→GFM 変換後の同一セッションでも更新破棄されない（`issue-31-test-review` AD-004）。複数画像ドロップ時はプロンプトをスキップしファイルリスト順に順次採番・挿入（`UD-001=A`） |
+| 成功（リネームプロンプト・キャンセル） | ファイル書込・画像ノード挿入なし、サイレント中断 | エラー通知・`dirty` 変更なし（`UD-001=A`） |
+| 不正な `saveDirectory` / テンプレート値 | 例外・モーダル連発なしで既定 `'img'` / `'image-${seq:4}'` へフォールバックし `OutputChannel` に概要ログ記録 | `.vscode/settings.json` 由来の `..` 逸脱・絶対パス・`.git` 等を無害化（AD-030, RK-041） |
+| symlink 逸脱（`file:` スキーム） | 画像保存（`handleImagePaste`）・表示投影（`image-uri-rewrite.ts`）・HTML エクスポート（`export-document.ts`）で拒否（保存時は通知 + Output、表示投影は rewrite せず、エクスポート時は該当 `<img>` 非埋め込み） | `resolveRealPathWithinRootAsync` / `resolveRealPathWithinRoot`（`src/utils/path-security.ts`）で `allowedRoot` 外への脱出・非画像拡張子への symlink・symlink 先上書きを防止（`image-uri-rewrite.ts` は `ENOENT` ルート/欠落ターゲットに対するモック互換を保持しつつ dangling symlink および親ディレクトリ symlink 逸脱を拒否 — AD-031, RK-043） |
+| 成功（表示投影） | TipTap `image.src`（Markdown 由来・HTML `<img>` 由来とも）および Marp HTML `<img src>` が webview URI | Host rewrite。Document / serialize は常にドキュメント相対パス（例: `img/image-0001.ext`, `../../assets/img/foo.png`）のまま維持（Webview URI 漏洩厳禁 — RK-026, RK-042） |
 | 成功（サイズ・配置・Alt 変更） | 1 トランザクションで TipTap `image` 属性更新、DOM（`width` / `data-align` / `align`）および Markdown/HTML シリアライズに反映 | Undo / Redo 1 段で復元可。`width` と `align` がともに `null` なら `![alt](src)`、いずれかが非 `null` なら `<img src="..." alt="..." width="..." align="..." />` で出力（`image-rich-editing` AD-002, AD-003） |
 | 成功（Lightbox 表示・閉鎖） | `#image-lightbox` モーダルに解決済み `src` と `alt` キャプションを拡大表示。`Escape` / 背景クリック / `×` ボタンで閉鎖 | 閲覧専用操作。Document 更新や `dirty` 変更は一切行わない（`image-rich-editing` AD-005） |
-| URI 解決不可 | broken image 表示 + Output debug ログ | ユーザー通知なし。`img/` 外・ワークスペース外・非 `https:` 絶対パスは rewrite しない |
+| URI 解決不可 | broken image 表示 + Output debug ログ | ユーザー通知なし。`allowedRoot` 外・非 `https:` 絶対パス・ドットファイル・`.git`・予約名・二重エンコード逸脱は rewrite しない |
 | 未保存新規 doc（paste / D&D） | 拒否、「Save document first」通知 | URI 未確定（`untitled:` scheme 等） |
 | RO 中 / Preview モード中（編集・挿入） | paste・D&D 挿入・リサイズハンドル・ミニポップオーバー無効 | §4, §1。ただし Lightbox 拡大閲覧は Preview / RO でも利用可能（`image-rich-editing` AD-005） |
 | FS 書込失敗 | 通知、挿入なし | 権限・ディスク容量 |
@@ -896,25 +903,30 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 ### Preconditions
 
 - 挿入・編集操作（paste、D&D、リサイズ、配置変更、Alt 編集）は編集モード（Visual / Source かつ非 RO）であること
-- 対象 `.md` がディスク上の保存済みパス（`file` または `vscode-remote` スキーム）を持つこと（未保存新規 `untitled:` doc への paste / D&D は「Save document first」で拒否し、`getWorkspaceImgRoots` に無効 URI を混入させない — `issue-31-test-review` AD-005）
-- `img/` が無ければ作成する
+- 対象 `.md` がディスク上の保存済みパス（`file` または `vscode-remote` スキーム）を持つこと（未保存新規 `untitled:` doc への paste / D&D は「Save document first」で拒否し、`getAllowedImageRoots` に無効 URI を混入させない — `issue-31-test-review` AD-005）
+- 検証済み保存先ディレクトリ（既定 `img/`）が存在しない場合は `allowedRoot` 境界＋symlink 検証（`file:`）完了後に作成する
 
 ### Behavior
 
 #### 正常系
 
-1. **クリップボード貼付およびドラッグ＆ドロップ挿入（AD-004）:**
+1. **クリップボード貼付・ドラッグ＆ドロップ挿入・保存先/命名テンプレート（`image-rich-editing` AD-004 / `tier1-enhancements` AD-030, AD-031, `UD-001=A`, `UD-002=A`）:**
    - paste イベントまたは drop イベント（`dataTransfer.files`）で `image/*`（`png`, `jpg`/`jpeg`, `gif`, `svg`, `webp`）を検出する。
    - OS やファイルツリーからのファイルドロップ時は、`dragover` / `drop` イベントで `preventDefault()` を呼び出し、Webview 自体が画像ファイルへ画面遷移する事故を防止する（RK-027）。エディタ内の既存ノード移動やテキスト選択ドロップ等、ファイルを含まない通常の D&D は阻害しない。
-   - 既存 `img/image-*.ext` の最大連番 + 1 でファイル名を採番する（欠番があっても重複しない。複数ファイル同時ドロップ時は順番に連番採番）。
-   - 拡張子は MIME / ファイル名から決定（`jpg`/`png`/`gif`/`svg`/`webp`）し、`vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority（`file` / `vscode-remote`）を保全してパストラバーサルを防ぐ（`vscode.Uri.file(uri.fsPath)` 固定や `fsPath` 前提の結合禁止 — `issue-31-test-review` AD-005）。
-   - Host の `handleImagePaste` は `img/image-NNNN.ext` 書込後に `imageInserted` メッセージへ `webview.asWebviewUri` 解決済み表示 URI（`displaySrc` 等）と相対パス（`relativePath`）を分離して送信する。Webview（`media/editor.ts`）は画像ノードへ表示用 URI（`src`）と相対パス（`originalSrc`）を適用して即時描画し、直後の `vscode.postMessage({ type: 'update', docJson, epoch })` に **現在の `epoch: updateEpoch` を必須付与**する（HTML→GFM 表変換後のセッションでも更新が Host に破棄されない — `issue-31-test-review` AD-004）。
-2. **Host 側 URI Rewrite と相対パス保護（AD-001, AD-002 / `issue-31-test-review` AD-005）:**
-   - **表示投影時（Host）:** `.md` の親ディレクトリ URI 基準（`vscode.Uri.joinPath` 等。`file://` 文字列ハードコード禁止）で実ファイル URI を組み立て、`isSafeImagePath`（`img/` プレフィックス必須、`..`・URL エンコード済み `%2e%2e`・バックスラッシュ `\`・絶対スキーム・許可外拡張子を拒否）を通過した場合のみ `webview.asWebviewUri` して TipTap `docJson` 内 `image.src`（標準 Markdown 画像および HTML `<img />` 由来の両方）および Marp 出力 HTML 内 `<img src>` を書き換える（`file:` / `vscode-remote:` 共通）。
-   - **`docUpdated` / Preview 投影 / Marp 再描画**の各タイミングで画像 URI を再解決する。
-   - **Markdown モード（Rich Editor）** も Host rewrite 済み `docJson` を投影する。paste / D&D 直後は上記 `imageInserted` により表示用 URI を即時投影しつつ `originalSrc` には相対パス `img/image-NNNN.ext` を維持する。
+   - **保存先ディレクトリ解決（`md-wysiwyg-editor.image.saveDirectory`）:** 既定 `'img'`。許可トークン（`${filename}`, `${workspaceFolder}`, `${year}`, `${month}`, `${day}`）を展開後、正規化して `allowedRoot` の真の子孫であることを検証する（絶対 OS パス・`..` ルート逸脱・`\`・NUL・スキーム・`.git`・予約デバイス名は拒否して `'img'` へフォールバック）。`${workspaceFolder}` はワークスペース内文書のみ展開し、単体ファイルは親ディレクトリへフォールバックする。
+   - **命名テンプレート解決と非上書き保証（`md-wysiwyg-editor.image.fileNameTemplate`）:** 既定 `'image-${seq:4}'`（既存 `image-0001.ext` と完全互換）。許可トークン（`${seq}` / `${seq:N}`（`N` は `1..8` クランプ、既定 `4`）、`${date}`, `${time}`, `${timestamp}`, `${docname}`, `${name}`）を展開する。`${seq}` 連番計算（`getNextImageSequence`）ではテンプレートのリテラル部分の正規表現メタ文字（`$.+([` 等）を必ずエスケープし、バックトラックフリーな単一 `(\d+)` キャプチャで構成する（ReDoS / 無効 RegExp 回避）。`${seq}` を含まないテンプレートで同名衝突した場合は `-2`, `-3`, ... を自動付与し、既存画像・symlink 先を絶対に上書きしない（UD-007）。
+   - **任意リネームプロンプト（`md-wysiwyg-editor.image.promptForFilename` — `UD-001=A`）:** 既定 `false`（テンプレート即時保存）。`true` の場合のみ、単一 paste / 単一 D&D で Extension Host の `vscode.window.showInputBox` を開く（複数ファイル同時 D&D は連続モーダル回避のため常にスキップ）。初期値は展開後ベース名、`validateInput` で禁止文字・パス区切り・`..`・NUL・予約デバイス名・制御文字・末尾 `.`/空白・120 文字超・空文字を拒否する。拡張子は入力値に依らず MIME / 検証済み許可リストから確定付与する。キャンセル（`undefined` / `Escape`）時は書込・挿入を行わず静かに中断する。
+   - **リンク形式は常にドキュメント相対（`UD-002=A`）:** 保存先が `${workspaceFolder}/assets/img` かつ文書が `docs/guide/page.md` のような階層構造であっても、挿入する Markdown リンクは常にドキュメント相対（`../../assets/img/foo.png`）とする（ワークスペースルート相対 `/assets/...` モードは設けない）。
+   - **URI スキーム保全と symlink 書込防御:** `vscode.Uri.joinPath` と `vscode.workspace.fs` でスキーム/authority（`file` / `vscode-remote`）を保全する。`scheme === 'file'` では書込・`createDirectory` 前に共通ヘルパー（`resolveRealPathWithinRoot`）で保存先ディレクトリ（未作成時は最寄りの既存親ディレクトリ）および `allowedRoot` の `fs.promises.realpath` を検証し、`allowedRoot` 外を指す symlink ディレクトリ配下への作成・書込および既存 symlink ターゲットへの上書きを拒否する。`scheme === 'vscode-remote'` では Node `fs.realpath` がリモート FS に適用できないため、論理 URI 境界検証＋`vscode.workspace.fs` のみを適用する（§9 / RK-043）。
+   - **`imageInserted` `displaySrc` 契約:** Host の `handleImagePaste`（`markdown-editor-provider.ts:1714-1717`）は保存後に `this.postDisplayMessage(document, panel.webview, { type: 'imageInserted', relativePath })` を呼び、`applyDisplayUriRewrite`（`preview-projection.ts:39-43`）が `displaySrc: rewriteImageSrcForDisplay(message.relativePath, mdUri, webview)` を自動付与する。Webview（`media/editor.ts:6665-6676`）は `src: message.displaySrc || message.relativePath` と `originalSrc: message.relativePath` を画像ノードへ設定し、直後の `vscode.postMessage({ type: 'update', docJson, epoch })` に **現在の `epoch: updateEpoch` を必須付与**する（HTML→GFM 表変換後のセッションでも更新が Host に破棄されない — `issue-31-test-review` AD-004）。カスタム `saveDirectory` 運用時も、`relativePath` は常にドキュメント相対・`displaySrc` は `allowedRoot` 境界内の `asWebviewUri` 済み URI である契約を維持する。
+2. **Host 側 URI Rewrite・`isSafeImagePath` 一般化・相対パス保護（AD-001, AD-002 / `issue-31-test-review` AD-005 / `tier1-enhancements` AD-030, AD-031）:**
+   - **表示投影時（Host）:** `.md` の親ディレクトリ URI 基準（`vscode.Uri.joinPath` 等。`file://` 文字列ハードコード禁止）で実ファイル URI を組み立て、`isSafeImagePath` および `allowedRoot` 真の子孫境界検証（§9）を通過した場合のみ `webview.asWebviewUri` して TipTap `docJson` 内 `image.src`（標準 Markdown 画像および HTML `<img />` 由来の両方）および Marp 出力 HTML 内 `<img src>` を書き換える（`file:` / `vscode-remote:` 共通、`untitled:` 拒否）。
+   - **`isSafeImagePath` の後方互換一般化:** `isSafeImagePath(_mdUri, imageRelativePath, options?: { allowedRootPath?: string; docDirPath?: string })` とし、`options` 省略時は従来どおり `img/` プレフィックス必須の後方互換モードで動作させる（既存 `TC-051` / `TC-126` / `TC-177` / `TC-I31-031` を非破壊維持）。`options` 指定時は `allowedRootPath` の真の子孫（ルート自身不可）であることを検証し、カスタム保存先（例: `assets/img/foo.png`, `../../assets/img/foo.png`）を安全に受理する。
+   - **表示投影時の symlink 防御:** HTML エクスポート（`src/commands/export-document.ts`）および表示投影（`src/utils/image-uri-rewrite.ts`）はいずれも `resolveRealPathWithinRoot` に呼び出しスコープ単位でホイストした `realpath(allowedRoot)`（表示投影は `rewriteImageUrisInDocJson` / `rewriteImageUrisInHtml` ごとの `RealRootCache` による `fs.realpathSync(allowedRoot)` 1 回取得）を渡し、`hasAllowedDisplayImageExtension(resolved.realTarget)` を必須化している。表示投影の `isFileTargetSafeOnDisk` では `allowedRoot` の `realpathSync` が `ENOENT` の場合のみモックユニットテスト互換のため許可し（その他のエラーは fail-closed）、存在しない対象も `lstatSync` で dangling symlink を拒否したうえで最寄り既存親ディレクトリの `realpath` 境界（`isSameRealPath` / `isRealPathWithinRoot`）を検証する（`vscode-remote:` は非対象 — RK-043）。
+   - **`docUpdated` / Preview 投影 / Marp 再描画**の各タイミングで画像 URI を再解決する。`docJson` に `'"image"'` を含まない場合は `rewriteImageUrisInDocJson` を高速スキップする（§22）。
+   - **Markdown モード（Rich Editor）** も Host rewrite 済み `docJson` を投影する。paste / D&D 直後は上記 `imageInserted` により表示用 URI を即時投影しつつ `originalSrc` にはドキュメント相対パスを維持する。
    - **`https:` / `data:`** 画像は Webview が直接解決（CSP 既存どおり — 挙動変更なし）。
-   - **シリアライズ時の相対パス復元:** TipTap `image` ノードは `originalSrc`（または Host 側逆変換マップ）により元の相対パス `img/image-NNNN.ext` を保持し、Markdown 出力・HTML `<img />` 出力のいずれにおいても `vscode-webview-resource:` 等の Webview URI をディスク `.md` や Source モードへ漏洩させない（RK-026）。
+   - **シリアライズ時の相対パス復元（`cleanImageSrc` / `originalSrc` 契約）:** `src/serializers/markdown-serializer.ts:407-429` において、**`originalSrc`（非 `WEBVIEW_IMG_ORIGIN_RE`）が存在する場合は常に最優先で採用**する不変条件を維持し、カスタム `saveDirectory` 配下（`assets/...`, `../../shared/...` 等）の主経路とする。`originalSrc` 欠落時（HTML コピペ等）かつ `src` が `WEBVIEW_IMG_ORIGIN_RE` に一致する場合は、URL デコード後に `imgMatch`（`/(?:^|\/)(img\/[^?#]+)/` — `markdown-serializer.ts:420`）と `isSafeImagePath('file:///ws/doc.md', imgMatch[1])` を通過した `img/` 相対パスのみ復元し、デコード失敗または不一致時は `''` を返して（任意の Webview URL パス断片へフォールバックせず）OS 絶対パスおよび `vscode-webview://` / `vscode-webview-resource://` / `vscode-resource` / `vscode-cdn` URL のディスク `.md` / Source モード漏洩を防止する（RK-026, RK-042）。
 3. **画像ノードモデルと CSP 安全描画（AD-001）:**
    - TipTap `image` ノード属性として `src`, `originalSrc`, `alt` (`string | null`), `title` (`string | null`), `width` (`string | null`), `align` (`'left' | 'center' | 'right' | null`) を保持する。
    - Webview の厳格 CSP（`style-src` に `'unsafe-inline'` 禁止 — §9）を遵守するため、DOM 上でインライン `style` 属性は一切出力しない。幅は HTML 標準の `<img width="...">` 属性（および `data-width`）、配置はラッパー要素または `<img>` の `data-align="left|center|right"` / `align` 属性と `media/editor.css` の属性セレクタで描画する（RK-025）。
@@ -946,13 +958,14 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - 画像ファイル自体のバイナリ編集（トリミング / 回転 / フィルタ / 色調補正 / 圧縮再エンコード）
 - 外部 URL（S3 / Imgur 等）への自動アップロード
 - 孤児画像の自動削除（backlog）
-- **`img/` 外**の手書き相対パス（例: `./assets/logo.png`）の Host URI 解決（RK-014）
+- **`allowedRoot` 外**のローカル画像パス解決およびワークスペースルート相対リンク（`/assets/...`）出力（`UD-002=A` により常にドキュメント相対）
 - Webview 内での file パス解決（Host 経由のみ）
 
 ### Related Tests
 
 - [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-043–051、TC-124–129（画像 URI Host rewrite・serialize 相対パス・TC-060 系 regression）
 - [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md) — 画像サイズ変更（ドラッグリサイズ・プリセット `25%`/`50%`/`75%`/`100%`）・配置切替（`left`/`center`/`right`/`null`）・Alt 編集の CSP 安全描画と `![alt](src)` ⇄ `<img src="img/..." alt="..." width="..." align="..." />` 決定的往復シリアライズ（Webview URI 非漏洩）、画像ファイル D&D 挿入（`webp` 含む・遷移抑止・未保存/RO ガード）、Lightbox モーダル拡大表示（`image-rich-editing`）
+- [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) — `saveDirectory` / `fileNameTemplate` / `promptForFilename`（`UD-001=A`）、ドキュメント相対リンク固定（`UD-002=A`）、`isSafeImagePath` 一般化・symlink 防御（`file:` vs `vscode-remote:` 非対称性）、`cleanImageSrc` / `originalSrc` / `imageInserted.displaySrc` 契約（`tier1-enhancements`）
 
 ---
 
@@ -968,14 +981,21 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 |------|-----|------|------|------|------|
 | `internalDoc` | ドキュメントモデル | はい | — | — | §1–§7 の統合正本（`MarkdownDocument`） |
 | `rawSourceEdit` | `string` | 任意 | — | — | Raw モードからのソース。パース成功時のみ Document へ反映 |
-| `stringifyOptions` | 設定オブジェクト | はい | — | — | 行長・インデント・空行規則を固定 |
+| `stringifyOptions`（`SerializeOptions`） | 設定オブジェクト | はい | — | — | 下記 6 項目（既存 `table.pipeAlignment` + #8 新規 5 項目）。行長・インデント・空行規則を固定し、`resolveSerializeOptions` 純粋ヘルパーで許可リスト正規化（AD-029） |
+| `md-wysiwyg-editor.format.bullet` | `'-' \| '*' \| '+'`（`scope: "resource"`） | 任意 | — | — | 既定 `'-'`（既存互換）。箇条書きマーカー |
+| `md-wysiwyg-editor.format.emphasis` | `'*' \| '_'`（`scope: "resource"`） | 任意 | — | — | 既定 `'*'`（既存互換）。斜体マーカー |
+| `md-wysiwyg-editor.format.strong` | `'**' \| '__'`（`scope: "resource"`） | 任意 | — | — | 既定 `'**'`（既存互換）。Settings UI の可読性を優先し、`mdast-util-to-markdown` 渡し時に `'*' \| '_'` へ変換 |
+| `md-wysiwyg-editor.format.rule` | `'-' \| '*' \| '_'`（`scope: "resource"`） | 任意 | — | — | 既定 `'-'`（出力 `---` / `***` / `___`）。水平線マーカー |
+| `md-wysiwyg-editor.format.listItemIndent` | `'one' \| 'tab' \| 'mixed'`（`scope: "resource"`） | 任意 | — | — | 既定 `'one'`（既存互換）。リスト項目インデント |
 | `isRawParseFailed` | `boolean` | 自動 | — | — | true の間は save 拒否 |
 
 ### Outputs & Failure Returns
 
 | 条件 | 戻り値 / ステータス | 備考 |
 |------|-------------------|------|
-| 成功 | 決定的な UTF-8 Markdown 文字列、ディスク更新、`dirty` 解除 | round-trip 可能が望ましい |
+| 成功 | 決定的な UTF-8 Markdown 文字列、ディスク更新、`dirty` 解除 | round-trip 可能が望ましい。全 `SerializeOptions` 既定値は既存出力とバイト完全互換 |
+| `md-wysiwyg-editor.format.*` 設定変更 | `onDidChangeConfiguration` で `_savedSerializedMarkdownText` と `_lastSerializedCache` を無効化し、次回編集・シリアライズから新記法を適用 | **設定変更単独では `_markdownText` / `_isDirty` を変更しない**（予期せぬ dirty タブ・Git 差分防止 — AD-029） |
+| 不正な `md-wysiwyg-editor.format.*` 設定値（`.vscode/settings.json` 等） | 例外・モーダル通知なしで各既定値へ静かにフォールバック | `resolveSerializeOptions` の許可リスト正規化（AD-029, RK-041） |
 | 変換失敗（stringify） | エラー、保存中断、`dirty` 維持 | Output に概要（全文は出さない） |
 | Raw パース失敗中 | **save ブロック**、Document 未更新 | §1 例外系 2。通知 + Output |
 
@@ -996,8 +1016,9 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 6. 同一内容に対し、連続保存で byte-identical 出力を目指す（アーキテクチャ AD-013）
 7. **モード切替だけでは本節の保存処理を起動しない**（§1）。**Default Preview** はモード切替ではないが、Document が dirty のときは次項のゲートで本節の save 経路を経由する
 8. **Default Preview dirty ゲート（§1 / §10）:** Document が dirty のときのみ Host が `showWarningMessage`（文言: `Document has unsaved changes. Save before opening the Markdown Preview?`。**Save** / **Cancel** 二択。「Don't Save で開く」は提供しない。文言に `to the side` を含めない）。Cancel またはダイアログ閉じはプレビュー非オープン。Save 選択時は既存 Custom Editor save（`MarkdownDocument` / provider）を待ち、**成功時のみ** `markdown.showPreview`（同一グループ補償 — §10）を実行する。save 失敗（本節の stringify 失敗・Raw パース失敗ブロック含む）時は ErrorMessage + Output（`MD WYSIWYG Editor`）、プレビュー非オープン。clean 時はダイアログなしで即開く。**`showPreviewToSide` へのフォールバックはしない**
-9. **画像参照とリッチ画像属性の決定的往復（§7 / `image-rich-editing` AD-002 / `issue-31-test-review` AD-004）:**
-   - serialize / ディスク出力の `src` は **常に相対パス**（例: `img/image-0001.png` または外部 `https:` URL）。`imageInserted` による即時挿入でも `originalSrc`（相対パス）と表示用 URI を分離し、`epoch: updateEpoch` 付き `update` で `MarkdownDocument` へ反映する。Host の `asWebviewUri` rewrite は表示投影のみで Document 正本を変更せず、`vscode-webview-resource:` 等の Webview URI は絶対に出力しない（§7 / §9 / RK-026）。
+9. **画像参照とリッチ画像属性の決定的往復（§7 / `image-rich-editing` AD-002 / `issue-31-test-review` AD-004 / `tier1-enhancements` AD-030）:**
+   - serialize / ディスク出力の `src` は **常にドキュメント相対パス**（例: `img/image-0001.png`、`../../assets/img/foo.png` または外部 `https:` URL — `UD-002=A`）。`imageInserted` による即時挿入でも `originalSrc`（ドキュメント相対パス）と `displaySrc`（表示用 URI）を分離し、`epoch: updateEpoch` 付き `update` で `MarkdownDocument` へ反映する。Host の `asWebviewUri` rewrite は表示投影のみで Document 正本を変更せず、`vscode-webview-resource:` 等の Webview URI は絶対に出力しない（§7 / §9 / RK-026, RK-042）。
+   - **`cleanImageSrc` / `originalSrc` 不変条件（`markdown-serializer.ts:407-429`）:** `originalSrc`（非 `WEBVIEW_IMG_ORIGIN_RE`）が存在する場合は常に最優先で採用し、カスタム `saveDirectory` パスを無劣化保持する。`originalSrc` 欠落時（HTML コピペ等）かつ `src` が `WEBVIEW_IMG_ORIGIN_RE` に一致する場合は、URL デコード後に `imgMatch`（`img/` 限定 — `markdown-serializer.ts:420`）と `isSafeImagePath('file:///ws/doc.md', imgMatch[1])` を通過した場合のみ復元し、それ以外は `''` を返して OS 絶対パス・Webview URI の漏洩を防止する。
    - `width` と `align` がともに `null`（未指定 / 100% リセット）の場合は、標準 Markdown `![alt](src)`（`title` 存在時は `![alt](src "title")`）として出力する。
    - `width` または `align` のいずれかが非 `null` の場合は、属性順序を `src` → `alt` → `title`（存在時）→ `width`（存在時）→ `align`（存在時）に固定した `<img src="..." alt="..." width="..." align="..." />`（`alt` は空文字でも `alt=""` を維持、属性値は HTML エスケープ）として決定的に出力する。
    - パース時は標準 Markdown `![alt](src)` と HTML `<img>` タグ（ブロック / インライン）の双方から `src`, `alt`, `title`, `width`, `align`（および `style="width: ..."` の `width` 正規化）を TipTap `image` ノードへ復元する。
@@ -1007,18 +1028,23 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
    - インラインコード: `` `code` `` mark ↔ 出力。フェンスコードブロックとは別経路
    - 引用: GFM `>`。ブロック子（heading, list, taskList, codeBlock, 入れ子 blockquote）を落とさない（paragraph-only フィルタは禁止）
    - タスクリスト: `- [ ]` / `- [x]`（出力のチェックは小文字 `x`）。入力 `[X]` は `[x]` に正規化。`1. [ ]` は unordered タスクリストへ正規化（番号非保持）
-   - 水平線: mdast `thematicBreak` ↔ 出力 `---`（既存 `toMarkdown` `rule: '-'`）。前後空行は決定的整形に従う
+   - 水平線: mdast `thematicBreak` ↔ `opts.rule`（既定 `'-'` → `---`、`'*'` → `***`、`'_'` → `___`）。前後空行は決定的整形に従う
 11. **複合 mark:** strike+bold / strike+italic 等は意味を保持。ネスト順の入れ替わりは許容（見た目同等なら byte 一致は要求しない）
 12. **非対象 GFM 拡張:** footnotes / GitHub Alerts / autolink-literal / tagfilter の新規有効化はしない（§2 Out）
 13. **表の列アライメント往復（§3 / `table-rich-editing` AD-002）:**
     - **GFM パイプ表 (`tableFormat: 'gfm'`)**: mdast `table.align` 配列（`'left' | 'center' | 'right' | null`）と TipTap 各列の `textAlign` 属性を双方向マッピングし、デリミタ行を `:---`（left）、`:---:`（center）、`---:`（right）、`---`（null）として出力・整形する（`src/utils/table-formatter.ts` の Aligned / Compact 両モードでコロン記号を保持）。
     - **HTML 表 (`tableFormat: 'html'`)**: パース時は `<th/td align="...">` または既存の `style="text-align: ..."` から `textAlign` を抽出し、シリアライズ時は `<th align="center">` / `<td align="right">` 形式で永続化する。
 14. **エクスポート Dirty ゲート連携（§13 / `issue-31-test-review` AD-006 / C-1）:** `exportDocument` / `exportHtml` / `exportPdf` / `exportDocx` / `exportPptx` の全 5 エクスポートコマンド実行時、対象が `MarkdownEditorProvider` 管理下の dirty な `MarkdownDocument`（または dirty な `TextDocument`）である場合は、§13 の保存確認ゲート（Save / Cancel、Cancel または保存失敗時は中断）を経由し、本節の save 経路でディスクと整合を取る。
+15. **出力 Markdown 記法統一設定と `_lastSerializedCache` フルオプションキー化（#8 / AD-029）:**
+    - `md-wysiwyg-editor.format.{bullet,emphasis,strong,rule,listItemIndent}`（`scope: "resource"`、新規 npm 依存ゼロ）を `AD-017` と同一パターンで `onDidChangeConfiguration`（`event.affectsConfiguration('md-wysiwyg-editor.format', document.uri)`）購読し、開いている `MarkdownDocument` へ反映する。設定変更単独では `_markdownText` / `_isDirty` を変更せず、次回編集・シリアライズから適用する。
+    - `src/providers/markdown-document.ts:347-361` の `_lastSerializedCache` は従来の `(doc, alignment)` のみではなく、**全 `SerializeOptions` フィールドの正規化キー文字列**（`tablePipeAlignment`, `bullet`, `emphasis`, `strong`, `rule`, `listItemIndent` を固定順で直列化）と `doc` の組でキー化する。設定変更（`format` / `table`）および override 変更時は `_lastSerializedCache` と `_savedSerializedMarkdownText` を両方確実に無効化する（RK-045）。
+    - 未要求オプション（`format.fence`, `bulletOrdered`, `incrementListMarker` 等）は YAGNI により追加せず、`fences: true` を維持する。
 
 #### 例外系
 
 1. パース不能部分は raw 保持を優先し、失敗時はユーザーに通知する
 2. Raw パース失敗時は Document を壊さず、失敗解消まで save を拒否する（§1）。Default Preview の Save ゲートも同一契約を尊重する
+3. `.vscode/settings.json` 等から不正値（未知文字列、非文字列、オブジェクト等）が渡された場合も `resolveSerializeOptions` が例外なく各既定値へフォールバックする（untrusted workspace 安全動作）
 
 ### Non-Goals
 
@@ -1026,6 +1052,8 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - Raw 失敗中の「強制保存（Document 無視で Raw バッファをそのまま書く）」オプション（MVP 非採用）
 - 複合 mark のネスト順の byte-identical 保証（§2 Behavior）
 - Default Preview 時のサイレント自動保存、または Don't Save で未保存バッファのまま標準 Preview を開くこと
+- markdownlint の完全な任意ルールエンジン内蔵
+- 未要求の `mdast-util-to-markdown` オプション（`format.fence`, `bulletOrdered`, `incrementListMarker`）の追加
 
 ### Related Tests
 
@@ -1034,6 +1062,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - 表の列アライメント（GFM/HTML）往復シリアライズ: [doc/test/testspec-table-rich-editing.md](../test/testspec-table-rich-editing.md)
 - 画像の `![alt](src)` ⇄ `<img src="img/..." alt="..." width="..." align="..." />` 決定的往復シリアライズと相対パス保護: [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md)
 - `MarkdownDocument.updateDoc` の `previous` シリアライズ比較による実質差分判定（誤 dirty・無断整形防止）: [doc/test/testspec-auto-sync-dirty-fix.md](../test/testspec-auto-sync-dirty-fix.md)
+- #8 出力 Markdown 記法統一設定・`resolveSerializeOptions` フォールバック・`_lastSerializedCache` フルオプションキー化・`cleanImageSrc` / `originalSrc` カスタムフォルダ往復: [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md)
 
 ---
 
@@ -1041,7 +1070,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 
 ### 概要
 
-信頼できない `.md` / HTML / Mermaid ソースに対する防御（AD-010, RK-003）。**画像 URI 解決**は Extension Host のみが行い、`img/` 配下に限定する（`preview-rich-embed`）。
+信頼できない `.md` / HTML / Mermaid ソースおよび `.vscode/settings.json` 等のワークスペース設定に対する防御（AD-010, AD-030, AD-031, RK-003）。**画像保存・URI 解決**は Extension Host のみが行い、`allowedRoot`（ワークスペース内は最長一致 WorkspaceFolder ルート、単体ファイルは `.md` 親ディレクトリ、`untitled:` は拒否）の真の子孫境界＋symlink 防御（`file:` スキーム）に限定する（既定保存先 `img/`）。
 
 ### Inputs & Types
 
@@ -1049,7 +1078,8 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 |------|-----|------|------|------|------|
 | `untrustedHtml` | `string` | 任意 | — | — | 外部ファイル取込 |
 | `webviewCsp` | CSP 文字列 | はい | — | — | `default-src 'none'` 基調 |
-| `imageSrc` | `string` | 任意 | — | — | 相対パス。`isSafeImagePath` 検証後に Host が `asWebviewUri` |
+| `imageSrc` | `string` | 任意 | — | — | ドキュメント相対パス。`isSafeImagePath(_mdUri, imageRelativePath, options?)` 検証後に Host が `asWebviewUri`（`options` 省略時は後方互換で `img/` 必須、指定時は `allowedRootPath` 真の子孫必須） |
+| `tier1Config` | `format.*` / `image.*` / `toc.*` 設定値 | 任意 | — | `renameInput`: 120 UTF-16 文字 | `.vscode/settings.json` 由来の信頼できない入力として扱い、Host 純粋関数で許可リスト正規化・範囲クランプ・危険セグメント拒否を実施（AD-029, AD-030, AD-032, RK-041） |
 | `markdownPreviewConfig` | `markdown.preview.*` 設定値 | 任意 | `fontSize`: `8`, `lineHeight`: `1.0` | `fontFamily`: 512 文字, `fontSize`: `64`, `lineHeight`: `4.0` | `.vscode/settings.json` 等の信頼できないワークスペース設定を含みうる入力。Host 側で厳格サニタイズ・数値クランプ後に nonce `<style id="md-preview-typography">` へ反映（`markdown.styles` は対象外 — AD-027, RK-036） |
 
 ### Outputs & Failure Returns
@@ -1057,11 +1087,11 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 | 条件 | 戻り値 / ステータス | 備考 |
 |------|-------------------|------|
 | 成功 | サニタイズ済み HTML / SVG 表示 | 許可タグリスト適用 |
-| 成功（画像 URI） | webview URI へ rewrite 済み `src` | 許可ルート内・画像拡張子許可リスト内のみ |
+| 成功（画像 URI） | webview URI へ rewrite 済み `src` | `allowedRoot` 真の子孫・画像拡張子許可リスト内・非ドットファイルのみ（`file:` スキームでは保存・表示投影 `image-uri-rewrite.ts`・HTML エクスポートすべてで symlink 実パス検証および `hasAllowedDisplayImageExtension(realTarget)` を適用。`vscode-remote:` は論理境界検証のみ — RK-043） |
 | 成功（`markdown.preview.*` 反映） | サニタイズ済みフォント名・クランプ済み数値のみを CSP 同一 `nonce` 付き `<style id="md-preview-typography">`（および検証済み `previewTypographyUpdated`）へ反映 | `'unsafe-inline'`・DOM インライン `style` 属性不使用 |
 | 拒否 | 危険要素除去 | `<script>`, `on*` 属性等 |
-| `markdown.preview.*` 不正値拒否 / クランプ | 構文破壊・外部読込トークンまたは 512 文字超の `fontFamily` はシステムサンセリフ既定へフォールバック；範囲外・非有限数値は `[8, 64]` / `[1.0, 4.0]`（既定 `14` / `1.6`）へクランプ | 例外・モーダルなしで安全に無害化（RK-036） |
-| 画像 URI 拒否 | rewrite しない（broken image） | 許可ルート外（`..` で逸脱等）・絶対パス・許可外拡張子・`untitled:` |
+| `markdown.preview.*` / `format.*` / `image.*` / `toc.*` 不正値拒否・クランプ | `fontFamily` は既定サンセリフ、`format.*` / `toc.*` は各既定値または `[1, 6]` クランプ、`image.saveDirectory` は既定 `'img'`、`image.fileNameTemplate` は既定 `'image-${seq:4}'` へフォールバック | 例外・モーダル連発なしで安全に無害化＋`OutputChannel` 概要ログ（RK-036, RK-041） |
+| 画像 URI / 保存先 / symlink 拒否 | rewrite しない（broken image）または保存拒否 | `allowedRoot` 外（`..`・`%2e%2e`・`%252e%252e` 等）・ルート自身・絶対パス・`\`・NUL・スキーム・`//`・不正 `%`・許可外拡張子・ドットファイル・`.git`・Windows 予約名・末尾 `.`/空白・symlink 逸脱（`file:`）・`untitled:` |
 
 ### Preconditions
 
@@ -1076,8 +1106,14 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 1. Webview に厳格 CSP を設定する（nonce 付き script/style）。Custom Editor の `style-src` は `${webview.cspSource} 'nonce-${nonce}'` を維持し、**`'unsafe-inline'` を追加しない**。Mermaid presentation は Host 同一 nonce 付きの render 結果 `<style>` 再注入を優先し、静的 Host CSS は欠落時の最小安全網に限定する（§5 正常系 11 / `mermaid-redux-elk-fidelity`）。`markdown.preview.*` タイポグラフィ同期も Host 同一 nonce 付きの `<style id="md-preview-typography" nonce="${nonce}">` による `:root` CSS カスタムプロパティ定義に限定し、DOM 要素へのインライン `style` 属性付与は一切行わない（§1 / AD-027）。表の列アライメント描画および画像のサイズ・配置描画もインライン `style` 属性に依存せず、HTML `width` / `align` / `data-align` 属性と `media/editor.css` のセレクタで描画する（§3 / §7 / `table-rich-editing` AD-001 / `image-rich-editing` AD-001, RK-025）。`img-src ${webview.cspSource} data: https: file:` は `getHtml` のまま維持。CSP / `localResourceRoots` / `on*` 除去の緩和は行わない
 2. 表示前に HTML をサニタイズする（表・画像・基本書式・Mermaid SVG を許可）。**許可タグに `del` / `s` を含める**（§2 取り消し線の HTML 混在入力を落とさない）。**表セル（`th` / `td`）の許可属性に `align` および `data-align` を含める**（§3 列アライメントの保持・描画 — `table-rich-editing` AD-001, AD-002）。**画像（`img`）の許可属性に `src`, `alt`, `title`, `width`, `height`, `align`, `data-align` を含める**（§7 リッチ画像の保持・描画 — `image-rich-editing` AD-002。`onerror` / `onload` 等のイベントハンドラや `javascript:` URI は除去）。クリップボードから HTML `<table>` をスマートペーストする際も、`<script>` や `on*` 等の危険属性を除去し、安全なテキスト・`<br />`・アライメント属性のみを抽出する（§3 / `table-rich-editing` AD-005）。下線・highlight（`mark`）は許可追加しない。`input` checkbox は既存許可のまま
 3. **Mermaid SVG sanitize**（Webview NodeView）: Mermaid が出力した SVG を DOMPurify でサニタイズする際、**`HTML_INTEGRATION_POINTS: { foreignobject: true }`（または同等）により `foreignObject` シェルだけでなくラベル用 HTML 子を保持する**（§5 正常系 10 / `mermaid-contrast-readable` P0）。presentation `<style>` 再注入経路ではユーザー／ソース由来の任意 CSS を素通しせず、危険構文を落としたうえで Host 同一 nonce を付与する（§5 正常系 11）。`<script>` / イベントハンドラ属性等は除去し続ける。`securityLevel: 'strict'` は不変。allowlist / style 再注入の変更は XSS 面を広げない最小とし、実装後 security レビュー対象（AD-002 / `mermaid-redux-elk-fidelity` AD-008）
-4. 画像保存先はワークスペース内 `img/` に限定する（クリップボード貼付・ドラッグ＆ドロップ共通。MIME タイプ `image/png`, `image/jpeg`, `image/gif`, `image/svg+xml`, `image/webp` を検証 — `image-rich-editing` AD-004）
-5. **画像 URI rewrite（Host）:** `.md` の親ディレクトリ URI 基準（先頭 `/` のワークスペースルート相対は許可ルート基準、`vscode.Uri.joinPath` 等のスキーム/authority 保全演算。`file://` ハードコード禁止 — `issue-31-test-review` AD-005）で正規化 URI を組み立て、許可ルート内（ワークスペース内はワークスペースフォルダ配下、単体ファイルは `.md` 親ディレクトリ配下）かつ画像拡張子許可リスト（`.png`/`.jpg`/`.jpeg`/`.gif`/`.svg`/`.webp`/`.avif`/`.bmp`/`.ico`）を満たし、不正エンコード・バックスラッシュ `\`・NUL・危険スキームを含まない場合のみ `webview.asWebviewUri` する（`file:` / `vscode-remote:` 共通、`untitled:` 拒否）。TipTap `docJson` の `image` ノード書き換え時は `originalSrc` に元の相対パスを保持し、保存時の Webview URI 漏洩を防止する。対象: TipTap `docJson` 内 `image.src`（Markdown `![alt](src)` 由来および HTML `<img src="..." />` 由来の両方）、Marp 出力 HTML 内 `<img src>`
+4. **画像保存先の境界検証（AD-030, AD-031）:** 画像保存先は `allowedRoot` の真の子孫かつ検証済み `md-wysiwyg-editor.image.saveDirectory`（既定 `'img'`）に限定する（クリップボード貼付・ドラッグ＆ドロップ共通。MIME タイプ `image/png`, `image/jpeg`, `image/gif`, `image/svg+xml`, `image/webp` を検証 — `image-rich-editing` AD-004）。絶対 OS パス・`..` ルート逸脱・`\`・NUL・スキーム・`.git`・Windows 予約デバイス名（`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`）・セグメント末尾 `.`/空白は拒否して既定 `'img'` へフォールバックし、リネーム入力も同等の厳格バリデーションを通過したもののみ受理する。
+5. **画像 URI rewrite と symlink 防御（Host — `issue-31-test-review` AD-005 / `tier1-enhancements` AD-030, AD-031）:**
+   - `.md` の親ディレクトリ URI 基準（`vscode.Uri.joinPath` / `allowedRoot.with({ path })` のスキーム/authority 保全演算。`file://` ハードコード禁止）で正規化 URI を組み立て、**`allowedRoot` の真の子孫**（`normTarget.startsWith(normRoot + '/')`、ルート自身不可）であることを必須とする。
+   - **拒否対象（`isSafeImagePath` 一般化）:** 空文字、NUL、バックスラッシュ `\`、プロトコルスキーム（`^[a-z][a-z0-9+.-]*:`）、プロトコル相対 `//`、不正 `%` エンコード、生/デコード後 `..` および二重 URL エンコードされたトラバーサル（例: `%252e%252e` を含む多段エンコードによる逸脱）、許可外拡張子（許可リスト: `.png`/`.jpg`/`.jpeg`/`.gif`/`.svg`/`.webp`/`.avif`/`.bmp`/`.ico`）、ドットファイル（`.png`）、`.git` セグメント（大文字小文字非依存）、Windows 予約デバイス名（拡張子有無不問）、セグメント末尾の `.` または空白、`untitled:` スキーム。既存 `isSafeImagePath(_mdUri, imageRelativePath)`（`options` 省略）は `img/` プレフィックス必須の後方互換を維持する。
+   - **symlink 防御（`src/utils/path-security.ts` 共通ヘルパー）と既知制約:** `export-document.ts`、`image-uri-rewrite.ts`、および `markdown-editor-provider.ts` の画像保存（書込前）で `resolveRealPathWithinRoot` / `resolveRealPathWithinRootAsync` を共用する。
+     - `scheme === 'file'`: (a) 保存時（`handleImagePaste`）は保存先ディレクトリ（未作成時は最寄りの既存親ディレクトリ）および `allowedRoot` を `resolveRealPathWithinRootAsync`（`allowMissingLeaf: true`、dangling symlink は `lstat` で拒否）で検証し、さらに書込対象ファイルに対し `lstat` で symlink ターゲット上書きを拒否する。(b) HTML エクスポート時（`export-document.ts`）は `resolveRealPathWithinRoot` にスコープ単位でホイストした `cachedRealBase` を渡し、`hasAllowedDisplayImageExtension(resolved.realTarget)` を必須化する。(c) 表示投影時（`src/utils/image-uri-rewrite.ts`）は `resolveRealPathWithinRoot` に呼び出しスコープ単位でホイストした `fs.realpathSync(allowedRoot)`（`RealRootCache`）を渡し、`hasAllowedDisplayImageExtension(resolved.realTarget)` を必須化する（`ENOENT` の不在ルートはモック互換維持、非 `ENOENT` エラー・dangling symlink・親ディレクトリ symlink 逸脱は fail-closed 拒否）。(d) **`win32` パス比較:** `src/utils/path-security.ts` は `isSameRealPath` および `isRealPathWithinRoot`（いずれも `normalizeForComparison` 経由）で `win32` の大文字小文字非依存比較を行う。
+     - `scheme === 'vscode-remote'`: **既知の非対称性** — Node `fs.realpath` はリモート FS に適用できないため、`vscode.workspace.fs`＋論理 URI 境界検証のみ適用する（リモートサーバー側の symlink 逸脱検出はプラットフォーム制約上対象外 — RK-043）。
+   - TipTap `docJson` の `image` ノード書き換え時（および `imageInserted` の `displaySrc` 解決時）は `originalSrc` / `relativePath` に元のドキュメント相対パスを保持し、保存時の Webview URI 漏洩を防止する（RK-042）。対象: TipTap `docJson` 内 `image.src`（Markdown `![alt](src)` 由来および HTML `<img src="..." />` 由来の両方）、Marp 出力 HTML 内 `<img src>`。
 6. **`https:` / `data:`** は CSP 上 Webview が直接解決（既存どおり — rewrite 不要）
 7. Marp Preview **パネル**の CSP（`enableScripts: false` 維持）は、`style-src 'unsafe-inline'`（Marp スタイル用）・`img-src ${webview.cspSource} data: https:`・`font-src data: ${webview.cspSource}` とし、許可ルート配下の `asWebviewUri` 画像のみ描画を許可する（`script-src` なし、ルート外への露出禁止）
 8. **`img/` 内 SVG** は CSP + サニタイズ経路を通す（Mermaid SVG とは別経路 — RK-015）
@@ -1101,7 +1137,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - CSP や `localResourceRoots` の緩和
 - `markdown.styles` による任意外部 CSS ファイル・リモートスタイルシートの読込（CSP 保護）
 - 下線・highlight 用タグの許可追加
-- **`img/` 外**相対パス・ワークスペース外ローカルファイルの URI 解決
+- **`allowedRoot` 外**の相対パス・ルート自身・symlink 逸脱先の URI 解決または書込
 - Webview 側での file URI 組み立て
 
 ### Related Tests
@@ -1109,6 +1145,7 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 - [doc/test/testspec-vsc-md-wysiwyg.md](../test/testspec-vsc-md-wysiwyg.md) — TC-013（`media/editor.css` `#hex` リテラルゼロ）、TC-057–061、TC-126–127（`isSafeImagePath` / `localResourceRoots` regression）、TC-152（Mermaid SVG `foreignObject` 保持 — 回帰）。HIP / ラベル HTML 残存・可読性: 後続 TC（`mermaid-contrast-readable`）
 - [doc/test/testspec-image-rich-editing.md](../test/testspec-image-rich-editing.md) — HTML `<img />` サニタイズ（`width`/`align`/`data-align` 許可・`onerror` 等除去）、CSP 準拠描画（インライン `style` 不使用）、HTML `<img src="img/...">` に対する `isSafeImagePath` 検証と Webview URI 非漏洩（`image-rich-editing`）
 - [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) — `TC-DPSA-003`–`011`, `023`（`markdown.preview.*` の CSS インジェクション拒否・数値クランプ、CSP 同一 `nonce` `<style id="md-preview-typography">`・`'unsafe-inline'` 不使用、`media/editor.css` の `#hex` リテラルゼロ TC-013 準拠、`default-preview-style-alignment`）
+- [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) — `isSafeImagePath` 一般化・二重エンコード/`.git`/予約名/ドットファイル/末尾ドット拒否、symlink 防御（`file:` vs `vscode-remote:` 非対称性）、`format.*`/`image.*`/`toc.*` 不正設定フォールバック（`tier1-enhancements`）
 
 ---
 
@@ -1192,7 +1229,10 @@ Marp 形式スライドのプレビューを提供する（UD-003, AD-008）。*
 | Raw パース失敗中の強制ディスク書き込み | §8 Non-Goals |
 | 画像挿入ボタン・下線・highlight・脚注・GitHub Alerts | §2 Non-Goals / `gfm-format-toolbar` Scope Out |
 | 書式ツールバーの `package.json` keybindings 追加 | §2 Non-Goals |
-| **`img/` 外**ローカル画像パスの URI 解決 | §7 / §9 / RK-014 |
+| **`allowedRoot` 外**ローカル画像パスの URI 解決 | §7 / §9 / RK-014 |
+| セクション自動採番（`1.` / `1.1.`） | §15 / §22 / `UD-005=A`（Phase 2 送り） |
+| ワークスペースルート相対画像リンク（`/assets/...`） | §7 / §22 / `UD-002=A` |
+| markdownlint 完全ルールエンジン内蔵 | §8 / §22 Non-Goals |
 | Preview 内 Marp ページ送り UI | §1 / §6 Non-Goals |
 | §6 Marp Preview パネル廃止 | Intent Out — パネル存続 |
 | CSP / `localResourceRoots` 緩和 | §9 Non-Goals |
@@ -1490,11 +1530,61 @@ Source モード（`<textarea id="raw-editor">`）において、`<textarea id="
 Source モードおよび Visual モードにおいて、文字列を選択した状態でクリップボードの URL（`http://` または `https://`）を貼り付け（Paste）した場合、選択テキストをそのまま置換するのではなく、選択テキストをラベルとして `[選択テキスト](URL)` に自動変換して挿入する。
 また、クリップボードから複数行・複数列の TSV または HTML `<table>` を貼り付けた場合は、§3 のスマートペースト契約（`table-rich-editing` AD-005）に従い、自動的に Markdown テーブルとして挿入・整形する（コードブロック / インラインコード内・Readonly 時は除外）。
 
-### 4. 目次（Table of Contents: TOC）生成・更新
+### 4. 目次（Table of Contents: TOC）生成・更新（AD-018, AD-032）
 
-- **TOC 挿入・更新**: ツールバーの `TOC` ボタンまたは Visual スラッシュメニュー `/toc` から、ドキュメント内の見出し（H1〜H6）を解析し、Markdown リンク形式の階層化目次ブロックを生成・更新する。
-- **TOC コメントタグ管理**: 目次は `<!-- TOC -->` と `<!-- /TOC -->` のコメントブロック内に生成される。
-- **既存 TOC の同期**: TOC 挿入／更新操作の実行時に、既存の `<!-- TOC -->` ブロックがあれば最新の見出し構造へ更新し、なければ新規挿入する（保存時の暗黙書き換えは行わない）。
+- **TOC 挿入・更新**: ツールバーの `TOC` ボタンまたは Visual スラッシュメニュー `/toc` から、ドキュメント内の見出しを解析し、Markdown リンク形式の階層化目次ブロックを生成・更新する（保存時の暗黙書き換えは行わない）。
+- **TOC コメントタグ管理**: 目次は `<!-- TOC -->` と `<!-- /TOC -->` のコメントブロック内に生成される。既存ブロックがあれば最新の見出し構造へ更新し、なければ先頭（YAML フロントマターがある場合はフロントマター直後、CRLF 維持）へ新規挿入する。
+- **対象見出しレベル範囲設定（`scope: "resource"`）**:
+  - `md-wysiwyg-editor.toc.minLevel`: 整数 `1..6`（既定 `1`）。
+  - `md-wysiwyg-editor.toc.maxLevel`: 整数 `1..6`（既定 `6`）。
+  - 非有限値・範囲外・非整数は既定値へフォールバックまたは `[1, 6]` にクランプし、`minLevel > maxLevel` 時は例外を出さず **`maxLevel = minLevel`** に決定的にクランプする。
+  - フィルタ後の見出しが 0 件の場合は `<!-- TOC -->\n<!-- /TOC -->` を出力する（`Math.min` の `Infinity` 回避、インデント段数 `>= 0`）。
+- **除外コメント（`UD-003=A`）**:
+  - `<!-- omit from toc -->` および `<!-- omit in toc -->`（大文字小文字非依存・前後空白許容）を、見出しの**同一行末尾**および**直前の非空行**の両方で認識し、該当見出しを **TOC 生成のみ** から除外する。
+  - CommonMark コードフェンス内のコメントは除外トリガーとして認識しない。
+  - **Outline パネル（§18）および `export-document.ts:209` の H1 タイトル抽出には影響させない**（全見出しを表示・抽出）。
+- **プラットフォーム別スラッグ方式（`md-wysiwyg-editor.toc.slugStyle`, `scope: "resource"`）**:
+  - 値域: `'github' | 'gitlab'`（既定 `'github'`、未知値は `'github'` へフォールバック）。
+  - **現行 `_` 処理の検証結果と仕様契約:** 現行 `cleanHeadingForToc`（`src/utils/editor-assist.ts:298`）は `.replace(/[*_~`]/g, '')`、現行 `slugifyHeading`（`src/utils/editor-assist.ts:309`）は `.replace(/[^\p{L}\p{N}\s-]/gu, '')` で `_` をすべて削除している。既存ユニットテスト（`editor-assist.test.ts:153-198`, `document-outline.test.ts:106-140`, `link-navigation.test.ts:120-124`）は `_` 除去を前提とした期待値を含まないため、`github` / `gitlab` 両方式では**強調記法（`_italic_`）等の Markdown 装飾のみを除去し、識別子内のリテラル `_`（例: `foo_bar`）を保持**する（`Home Page` → `home-page`、`**Important** \`Code\` Note` → `important-code-note`、`日本語のセクション` → `日本語のセクション` の既存期待値は維持）。
+  - **`github`（既定）:** 小文字化・トリム、`[^\p{L}\p{N}\s_-]` 除去、空白列 `\s+` を `-` へ変換。重複は `-1`, `-2`, ...。
+  - **`gitlab`:** 小文字化・トリム、`[^\p{L}\p{N}\s_-]` 除去、空白列と連続 `-`（`[\s-]+`）を単一 `-` へ圧縮、先頭・末尾の `-` をトリム。重複は `-1`, `-2`, ...。
+- **重複スラッグ衝突バグの修正（単射性保証 — AD-032）:**
+  - 現行 `src/utils/editor-assist.ts:364-370` の `slugCounts` 方式は、`# Foo`（`foo`）→ `# Foo 1`（`foo-1`）→ `# Foo`（`count=1` → **`foo-1` 衝突**）という実在バグを持つ。
+  - 修正契約: `usedSlugs = new Set<string>()` を用い、ベーススラッグが既に集合にあれば `let n = 1; while (usedSlugs.has(`${base}-${n}`)) n++; slug = `${base}-${n}`;` で未使用の最小連番を選択して `usedSlugs.add(slug)` する。これにより任意の見出し列に対して**全件重複ゼロ（単射性）**を数学的に保証する。
+- **1 パス走査（性能・重複削減 — AD-034）:** `updateOrInsertTableOfContents` は全行分割＋`stepCodeFenceState` 走査の二重実行を統合し、1 パス O(N) で見出し抽出（TOC 生成）と既存 `<!-- TOC -->` マーカー位置検出を行う。
+
+### 5. 見出しレベル上げ下げ（Promote / Demote Heading — AD-033, `UD-004=A`）
+
+- **純粋関数**: `src/utils/editor-assist.ts` に `shiftHeadingLevels(markdown, startOffset, endOffset, delta: -1 | 1)` を追加し、Source モード（純粋関数適用）および Visual モード（TipTap トランザクション、`setHeading` / `updateAttributes`）の双方で同一契約を実装する。
+- **操作対象範囲（`UD-004=A`）**: カーソル行の見出し 1 つ、または選択範囲内に含まれる見出し行のみを変更する（配下セクションのサブ見出しへのカスケード変更は行わない）。
+- **境界クランプ・no-op**: レベルは常に `[1, 6]` にクランプする。対象見出しが存在しない場合、または全対象見出しがすでに境界（Promote `delta=-1` での H1、Demote `delta=+1` での H6）にある場合は **no-op** とし、ドキュメント更新・`isDirty` 化・Undo 履歴追加を行わない。
+- **非破壊保護**: YAML フロントマターおよび CommonMark コードフェンス内の `# ` 行は絶対に変更しない（既存 `stepCodeFenceState` を共用）。1 操作＝1 Undo 記録ポイントで復元可能（AD-022）。
+- **ショートカット・UI 接続（グローバル `package.json` `contributes.keybindings` 非追加）**:
+  - **Promote（`delta = -1`、例: `##` → `#`）:** `Alt+Shift+[`（macOS: `Option+Shift+[`、物理キー `event.code === 'BracketLeft'`、`!event.ctrlKey && !event.metaKey`）
+  - **Demote（`delta = +1`、例: `#` → `##`）:** `Alt+Shift+]`（macOS: `Option+Shift+]`、物理キー `event.code === 'BracketRight'`、`!event.ctrlKey && !event.metaKey`）
+  - 適用スコープ: Webview 内エディタフォーカス時（`#raw-editor` および Visual TipTap）のみ。Readonly / Preview / IME 変換中（`isComposing` / `keyCode === 229`）/ `event.repeat` / ポップオーバー入力欄（`#find-widget`, `#link-input-bar`, `#image-popover`, `#outline-panel`）内は無効。併せて Visual `#toolbar` 見出し群または同等 UI アクションからも呼び出せる。
+- **既存キーバインド競合検証表**:
+
+| 候補 / 既存ショートカット | 衝突先・理由 | 採否 |
+|---|---|---|
+| `Cmd/Ctrl+[` / `]` | VS Code 標準インデント / アウトデントと競合 | 不採用 |
+| `Cmd+Alt+[` / `]`（macOS）、`Ctrl+Shift+[` / `]`（Win/Linux） | VS Code 標準 Fold / Unfold Region と競合 | 不採用 |
+| `Alt+ArrowUp` / `Alt+ArrowDown` | §3 表行移動および VS Code 行移動と競合 | 不採用 |
+| `Alt+Shift+ArrowUp` / `ArrowDown` | VS Code 行コピーおよび §3 `Shift+Alt+ArrowDown` 行複製と競合 | 不採用 |
+| `Shift+Alt+H` | VS Code 標準 Call Hierarchy と競合 | 不採用 |
+| `Ctrl+Alt+[` / `]` | Windows/Linux 欧州配列等の AltGr 入力と競合しうる | 不採用 |
+| `Alt+Shift+T` | §3 Source モード表パイプ整列トグル | 別キー（非競合） |
+| `Alt+C` / `Alt+S` / `Ctrl+B,I,M,K` | §15 既存編集支援ショートカット | 別キー（非競合） |
+| `Mod-Alt-1..6` | §2 TipTap StarterKit 見出し直接指定 | 別キー（非競合） |
+| `Cmd/Ctrl+F`, `Opt+Cmd+F`, `Cmd/Ctrl+H`, `Cmd/Ctrl+C` | `package.json` グローバル登録（§11, §21） | 別キー（非競合） |
+| **`Alt+Shift+[` / `Alt+Shift+]`**（`event.code === 'BracketLeft' \| 'BracketRight'`） | VS Code・Cursor・§2・§3・§11・§15・§21・AltGr すべて非競合。macOS Option 記号（`”` / `’`）は `event.code` + `preventDefault()` で無害化（`Alt+Shift+T` / `Opt+Cmd+F` 同型） | **採用** |
+
+- **セクション自動採番（`1.` / `1.1.`）:** `UD-005=A` により **Phase 2 送り（Tier 1 スコープ外）**。
+
+### Related Tests
+
+- [doc/test/testspec-table-format-and-editor-assist.md](../test/testspec-table-format-and-editor-assist.md) — `TC-AST-001`–`009`（リスト継続・インデント・ショートカット・スマート URL ペースト・基本 TOC）
+- [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) — `toc.minLevel`/`maxLevel` クランプ、`omit from toc` / `omit in toc`（TOC 限定）、GitHub / GitLab スラッグ（`_` 保持確認）、`usedSlugs` 重複衝突修正、`shiftHeadingLevels`（`UD-004=A` 非カスケード・クランプ・フェンス保護・no-op・`Alt+Shift+[/]`）（`tier1-enhancements`）
 
 ---
 
@@ -1633,6 +1723,9 @@ Source モード（Raw エディタ）での論理行番号表示と、VS Code �
    - パネル内閉じるボタン（`#outline-close-btn`）でも閉じられる。
 2. **見出し抽出と階層表示（`extractOutlineHeadings`）**:
    - 既存の TOC 生成（§15 / `src/utils/editor-assist.ts`）と同一規則で YAML フロントマター・コードフェンスを除外し、H1〜H6 の `{ level, text, slug, line, index }` を抽出する。
+   - `extractOutlineHeadings(markdown, options?)` は後方互換のオプショナル第 2 引数（`minLevel`, `maxLevel`, `slugStyle`, `respectOmitComment`）を受け付け、省略時は既定 `minLevel: 1, maxLevel: 6, slugStyle: 'github', respectOmitComment: false` とする。
+   - **`<!-- omit from toc -->` / `<!-- omit in toc -->` 除外コメントは TOC 生成のみに適用する（`UD-003=A`）。** Outline パネルでは `respectOmitComment: false`（既定）を維持して**全見出しを表示**し、`src/commands/export-document.ts:209` の H1 タイトル抽出も引数未指定のため一切影響を受けない。
+   - スラッグ生成は `usedSlugs` Set による単射性修正および `_` 保持契約（§15.4）を共用する。Outline パネルはアンカー整合のため任意で `slugStyle`（`md-wysiwyg-editor.toc.slugStyle`）を参照してよい。
    - `data-level` 属性（`1`〜`6`）と外部 CSS でインデント表示し、見出し 0 件時は `No headings` を表示する。
 3. **クリックジャンプと現在位置追従**:
    - **Source (`raw`)**: `findLineStartOffset` で対象見出し行先頭へカーソル移動・スクロールし、行番号ガターおよびステータスバーを更新する。
@@ -1647,6 +1740,7 @@ Source モード（Raw エディタ）での論理行番号表示と、VS Code �
 ### Related Tests
 
 - [doc/test/testspec-document-outline.md](../test/testspec-document-outline.md) — `TC-OUT-001`–`009`
+- [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) — `omit from toc` 付き見出しが Outline に全件表示されること（`UD-003=A`）、`usedSlugs` 重複衝突修正、`export-document.ts:209` H1 抽出互換（`tier1-enhancements`）
 
 ---
 
@@ -1738,6 +1832,95 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 
 ---
 
+## §22 Tier 1 強化・不変条件・性能契約（tier1-enhancements）
+
+### 概要
+
+Git 管理下で技術ドキュメントを編集するチーム向けの Tier 1 強化 3 機能（#8 出力 Markdown 記法統一設定 §8、#4 画像保存先/命名カスタマイズ・安全境界検証・symlink 防御 §7/§9、#6 TOC オプション拡充・見出しレベル上げ下げ §15/§18）の横断契約、解決済みユーザー決定（`UD-001`〜`UD-005`）、数学的/安全不変条件・PBT 検証対象、および実測ベースの性能・コード規模ベースラインを定義する（AD-029〜AD-034）。
+
+### Inputs & Types
+
+新規追加する VS Code 設定（全 11 項目、`scope: "resource"`、新規 npm 依存ゼロ、`engines.vscode: ^1.85.0` 維持）:
+
+| 設定キー | 型 / 値域 | 必須 | 既定値 | 備考 / 影響節 |
+|---|---|---|---|---|
+| `md-wysiwyg-editor.format.bullet` | `'-' \| '*' \| '+'` | 任意 | `'-'` | §8（AD-029） |
+| `md-wysiwyg-editor.format.emphasis` | `'*' \| '_'` | 任意 | `'*'` | §8（AD-029） |
+| `md-wysiwyg-editor.format.strong` | `'**' \| '__'` | 任意 | `'**'` | §8（`toMarkdown` 渡し時に `'*' \| '_'` 変換） |
+| `md-wysiwyg-editor.format.rule` | `'-' \| '*' \| '_'` | 任意 | `'-'` | §8（AD-029） |
+| `md-wysiwyg-editor.format.listItemIndent` | `'one' \| 'tab' \| 'mixed'` | 任意 | `'one'` | §8（AD-029） |
+| `md-wysiwyg-editor.image.saveDirectory` | `string`（トークン可） | 任意 | `'img'` | §7, §9（AD-030。不正値は `'img'` フォールバック） |
+| `md-wysiwyg-editor.image.fileNameTemplate` | `string`（トークン可） | 任意 | `'image-${seq:4}'` | §7, §9（`${seq:N}` の `N ∈ [1, 8]`、拡張子固定） |
+| `md-wysiwyg-editor.image.promptForFilename` | `boolean` | 任意 | `false` | §7（**`UD-001=A`**: 単一貼付/D&D のみ、複数 D&D スキップ） |
+| `md-wysiwyg-editor.toc.minLevel` | 整数 `1..6` | 任意 | `1` | §15（AD-032。範囲外クランプ） |
+| `md-wysiwyg-editor.toc.maxLevel` | 整数 `1..6` | 任意 | `6` | §15（`minLevel > maxLevel` 時は `maxLevel = minLevel`） |
+| `md-wysiwyg-editor.toc.slugStyle` | `'github' \| 'gitlab'` | 任意 | `'github'` | §15, §18（未知値は `'github'` フォールバック） |
+
+**解決済み User Decisions（`UD-001`〜`UD-005` すべて A）:**
+
+| ID | 決定内容 |
+|---|---|
+| `UD-001` | `md-wysiwyg-editor.image.promptForFilename` 既定 `false`（ON 時のみ単一貼付/D&D で `showInputBox`、複数 D&D はスキップ） |
+| `UD-002` | 画像リンクは**常にドキュメント相対**（`../../assets/img/foo.png` 等）。`image.pathStyle` / `rootRelative` 設定は追加しない |
+| `UD-003` | `<!-- omit from toc -->` / `<!-- omit in toc -->` は **TOC 生成のみ**から除外（Outline §18・`export-document.ts:209` H1 抽出は非影響） |
+| `UD-004` | 見出し Promote/Demote はカーソル行の見出し 1 つ／選択範囲内の見出しのみ（非カスケード）、`[1, 6]` クランプ、境界時 no-op |
+| `UD-005` | セクション自動採番（`1.` / `1.1.`）は **Phase 2 送り**（Tier 1 スコープ外） |
+
+### Outputs & Failure Returns
+
+| 条件 | 戻り値 / ステータス | 備考 |
+|------|-------------------|------|
+| 全既定値でのアップグレード | 既存挙動・出力 Markdown・画像保存先・TOC とバイト完全互換 | 既存ユーザーへの無断差分ゼロ（AD-029〜AD-032） |
+| 不正設定・不正テンプレート・symlink 逸脱 | 例外・モーダル連発なしで安全な既定フォールバック／拒否＋`OutputChannel` 概要ログ | パス全文・本文・秘密値はログ出力しない（AD-015, AD-030） |
+| マイクロベンチマーク計測 | 5 KB / 100 KB / 500 KB コーパスでの変更前後 p50/p95 ms・`heapUsed` を実測記録 | 未計測の「100 倍高速化」等の虚偽主張は禁止（AD-034） |
+
+### Preconditions
+
+- 既存 `engines.vscode: ^1.85.0`、Webview CSP（`'unsafe-inline'` 不使用、nonce 維持、DOM インライン `style` 禁止）、新規 npm 依存ゼロを厳守すること
+- 既存 `src/test/helpers/pbt.ts` / `src/test/suite/unit/properties.test.ts` を再利用すること（`properties.test.ts:521-541` の stateful ラン間状態リセット漏れを先に是正すること — RK-046）
+
+### Behavior
+
+#### 1. 数学的・安全不変条件（Provable vs PBT 反例探索）
+
+| 機能 / 対象 | 証明可能な不変条件（構築/型/代数で保証） | PBT ファジングによる反例探索対象 |
+|---|---|---|
+| **#8 Markdown 出力記法**（§8） | (1) `resolveSerializeOptions` 全域性・許可リスト閉包（例外ゼロ）<br>(2) `_lastSerializedCache` キーは全 `SerializeOptions` に対する単射（stale 返却ゼロ）<br>(3) 同一 `(doc, opts)` の決定性（byte-identical）<br>(4) 設定変更単独で `isDirty` 不変 | (1) 全オプション組合せでの 2 回往復収束 `serialize(parse(s)) === s`（`emphasis: '_'`+`strong: '__'`、`bullet: '*'`+`rule: '*'`、`listItemIndent: 'tab'`+taskList 含む）<br>(2) 記法変更時の AST 意味保全<br>(3) 敵対的 JSON 設定値に対するフォールバック全域性 |
+| **#4 画像保存・命名・境界検証**（§7, §9） | (1) 受理パスは `allowedRoot` の真の子孫・許可拡張子・非ドットファイル（ルート自身不可）<br>(2) `file`/`vscode-remote` スキーム/authority 保全、`untitled:` 拒否<br>(3) `file:` 画像保存（書込前）・表示投影（`image-uri-rewrite.ts`、ホイスト済み `fs.realpathSync(allowedRoot)`＋`ENOENT` モック互換）・HTML エクスポート（読取前）での `realpath` 境界閉包＋`hasAllowedDisplayImageExtension(realTarget)` 検証（`path-security.ts` は `isSameRealPath` / `isRealPathWithinRoot` で `win32` 大文字小文字非依存比較）<br>(4) `.git` / Windows 予約デバイス名 / `\` / NUL / 末尾 `.`・空白の拒否<br>(5) 衝突時 `-2`, `-3`, ... 自動サフィックスによる非上書き<br>(6) `vscode-webview://`・OS 絶対パス非漏洩（`originalSrc` 最優先 + 欠落時は `img/` 安全復元のみ・不一致時 `''`） | (1) `..` / `%2e%2e` / `%252e%252e` / 混在スラッシュ / `//` / `C:\` / `.png` / `CON.png` / `.git/a.png` 回避ファジング<br>(2) 任意リネーム・`${name}` 文字列の単一セグメント安全化・120 文字上限・拡張子保全<br>(3) 正規表現メタ文字（`$.+([`）含むテンプレートの連番抽出非クラッシュ・狭義単調増加<br>(4) カスタムフォルダ（空白・日本語・`../../shared/`）での `rewriteImageSrcForDisplay` → `serializeMarkdown` ドキュメント相対パス保全 |
+| **#6 TOC・見出し操作**（§15, §18） | (1) `minLevel, maxLevel ∈ [1, 6]` かつ `minLevel <= maxLevel`（クランプ）<br>(2) インデント段数 `>= 0`（例外ゼロ）<br>(3) **`usedSlugs` Set によるスラッグ単射性（全件重複ゼロ）**<br>(4) 見出し 0 件時 `<!-- TOC -->\n<!-- /TOC -->`（`Infinity` 回避）<br>(5) Promote/Demote 結果レベル `∈ [1, 6]`、フロントマター/コードフェンス不変、境界時 no-op<br>(6) 全走査の線形時間終了性 O(N) | (1) 重複・類似（`# Foo` / `# Foo 1` / `# Foo`）・CJK・記号・`_` 含有・空化見出し列での重複ゼロ＋禁止文字ゼロ<br>(2) ランダム文書（frontmatter/CRLF/フェンス内偽 TOC・偽見出し/`omit from toc`）× ランダム設定での TOC 更新冪等性<br>(3) GitHub / GitLab スラッグ決定性<br>(4) Promote/Demote 逆元性（`h ∈ [2, 6]` で `demote(promote(h)) === h`、`h ∈ [1, 5]` で `promote(demote(h)) === h`）とフェンス非破壊 |
+| **既存接触モジュール・PBT ハーネス** | `MarkdownDocument` 履歴長 `∈ [0, MAX_UNDO_HISTORY]`、fallback doc 保存絶対拒否、`stepCodeFenceState` 状態遷移閉包 | `properties.test.ts:521-541` の stateful テスト各 run 独立初期化是正、`pbt.ts` 数値シュリンク拡張、`Missing`/`Partial` 項目（`editor-assist.ts` 全体、`isSafeImagePath` 本体、`rewriteImageSrcForDisplay`、`resolveRealPathWithinRoot`、隣接 `<del>`、CSV/Backlog 未カバー境界、`document-stats` 全角英数、`is-marp-document` 行末コメント、`yaml-frontmatter` CRLF 等）の PBT 拡充 |
+
+#### 2. 性能・コード削減の正直なベースラインと検証目標（AD-034）
+
+- **過大要求の明確な否認:** Phase B（`39b6859`）と Phase D（`48d9089`）完了済みであり、remark/unified・ProseMirror・VS Code FS IPC が支配的なため**エンドツーエンド 100 倍高速化は成立しない**。また `HEAD 48d9089` 実測の手書き本番コードは 41 ファイル・20,374 行（`src/` 38 ファイル 11,255 行、`media/` 手書き 3 ファイル 9,119 行；別途 `src/test/` 67 ファイル 23,749 行）であり、**機能・テスト契約を壊さずにリポジトリ全体の 50%（約 10,187 行）を削除することは不可能**である。未計測・非現実的な主張は行わない。
+- **実測ベースのピンポイント最適化対象:**
+  1. `src/utils/image-uri-rewrite.ts:211-220` `rewriteImageUrisInDocJson`: `docJson.includes('"image"')` 高速スキップ（画像 0 件文書での `JSON.parse` / 再帰走査 / `JSON.stringify` 回避）。
+  2. `src/utils/editor-assist.ts:450-510` `updateOrInsertTableOfContents`: 1 パス O(N) 化（2 回分割・2 回フェンス走査統合、約 25〜35 行削減見込み）。
+  3. `realpath(allowedRoot)` ホイスト: HTML エクスポート（`export-document.ts` の `cachedRealBase`）および表示投影（`image-uri-rewrite.ts` の `RealRootCache`）での呼び出しスコープ単位 1 回取得。
+  4. `src/serializers/markdown-serializer.ts:231-234` `tableContentFingerprint`: 大表での再帰コピー負荷をプロファイル計測し、ボトルネック確認時のみ最適化。
+  5. `export-document.ts` / `markdown-editor-provider.ts` 間での `resolveRealPathWithinRoot` 共通化（重複排除）。
+- **マイクロベンチマーク計測計画:** コンパイル済み `out/` を Node で直接実行し（`process.hrtime.bigint()` + `process.memoryUsage().heapUsed`）、5 KB / 100 KB / 500 KB（`LARGE_FILE_THRESHOLD_BYTES`）コーパスで (a) `parseMarkdown` + `serializeMarkdown`（aligned/compact・大表）、(b) `extractOutlineHeadings` + `updateOrInsertTableOfContents`（500 見出し）、(c) `rewriteImageUrisInDocJson`（画像 0 件 / 100 件）+ `isSafeImagePath`（10,000 回）の変更前後 p50/p95 ms を実測報告する。
+- **モノリス肥大化抑止:** 新規ロジックは `src/utils/` の純粋関数（および symlink 実パス検証用 Node `fs` 分離モジュール）へ集約し、`markdown-editor-provider.ts`（1,939 行）・`media/editor.ts`（6,776 行）への変更は薄い配線のみに留める。
+
+### Non-Goals
+
+- 提案一覧 #1, #2, #3, #5, #7, #9
+- セクション番号の自動採番（`1.` / `1.1.` — `UD-005=A` により Phase 2 送り）
+- ワークスペースルート相対画像リンク（`/assets/...` — `UD-002=A` により不採用）
+- markdownlint の完全な任意ルールエンジン内蔵
+- 既存機能・テスト契約の破壊的削除および虚偽の 100x 高速化 / 50% 削除主張
+- 新規 npm 依存パッケージの追加、`engines.vscode` 引き上げ、Webview CSP 緩和
+
+### Related Tests
+
+- [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) — **作成済**: #8 / #4 / #6 全契約、不変条件・PBT 反例探索・既存バグ PBT 回帰監査項目、および 5 KB / 100 KB / 500 KB 実測ベンチマーク手順（`tier1-enhancements`）
+
+### Spec Gaps
+
+- なし（`UD-001`〜`UD-005` 全件 resolved、`slugStyle` の `_` 処理・重複スラッグ衝突修正・`_lastSerializedCache` フルキー化・`cleanImageSrc`/`originalSrc`/`displaySrc` 契約・`vscode-remote` 非対称性・`Alt+Shift+[/]` 競合検証・性能/削減ベースラインすべて確定）
+
+---
+
 | ID | 内容 | 本仕様での扱い |
 |----|------|---------------|
 | RK-001 | HTML 混在による Git diff 可読性低下 | AD-013 で緩和。レビューはプレビュー推奨 |
@@ -1753,8 +1936,8 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | RK-011 | 複合 mark のネスト順入れ替わり | 意味保持・byte 一致非要求（§2 / §8） |
 | RK-012 | 引用の非 paragraph 子保持による初回保存 diff | データ保全側。paragraph-only フィルタ廃止（§2 / §8） |
 | RK-013 | `isMarpDocument()` 偽陽性で非 Marp が Preview 時 Marp 描画 | 既存検出ロール維持（§6） |
-| RK-014 | `img/` 外手書き相対パスは引き続き非表示 | paste 経路（§7）が主用途 |
-| RK-015 | `img/` 内 SVG の XSS | CSP + サニタイズ（§9）。Mermaid SVG とは別 |
+| RK-014 | `allowedRoot` 外の手書き相対パスは引き続き非表示 | paste 経路（§7）および `allowedRoot` 内ドキュメント相対参照が主用途（既定 `img/`） |
+| RK-015 | 画像ディレクトリ内 SVG の XSS | CSP + サニタイズ（§9）。Mermaid SVG とは別 |
 | RK-016 | Preview Marp 再描画の性能 | Document 更新のたび Host `marp.render` — debounce は backlog（RK-004 同様） |
 | RK-017 | TC-077「三点 Preview ≠ Marp Preview」の意味更新 | 別 UI インスタンスは残るが Preview でも Marp 描画可（§1 / §6） |
 | RK-018 | `markdown.showPreview` はタブ index / 「すぐ右隣」を指定できない。Preview シングルトン再利用で毎回新規タブにならない場合がある | 必須は同一 group（`moveActiveEditor` `by: 'group'`）。隣接は同コマンド `by: 'tab'` の best-effort（§10）。Beside フォールバック禁止 |
@@ -1771,7 +1954,7 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | RK-029 | VS Code Remote (`vscode-remote`) 上の外部 CLI 実行境界不整合 | `vscode.workspace.fs` でファイル読込できても Remote 環境側に `plantuml` / `java` / `pandoc` / `marp` / Chromium が未導入の場合がある。検出失敗時は無害なフォールバック（PlantUML 非表示、Export は明示エラー通知）を必須とする（§12, §13 / `issue-31-test-review` RK-001） |
 | RK-030 | Export PDF/PPTX (`npx -y @marp-team/marp-cli`) のオフライン/プロキシ失敗・遅延 | ローカル導入済み `marp` バイナリ優先探索・タイムアウト制御・「オフラインまたは CLI 未導入」エラー通知で緩和する（§13 / `issue-31-test-review` AD-007, RK-002） |
 | RK-031 | 派生 IDE（Cursor / Windsurf / Antigravity / VSCodium）の自動 E2E テスト不可 | `@vscode/test-electron` は公式 VS Code バイナリのみを起動対象とするため、派生 IDE 固有挙動は IDE プロファイルモックの単体テストとリリース前手動スモークチェックリスト（`doc/operations/operations.md`）で担保する（`issue-31-test-review` RK-004） |
-| RK-032 | `MarpPreviewManager` への `localResourceRoots` 追加に伴うファイル露出境界 | 対象 `.md` 親ディレクトリ配下の `img/` のみ（`getWorkspaceImgRoots` 同等）に厳格限定し、ワークスペース全体や親階層への拡大を禁止、かつ `isSafeImagePath` と併用する（§6, §9 / `issue-31-test-review` AD-004, RK-005） |
+| RK-032 | `MarpPreviewManager` への `localResourceRoots` 追加に伴うファイル露出境界 | 対象 `.md` の `allowedRoot`（ワークスペース内は最長一致 WorkspaceFolder ルート、単体ファイルは `.md` 親ディレクトリ、`untitled:` は空配列）に厳格限定し、ルート外への拡大を禁止、かつ `isSafeImagePath` / `resolveRealPathWithinRoot`（`file:`）と併用する（§6, §9 / `issue-31-test-review` AD-004 / `tier1-enhancements` AD-030, AD-031） |
 | RK-033 | 外部ツール書き込み途中の不完全ファイル読込（truncate → write 途中） | `reloadFromDisk()` での `readFile` / `parseMarkdown` 失敗時は既存 `MarkdownDocument` 正本を破壊せず `logError` に留め、モーダルエラーを連発せず次の変更イベントで自然回復させる（§1 / `auto-sync-dirty-fix` RK-001） |
 | RK-034 | 外部変更とユーザー入力のミリ秒単位競合 | `!isDirty` 確認から `readFile` 完了までの非同期区間の編集開始に備え、`readFile` 後の反映直前にも `if (this._isDirty) return;` を再チェックしてデータ損失を防ぐ（§1 / `auto-sync-dirty-fix` AD-006, RK-002） |
 | RK-035 | `vscode-remote` 環境での `FileSystemWatcher` イベント遅延・重複発火 | URI 単位 `250ms` デバウンス（AD-004）および内容一致 no-op スキップ（AD-005）で吸収する（§1 / `auto-sync-dirty-fix` RK-003） |
@@ -1780,6 +1963,12 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | RK-038 | ProseMirror 表 DOM の `width: auto` 化と横スクロール・セル選択 `.selectedCell`・右クリックメニューの相互作用 | `table` 要素は `display: table; width: auto; max-width: 100%;` を維持（`display: block` 禁止）し、大表の横スクロールは外側の `.tableWrapper` の `overflow-x: auto` で吸収する（§3 / `default-preview-style-alignment` AD-007, RK-003） |
 | RK-039 | サードパーティ製 VS Code テーマでの境界線コントラスト不足と `#hex` 禁止（TC-013）の両立 | `body.vscode-light` / `.vscode-dark` / `.vscode-high-contrast` クラス別の `rgba(...)` + `var(--vscode-contrastBorder)` トークン（`--md-wysiwyg-border-subtle`, `--md-wysiwyg-border-strong`, `--md-wysiwyg-table-header-bg`）で `#hex` ゼロのまま最低コントラストを担保する（§1, §2, §3, §9 / `default-preview-style-alignment` AD-006, RK-004） |
 | RK-040 | Webview `<iframe>` フォーカス境界による検索ショートカット不達・macOS `Opt+Cmd+F` 特殊文字化（`'ƒ'`）・Workbench キーバインド競合 | Workbench 側は `when: "activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen"` 付き `md-wysiwyg-editor.find` / `replace` → `openFind` postMessage で橋渡しし、Webview 側は専用ポップオーバー `<input>` を除く Webview 全体スコープ＋物理キー `code === 'KeyF'` 判定で確実に捕捉する（§1, §10, §11 / `search-broken-fix` AD-028） |
+| RK-041 | 信頼できないワークスペース `.vscode/settings.json` による `format.*` / `image.*` / `toc.*` 誘導攻撃（`../../../../tmp`、`.git/hooks`、不正文字列、範囲外レベル等） | Host 純粋関数の許可リスト正規化・`[1, 6]` クランプ・`.git`/予約デバイス名/ドットファイル/`..`/二重エンコード拒否・`allowedRoot` 真の子孫検証・`file:` `realpath` 検証で無害化（§7, §8, §9, §15, §22 / AD-029〜AD-032） |
+| RK-042 | カスタム画像フォルダ導入時の `cleanImageSrc` フォールバック（`imgMatch` 固定: `markdown-serializer.ts:420`）による Webview URI / OS 絶対パス漏洩 | `originalSrc`（非 `WEBVIEW_IMG_ORIGIN_RE`）最優先をカスタムフォルダの主経路とし、`originalSrc` 欠落かつ Webview origin 一致時のフォールバックはデコード後 `img/` 限定＋`isSafeImagePath` 通過時のみ復元、それ以外は `''` を返して OS 絶対パス・Webview URI 漏洩を防止。リンクは常にドキュメント相対固定（`UD-002=A`）（§7, §8 / AD-030） |
+| RK-043 | symlink 防御の `vscode-remote` 非対称性 | `file:` は共通ヘルパー（`src/utils/path-security.ts`、`isSameRealPath` / `isRealPathWithinRoot` による `win32` 大文字小文字非依存比較）で保存前 `resolveRealPathWithinRootAsync`＋`lstat` 上書き拒否、表示投影（`image-uri-rewrite.ts`）および HTML エクスポート時 `resolveRealPathWithinRoot`（スコープ単位 `realpath(allowedRoot)` ホイスト＋`hasAllowedDisplayImageExtension(realTarget)`、表示投影は `ENOENT` ルートのみモック互換維持）を適用。`vscode-remote:` は Node `fs.realpath` 適用不可のため論理 URI 境界検証のみ（§7, §9 / AD-031） |
+| RK-044 | GitHub / GitLab スラッグにおける `_` 処理変更および `extractOutlineHeadings` 変更の Outline / Export 波及 | 既存ユニットテストが `_` 除去を前提としないことを確認済み（`foo_bar` 等の識別子 `_` を保持しつつ強調 `_italic_` を除去）。`extractOutlineHeadings(markdown, options?)` 後方互換維持により `export-document.ts:209` と Outline 全件表示（`UD-003=A`）を保護（§15, §18 / AD-032） |
+| RK-045 | `MarkdownDocument._lastSerializedCache`（`markdown-document.ts:347-361`）の `(doc, alignment)` 固定キーによる stale 記法返却 | 全 `SerializeOptions` フィールドの正規化キー文字列でキー化し、`format` / `table` 設定変更・override 変更時に `_savedSerializedMarkdownText` と同時無効化（§8 / AD-029） |
+| RK-046 | `properties.test.ts:521-541` の stateful `MarkdownDocument` テストにおけるラン間状態リセット漏れおよび `pbt.ts` シュリンカー制約 | `doc` / `modelHistory` を `assertProperty` 各 run 内で独立初期化し、必要に応じて数値シュリンクを追加（§22 / AD-034） |
 
 ---
 
@@ -1808,6 +1997,7 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md) | **作成済** — `TC-DPSA-001`–`023`（Visual / Preview 共通 Default Preview 準拠タイポグラフィ・H1〜H6・`li > p` 余白・`markdown.preview.*` Host サニタイズ/クランプ＆nonce `<style id="md-preview-typography">`＆`previewTypographyUpdated` 同期・`width: auto` ハイブリッド表・`#hex` ゼロ TC-013 準拠・UI クローム/Raw/図表非干渉、§1, §2, §3, §9） |
 | [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md) | **作成済** — `TC-SBF-001`–`019`（Workbench `find`/`replace` → `openFind`、広範ショートカット、Marp 再検索） |
 | [doc/test/testspec-clipboard-copy.md](../test/testspec-clipboard-copy.md) | **作成済** — `TC-COPY-001`–`016`（`Cmd/Ctrl+C` 書式付きコピー、右クリック書式無しコピー、箇条書き空行除去、先頭行書式保持、全モード・Host ルーティング検証、§21） |
+| [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) | **作成済** — #8 出力 Markdown 記法統一・`_lastSerializedCache` フルキー化、#4 画像保存先/命名・リネームプロンプト（`UD-001=A`）・ドキュメント相対固定（`UD-002=A`）・`isSafeImagePath` 一般化・symlink 防御（`file:` vs `vscode-remote:`）、#6 TOC 範囲/`omit`（`UD-003=A`）/GitHub・GitLab スラッグ/`usedSlugs` 重複修正・見出し Promote/Demote（`UD-004=A`・`Alt+Shift+[/]`）、PBT 拡充・不変条件・実測ベンチマーク（§7, §8, §9, §15, §18, §22） |
 | MVP 外項目 | [doc/requirements/backlog.md](backlog.md) |
 
 ---
@@ -1847,6 +2037,7 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | 単一正本 Undo / Redo（`undo-redo`） | `MarkdownDocument` を唯一の履歴正本（最大 100 段・保存地点復帰で `isDirty === false`）とし、TipTap `undoRedo: false`・Source 独自スタック廃止。`UndoGroupTracker` により英語単語/文節境界・800ms アイドル・削除種別・カーソル移動・IME `compositionend` 確定単位・構造コマンド単位で `undoGroupId` を発行し、`MarkdownDocument` で同一グループをインプレース結合。`Ctrl+Z`/`Cmd+Z` 両対応、最小差分適用＋カーソル復元 | [doc/test/testspec-undo-redo.md](../test/testspec-undo-redo.md) |
 | Default Preview 準拠タイポグラフィ・設定連動・ハイブリッド表スタイル（`default-preview-style-alignment`） | `#editor .ProseMirror` スコープで Visual / 非 Marp Preview の本文・H1〜H6 スケール・H1/H2 下線・`p` / `li > p` 余白・`code`/`pre`/`blockquote`/`a`/`hr` を Default Preview 基準に統一（Raw 等幅・UI クローム・Marp・Mermaid/PlantUML/KaTeX 非干渉）。`markdown.preview.fontFamily`（構文破壊トークン拒否・512文字上限）/ `fontSize`（`[8, 64]` px）/ `lineHeight`（`[1.0, 4.0]`）を Host で検証し nonce `<style id="md-preview-typography">` と `previewTypographyUpdated` で同期（`'unsafe-inline'`・`markdown.styles` 不使用）。表は `display: table; width: auto; max-width: 100%`・`.tableWrapper` 横スクロール・`th > p, td > p` マージン 0・`6px 13px` 余白・縦横グリッド線＋強調 `th` 下線/薄背景とし、`.vscode-light`/`.vscode-dark`/`.vscode-high-contrast` `rgba(...)` トークンで `#hex` ゼロ（TC-013）を厳守 | [doc/test/testspec-default-preview-style-alignment.md](../test/testspec-default-preview-style-alignment.md)（`TC-DPSA-001`–`023`） |
 | 検索・置換の起動導線とライブ同期是正（`search-broken-fix`） | Custom Editor アクティブ時の Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`）からアクティブパネルへ `openFind` `{ showReplace: boolean }` postMessage を送信（不在時 no-op、`#mode-toolbar` への検索ボタン追加は行わない）。Webview 内では旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を撤回し、専用ポップオーバー `<input>` を除く Webview 全体（`document.body` / `#mode-toolbar` / `#editor-workspace` / Preview / Readonly 等）で `Cmd/Ctrl+F`・`Opt+Cmd+F`（`code === 'KeyF'` 対応）・`Cmd/Ctrl+H` を有効化（`Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。併せて `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual `docChanged` 時のクエリ・`matchCase` 等保持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）時のアダプタ同期・再検索を契約化 | [doc/test/testspec-search-broken-fix.md](../test/testspec-search-broken-fix.md)、`TC-170`–`180`、`TC-I31-018`/`037`/`040` |
+| Tier 1 強化（`tier1-enhancements` / `UD-001`〜`UD-005` 全 A） | (1) `md-wysiwyg-editor.image.promptForFilename` 既定 `false`（単一貼付/D&D のみ、複数 D&D スキップ）、(2) 画像リンクは常にドキュメント相対（`rootRelative` 設定なし）、(3) `<!-- omit from toc -->` / `<!-- omit in toc -->` は TOC 生成のみ除外（Outline・`export-document.ts:209` 非影響）、(4) 見出し Promote/Demote はカーソル行/選択内のみ（非カスケード、`[1, 6]` クランプ、境界 no-op、`Alt+Shift+[/]` Webview 限定）、(5) セクション自動採番は Phase 2 送り。併せて `usedSlugs` Set 衝突修正、`_lastSerializedCache` フルオプションキー化、`cleanImageSrc`/`originalSrc`/`imageInserted.displaySrc` 契約、GitHub/GitLab スラッグ `_` 保持、`vscode-remote` symlink 非対称性、不変条件・PBT・実測ベンチマーク方針を確定 | [doc/test/testspec-tier1-enhancements.md](../test/testspec-tier1-enhancements.md) |
 
 ---
 
@@ -1917,4 +2108,7 @@ Visual（`markdown`）・Source（`raw`）・Preview（TipTap RO / Marp）の全
 | 2026-12-08 | §1, §2, §10, §11, RK-040, Related Tests, Spec Gaps, 改訂履歴 | 検索・置換機能不全の修正仕様化（`search-broken-fix` / AD-028）: (1) Workbench コマンド `md-wysiwyg-editor.find`（`Cmd/Ctrl+F`）および `md-wysiwyg-editor.replace`（macOS: `Opt+Cmd+F` / Win・Linux: `Ctrl+H`、`when: activeCustomEditorId == 'md-wysiwyg-editor.wysiwyg' && !terminalFocus && !inQuickOpen`、`activationEvents` 全 18 コマンド登録）と Host → アクティブ Webview `openFind` `{ showReplace: boolean }` postMessage（パネル不在時 no-op、`#mode-toolbar` 検索ボタン非追加）を定義。(2) 旧 `issue-31-test-review` AD-007 の過狭フォーカス制限を是正し、Webview 内検索・置換起動ショートカット（`Cmd/Ctrl+F`, `Opt+Cmd+F` `code === 'KeyF'`, `Cmd/Ctrl+H`）を専用ポップオーバー `<input>` 以外の Webview ドキュメント全体（`document.body`, `#mode-toolbar`, `#editor-workspace`, Preview, Readonly 等）で有効化（§15 `Cmd/Ctrl+K` の `#raw-editor` 限定は維持）。(3) `replace()` / `replaceAll()` 直後の `#find-count` 残存件数即時同期、Visual 編集中（`docChanged`）のクエリ・`matchCase` 等維持による `Decoration` 再計算、Marp Preview 非同期 `previewMarpHtml`（`previewSurface = "marp"`）反映時の `SearchAdapter` 同期・再検索を明確化 |
 | 2026-12-20 | §21, Related Tests, 改訂履歴 | クリップボードコピー＆選択コンテキストメニュー（`clipboard-copy`）: `md-wysiwyg-editor.copy`（`ctrl+c`/`cmd+c`）/ `copyPlainText` コマンド登録（全 20 コマンド）、`requestCopy` / `copyText` postMessage ブリッジ、デフォルト書式付きコピー（`ClipboardItem` + 先頭行祖先タグ保持 + Host フォールバック）、右クリックメニュー（`#selection-context-menu` / `#table-context-menu` 統合・選択保持）、箇条書き plain text コピーの余分な空改行除去（ネスト・1行目途中開始対応）、Preview ガード `event.code` 補完を契約化 |
 | 2026-12-29 | §1, §3, §15, §16, Related Tests, Spec Gaps, 改訂履歴 | Source モード表パイプ整列（`tablePipeAlignment`）のライブ反映・上部バー切替・`Alt+Shift+T` トグル契約化（`event.repeat` ガード・無変更 `Tab` 抑止・空セル配置・マルチパネル同期・永続更新スコープ解決）。併せて実装と乖離していたドキュメント誤記・残骸を是正（§1 コマンド数 18→20、§3 `csv-converter.ts`・Related Tests リンク整備、§15 `Alt+C` 単一行・`Cmd+K` `[text]()`・TOC 保存時自動同期削除、§16 未実装ショートカット記述削除、Spec Gaps の「後続作成」削除） |
+| 2027-01-01 | §7, §8, §9, §15, §18, §22, 共通 Non-Goals, RK-014/032/041–046, Related Tests, Spec Gaps, 改訂履歴 | Tier 1 強化（`tier1-enhancements` / AD-029〜AD-034、`UD-001`〜`UD-005` 全 A）: #8 出力 Markdown 記法設定 5 項目（`format.{bullet,emphasis,strong,rule,listItemIndent}`、`strong` 変換・`resolveSerializeOptions`・`_lastSerializedCache` フルオプションキー化・設定変更非 dirty）、#4 画像保存先/命名テンプレート・任意リネームプロンプト（`promptForFilename` 既定 `false`、複数 D&D スキップ）・ドキュメント相対リンク固定・`isSafeImagePath` 後方互換一般化（`allowedRoot` 真の子孫、`.git`/予約名/ドットファイル/末尾ドット/二重エンコード拒否）・symlink 防御共通化（`file:` vs `vscode-remote:` 非対称性）・`cleanImageSrc`/`originalSrc`/`imageInserted.displaySrc` 契約、#6 TOC 範囲/`omit` コメント（TOC 限定・Outline/Export 非影響）/GitHub・GitLab スラッグ（`_` 保持確認）/`usedSlugs` 重複衝突バグ修正・1 パス化・見出し Promote/Demote（`shiftHeadingLevels`、非カスケード、`[1, 6]` クランプ、境界 no-op、`Alt+Shift+[/]` Webview 限定、競合検証表）、セクション自動採番 Phase 2 送り、ならびに不変条件・PBT 監査（`properties.test.ts:521-541` リセット欠陥含む）・正直な性能/コード規模ベースライン（§22）を契約化 |
+| 2027-01-01 | §7, §8, §9, §22, RK-042/043, Related Tests, Spec Gaps | review-agent Nit 是正（`tier1-enhancements`）: `${timestamp}` を `YYYYMMDD-HHmmss` に固定、§22 の誤った `RK-007` 参照を削除（`AD-034` のみ参照）、`testspec-tier1-enhancements.md` の古い「未作成」表記を「作成済」へ更新、`cleanImageSrc` フォールバック記述と行番号を実装（`markdown-serializer.ts:407-429` / `:420`: `originalSrc` 主経路・`img/` 限定復元・不一致時 `''`）に整合、`image-uri-rewrite.ts` 表示投影の `file:` `realpath` 未実施および `path-security.ts:93` の `win32` 大文字小文字区別 `===` 比較を明記 |
+| 2027-01-01 | §7, §9, §22, RK-043 | 実装同期（`tier1-enhancements`）: `image-uri-rewrite.ts` の `file:` 表示投影 `realpath` symlink 境界検証（`resolveRealPathWithinRoot`＋ホイスト済み `fs.realpathSync(allowedRoot)`＋`hasAllowedDisplayImageExtension(realTarget)`、`ENOENT` モック互換維持）および `path-security.ts` の `isSameRealPath` / `isRealPathWithinRoot` による `win32` 大文字小文字非依存比較を反映 |
 

@@ -2,7 +2,7 @@
   "name": "vsc-md-editor",
   "displayName": "MD WYSIWYG Editor",
   "description": "WYSIWYG Markdown editor with tables, Mermaid, Marp preview, and image paste",
-  "version": "0.3.30",
+  "version": "0.3.31",
   "publisher": "mshiono",
   "author": "mshiono",
   "icon": "media/icon.png",
@@ -238,6 +238,103 @@
           ],
           "default": "aligned",
           "description": "Default pipe table formatting style for Source mode Tab formatting and Visual serialization: 'aligned' pads cells with spaces to keep column pipes vertically aligned, 'compact' uses minimal spaces."
+        },
+        "md-wysiwyg-editor.format.bullet": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "-",
+            "*",
+            "+"
+          ],
+          "default": "-",
+          "description": "Bullet marker used when serializing unordered Markdown lists."
+        },
+        "md-wysiwyg-editor.format.emphasis": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "*",
+            "_"
+          ],
+          "default": "*",
+          "description": "Marker used when serializing Markdown emphasis (italic)."
+        },
+        "md-wysiwyg-editor.format.strong": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "**",
+            "__"
+          ],
+          "default": "**",
+          "description": "Marker used when serializing Markdown strong emphasis (bold)."
+        },
+        "md-wysiwyg-editor.format.rule": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "-",
+            "*",
+            "_"
+          ],
+          "default": "-",
+          "description": "Marker used when serializing Markdown thematic breaks (horizontal rules)."
+        },
+        "md-wysiwyg-editor.format.listItemIndent": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "one",
+            "tab",
+            "mixed"
+          ],
+          "default": "one",
+          "description": "Indentation style used when serializing Markdown list items."
+        },
+        "md-wysiwyg-editor.image.saveDirectory": {
+          "type": "string",
+          "scope": "resource",
+          "default": "img",
+          "description": "Relative save directory for pasted/dropped images. Supports ${filename}, ${workspaceFolder} (prefix only), ${year}, ${month}, ${day}."
+        },
+        "md-wysiwyg-editor.image.fileNameTemplate": {
+          "type": "string",
+          "scope": "resource",
+          "default": "image-${seq:4}",
+          "description": "Filename template (without extension) for pasted/dropped images. Supports ${seq}, ${seq:N} (1..8), ${date}, ${time}, ${timestamp}, ${docname}, ${name}."
+        },
+        "md-wysiwyg-editor.image.promptForFilename": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": false,
+          "description": "Prompt for a custom filename when pasting or dropping a single image. Skipped on multi-file drop."
+        },
+        "md-wysiwyg-editor.toc.minLevel": {
+          "type": "number",
+          "scope": "resource",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Minimum heading level (1-6) included in generated Table of Contents."
+        },
+        "md-wysiwyg-editor.toc.maxLevel": {
+          "type": "number",
+          "scope": "resource",
+          "default": 6,
+          "minimum": 1,
+          "maximum": 6,
+          "description": "Maximum heading level (1-6) included in generated Table of Contents."
+        },
+        "md-wysiwyg-editor.toc.slugStyle": {
+          "type": "string",
+          "scope": "resource",
+          "enum": [
+            "github",
+            "gitlab"
+          ],
+          "default": "github",
+          "description": "Heading anchor slug generation style used for Table of Contents and Outline."
         }
       }
     },

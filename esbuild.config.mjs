@@ -61,9 +61,11 @@ const mermaidElkChunkConfig = {
 };
 
 /**
- * Strip mermaid's internally bundled ELK chunk from mermaid-chunk.js.
- * ELK is loaded lazily from ./mermaid-layout-elk.js via ensureElkLayoutRegistered() (AD-007),
- * so bundling elkjs inside mermaid-chunk.js duplicates ~1.49 MB unnecessarily.
+ * Redirect mermaid's internally bundled ELK chunk to the lazy-loaded
+ * ./mermaid-layout-elk.js chunk instead of bundling elkjs twice inside
+ * mermaid-chunk.js (~1.49 MB saved; AD-007). Mermaid 12 defaults to layout: "elk"
+ * globally (and for state diagrams), so delegating on demand preserves rendering
+ * for plain flowcharts as well as explicit opt-in diagrams.
  */
 const mermaidStripDuplicateElkPlugin = {
   name: 'mermaid-strip-duplicate-elk',
@@ -74,9 +76,40 @@ const mermaidStripDuplicateElkPlugin = {
       }
       return undefined;
     });
+    build.onResolve({ filter: /^\.\/mermaid-layout-elk\.js$/ }, (args) => {
+      if (args.namespace === 'mermaid-elk-stub') {
+        return { path: './mermaid-layout-elk.js', external: true };
+      }
+      return undefined;
+    });
     build.onLoad({ filter: /.*/, namespace: 'mermaid-elk-stub' }, () => ({
-      contents:
-        'export const render = () => { throw new Error("ELK layout chunk must be loaded via mermaid-layout-elk.js"); }; export default { render };',
+      contents: [
+        'let cachedRendererPromise;',
+        'const loadElkRenderer = () => {',
+        '  if (!cachedRendererPromise) {',
+        '    cachedRendererPromise = (async () => {',
+        '      const mod = await import("./mermaid-layout-elk.js");',
+        '      const layouts = mod.default ?? mod;',
+        '      const elkEntry = Array.isArray(layouts)',
+        '        ? layouts.find((entry) => entry && entry.name === "elk")',
+        '        : undefined;',
+        '      if (!elkEntry || typeof elkEntry.loader !== "function") {',
+        '        throw new Error("ELK layout chunk must export an elk layout loader");',
+        '      }',
+        '      return elkEntry.loader();',
+        '    })().catch((err) => {',
+        '      cachedRendererPromise = undefined;',
+        '      throw err;',
+        '    });',
+        '  }',
+        '  return cachedRendererPromise;',
+        '};',
+        'export const render = async (...args) => {',
+        '  const renderer = await loadElkRenderer();',
+        '  return renderer.render(...args);',
+        '};',
+        'export default { render };',
+      ].join('\n'),
       loader: 'js',
     }));
   },

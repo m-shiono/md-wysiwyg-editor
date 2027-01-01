@@ -87,7 +87,13 @@ export type WebviewInboundMessage =
       epoch?: number;
     }
   | { type: 'checkTableLimits'; rows: number; cols: number }
-  | { type: 'pasteImage'; mime: string; dataBase64: string }
+  | {
+      type: 'pasteImage';
+      mime: string;
+      dataBase64: string;
+      fileName?: string;
+      isMultiDrop?: boolean;
+    }
   | { type: 'mermaidError'; error: string }
   | { type: 'renderPlantUml'; id: string; source: string }
   | { type: 'setTablePipeAlignment'; alignment: TablePipeAlignment; persist?: boolean }

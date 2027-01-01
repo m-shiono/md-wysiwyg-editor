@@ -77,6 +77,32 @@ export const arb = {
 };
 
 function shrinkCandidates(value: unknown): unknown[] {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const out: number[] = [];
+    if (value !== 0) {
+      out.push(0);
+      if (Number.isInteger(value)) {
+        const seen = new Set<number>([0, value]);
+        for (let diff = Math.trunc(Math.abs(value) / 2); diff >= 1; diff = Math.trunc(diff / 2)) {
+          const cand = value > 0 ? value - diff : value + diff;
+          if (!seen.has(cand)) {
+            seen.add(cand);
+            out.push(cand);
+          }
+        }
+        const step = value > 0 ? value - 1 : value + 1;
+        if (!seen.has(step)) {
+          out.push(step);
+        }
+      } else {
+        const half = value / 2;
+        if (half !== value && half !== 0) {
+          out.push(half);
+        }
+      }
+    }
+    return out;
+  }
   if (typeof value === 'string') {
     const out: string[] = [];
     if (value.length > 0) {
@@ -101,6 +127,19 @@ function shrinkCandidates(value: unknown): unknown[] {
     }
     return out;
   }
+  if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const record = value as Record<string, unknown>;
+      const out: Record<string, unknown>[] = [];
+      for (const key of Object.keys(record)) {
+        for (const shrunkField of shrinkCandidates(record[key])) {
+          out.push({ ...record, [key]: shrunkField });
+        }
+      }
+      return out;
+    }
+  }
   return [];
 }
 
@@ -115,11 +154,41 @@ function tryShrink<T>(
   } catch (err) {
     bestError = err;
   }
-  for (let round = 0; round < 12; round++) {
+  for (let round = 0; round < 32; round++) {
     let shrunk = false;
     for (const candidate of shrinkCandidates(best)) {
       try {
         predicate(candidate as T);
+      } catch (err) {
+        best = candidate as T;
+        bestError = err;
+        shrunk = true;
+        break;
+      }
+    }
+    if (!shrunk) {
+      break;
+    }
+  }
+  return { value: best, error: bestError };
+}
+
+async function tryShrinkAsync<T>(
+  initial: T,
+  predicate: (value: T) => Promise<void>,
+): Promise<{ value: T; error: unknown }> {
+  let best = initial;
+  let bestError: unknown;
+  try {
+    await predicate(initial);
+  } catch (err) {
+    bestError = err;
+  }
+  for (let round = 0; round < 32; round++) {
+    let shrunk = false;
+    for (const candidate of shrinkCandidates(best)) {
+      try {
+        await predicate(candidate as T);
       } catch (err) {
         best = candidate as T;
         bestError = err;
@@ -149,6 +218,30 @@ export function assertProperty<T>(
       predicate(sample);
     } catch {
       const shrunk = tryShrink(sample, predicate);
+      const detail =
+        shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
+      assert.fail(
+        `Property "${name}" failed (seed=0x${seed.toString(16)}, run=${i}): ${detail}\nCounterexample: ${JSON.stringify(shrunk.value)}`,
+      );
+    }
+  }
+}
+
+export async function assertPropertyAsync<T>(
+  name: string,
+  generator: Arbitrary<T>,
+  predicate: (value: T) => Promise<void>,
+  options: { runs?: number; seed?: number } = {},
+): Promise<void> {
+  const runs = options.runs ?? 120;
+  const seed = options.seed ?? 0x51a7c0de;
+  const rng = createPrng(seed);
+  for (let i = 0; i < runs; i++) {
+    const sample = generator(rng);
+    try {
+      await predicate(sample);
+    } catch {
+      const shrunk = await tryShrinkAsync(sample, predicate);
       const detail =
         shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
       assert.fail(

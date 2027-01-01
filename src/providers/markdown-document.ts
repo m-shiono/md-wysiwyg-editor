@@ -1,12 +1,15 @@
 import * as vscode from 'vscode';
 import {
-  parseMarkdown,
-  serializeMarkdown,
-  jsonToDoc,
+  buildSerializeOptionsCacheKey,
   docToJson,
   isLargeFile,
-  type TipTapDoc,
+  jsonToDoc,
+  parseMarkdown,
+  resolveSerializeOptions,
+  serializeMarkdown,
+  type ResolvedSerializeOptions,
   type SerializeOptions,
+  type TipTapDoc,
 } from '../serializers/markdown-serializer';
 import { logError, logWarn } from '../utils/logger';
 import { MAX_UNDO_HISTORY } from '../utils/undo-grouping';
@@ -237,7 +240,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
       this._markdownText = output;
       this._isDirty = false;
       this._savedMarkdownText = output;
-      this._savedSerializedMarkdownText = undefined;
+      this.invalidateSerializeCache();
       this._savedEditIndex = this._editIndex;
     }
   }
@@ -287,7 +290,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._editStack = [];
     this._editIndex = -1;
     this._savedMarkdownText = diskText;
-    this._savedSerializedMarkdownText = undefined;
+    this.invalidateSerializeCache();
     this._savedEditIndex = -1;
     this._onDidContentChange.fire();
   }
@@ -311,13 +314,19 @@ export class MarkdownDocument implements vscode.CustomDocument {
 
   setTablePipeAlignment(alignment: TablePipeAlignment): void {
     this._tablePipeAlignmentOverride = alignment;
-    this._savedSerializedMarkdownText = undefined;
+    this.invalidateSerializeCache();
   }
 
   clearTablePipeAlignmentOverride(): void {
     this._tablePipeAlignmentOverride = undefined;
-    this._savedSerializedMarkdownText = undefined;
+    this.invalidateSerializeCache();
   }
+
+  /** Clear cached serialized Markdown after format.* or alignment changes (no dirtying). */
+  readonly invalidateSerializeCache = (): void => {
+    this._lastSerializedCache = undefined;
+    this._savedSerializedMarkdownText = undefined;
+  };
 
   getTablePipeAlignment(): TablePipeAlignment {
     if (this._tablePipeAlignmentOverride) {
@@ -344,19 +353,19 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
   }
 
-  private _lastSerializedCache: { doc: TipTapDoc; alignment: TablePipeAlignment; text: string } | undefined;
+  private _lastSerializedCache: { doc: TipTapDoc; key: string; text: string } | undefined;
 
   private getSerializedForDoc(doc: TipTapDoc, opts: SerializeOptions): string {
-    const alignment = opts.tablePipeAlignment ?? 'aligned';
+    const key = buildSerializeOptionsCacheKey(opts);
     if (
       this._lastSerializedCache &&
       this._lastSerializedCache.doc === doc &&
-      this._lastSerializedCache.alignment === alignment
+      this._lastSerializedCache.key === key
     ) {
       return this._lastSerializedCache.text;
     }
     const text = serializeMarkdown(doc, opts);
-    this._lastSerializedCache = { doc, alignment, text };
+    this._lastSerializedCache = { doc, key, text };
     return text;
   }
 
@@ -364,10 +373,21 @@ export class MarkdownDocument implements vscode.CustomDocument {
     return this._isRawParseFailed || this._markdownText !== this._savedMarkdownText;
   }
 
-  private getSerializeOptions(): SerializeOptions {
-    return {
-      tablePipeAlignment: this.getTablePipeAlignment(),
-    };
+  private getSerializeOptions(): ResolvedSerializeOptions {
+    const alignment = this.getTablePipeAlignment();
+    try {
+      const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor', this.uri);
+      return resolveSerializeOptions({
+        tablePipeAlignment: alignment,
+        bullet: config?.get<unknown>('format.bullet'),
+        emphasis: config?.get<unknown>('format.emphasis'),
+        strong: config?.get<unknown>('format.strong'),
+        rule: config?.get<unknown>('format.rule'),
+        listItemIndent: config?.get<unknown>('format.listItemIndent'),
+      });
+    } catch {
+      return resolveSerializeOptions({ tablePipeAlignment: alignment });
+    }
   }
 
   /**

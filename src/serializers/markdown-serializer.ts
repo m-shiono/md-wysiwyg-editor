@@ -21,6 +21,7 @@ import {
 } from '../utils/table-convert';
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
+import { isSafeImagePath } from '../utils/image-numbering';
 
 /** mdast GFM delete node (strikethrough). */
 type DeleteNode = { type: 'delete'; children: PhrasingContent[] };
@@ -38,13 +39,87 @@ export interface TipTapDoc {
   content: TipTapNode[];
 }
 
+export type SerializeBullet = '-' | '*' | '+';
+export type SerializeEmphasis = '*' | '_';
+export type SerializeStrong = '**' | '__';
+export type SerializeRule = '-' | '*' | '_';
+export type SerializeListItemIndent = 'one' | 'tab' | 'mixed';
+
 export interface SerializeOptions {
   tablePipeAlignment?: TablePipeAlignment;
+  bullet?: SerializeBullet;
+  emphasis?: SerializeEmphasis;
+  strong?: SerializeStrong;
+  rule?: SerializeRule;
+  listItemIndent?: SerializeListItemIndent;
 }
 
-const DEFAULT_SERIALIZE_OPTIONS: SerializeOptions = {
+export type ResolvedSerializeOptions = Required<SerializeOptions>;
+
+const DEFAULT_SERIALIZE_OPTIONS: ResolvedSerializeOptions = {
   tablePipeAlignment: 'aligned',
+  bullet: '-',
+  emphasis: '*',
+  strong: '**',
+  rule: '-',
+  listItemIndent: 'one',
 };
+
+const ALLOWED_BULLETS = new Set<string>(['-', '*', '+']);
+const ALLOWED_EMPHASIS = new Set<string>(['*', '_']);
+const ALLOWED_STRONG = new Set<string>(['**', '__']);
+const ALLOWED_RULES = new Set<string>(['-', '*', '_']);
+const ALLOWED_LIST_ITEM_INDENTS = new Set<string>(['one', 'tab', 'mixed']);
+
+function readOwnProperty(obj: Record<string, unknown>, key: string): unknown {
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+
+/** Normalize raw/untrusted serialize options without throwing. */
+export function resolveSerializeOptions(raw?: unknown): ResolvedSerializeOptions {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...DEFAULT_SERIALIZE_OPTIONS };
+  }
+  const rec = raw as Record<string, unknown>;
+  const tablePipeAlignment = readOwnProperty(rec, 'tablePipeAlignment');
+  const bullet = readOwnProperty(rec, 'bullet');
+  const emphasis = readOwnProperty(rec, 'emphasis');
+  const strong = readOwnProperty(rec, 'strong');
+  const rule = readOwnProperty(rec, 'rule');
+  const listItemIndent = readOwnProperty(rec, 'listItemIndent');
+  return {
+    tablePipeAlignment:
+      tablePipeAlignment === 'compact' || tablePipeAlignment === 'aligned'
+        ? tablePipeAlignment
+        : DEFAULT_SERIALIZE_OPTIONS.tablePipeAlignment,
+    bullet:
+      typeof bullet === 'string' && ALLOWED_BULLETS.has(bullet)
+        ? (bullet as SerializeBullet)
+        : DEFAULT_SERIALIZE_OPTIONS.bullet,
+    emphasis:
+      typeof emphasis === 'string' && ALLOWED_EMPHASIS.has(emphasis)
+        ? (emphasis as SerializeEmphasis)
+        : DEFAULT_SERIALIZE_OPTIONS.emphasis,
+    strong:
+      typeof strong === 'string' && ALLOWED_STRONG.has(strong)
+        ? (strong as SerializeStrong)
+        : DEFAULT_SERIALIZE_OPTIONS.strong,
+    rule:
+      typeof rule === 'string' && ALLOWED_RULES.has(rule)
+        ? (rule as SerializeRule)
+        : DEFAULT_SERIALIZE_OPTIONS.rule,
+    listItemIndent:
+      typeof listItemIndent === 'string' && ALLOWED_LIST_ITEM_INDENTS.has(listItemIndent)
+        ? (listItemIndent as SerializeListItemIndent)
+        : DEFAULT_SERIALIZE_OPTIONS.listItemIndent,
+  };
+}
+
+/** Build an injective cache key across all normalized SerializeOptions fields. */
+export function buildSerializeOptionsCacheKey(options?: Partial<SerializeOptions>): string {
+  const opts = resolveSerializeOptions(options);
+  return `${opts.tablePipeAlignment}|${opts.bullet}|${opts.emphasis}|${opts.strong}|${opts.rule}|${opts.listItemIndent}`;
+}
 
 let serializeFailureMock = false;
 let parseFailureMock = false;
@@ -100,10 +175,7 @@ export function serializeMarkdown(
   if (serializeFailureMock) {
     throw new Error('Serialize failure (mocked)');
   }
-  const opts: SerializeOptions = {
-    ...DEFAULT_SERIALIZE_OPTIONS,
-    ...options,
-  };
+  const opts = resolveSerializeOptions(options);
   // Only index-0 `frontmatter` is emitted as `---` fences (parse always unshifts there).
   const leadingFrontmatter =
     doc.content[0]?.type === 'frontmatter'
@@ -115,6 +187,7 @@ export function serializeMarkdown(
       : doc;
   const mdast = tipTapToMdast(bodyDoc);
   const pipeAlign = opts.tablePipeAlignment !== 'compact';
+  const strongChar: '*' | '_' = opts.strong === '__' ? '_' : '*';
   const result = toMarkdown(mdast, {
     extensions: [
       gfmTableToMarkdown({
@@ -124,11 +197,11 @@ export function serializeMarkdown(
       gfmStrikethroughToMarkdown(),
       gfmTaskListItemToMarkdown(),
     ],
-    bullet: '-',
-    emphasis: '*',
-    strong: '*',
-    rule: '-',
-    listItemIndent: 'one',
+    bullet: opts.bullet,
+    emphasis: opts.emphasis,
+    strong: strongChar,
+    rule: opts.rule,
+    listItemIndent: opts.listItemIndent,
     fences: true,
   });
   const bodyMarkdown = normalizeOutput(result);
@@ -331,7 +404,7 @@ function mdastToTipTap(
 const WEBVIEW_IMG_ORIGIN_RE =
   /^(?:https?:\/\/[^/]*(?:vscode-resource|vscode-cdn)|vscode-webview(?:-resource)?:\/\/)/i;
 
-function cleanImageSrc(src?: string | null, originalSrc?: string | null): string {
+export function cleanImageSrc(src?: string | null, originalSrc?: string | null): string {
   if (originalSrc && !WEBVIEW_IMG_ORIGIN_RE.test(originalSrc)) {
     return originalSrc;
   }
@@ -339,20 +412,17 @@ function cleanImageSrc(src?: string | null, originalSrc?: string | null): string
     return '';
   }
   if (WEBVIEW_IMG_ORIGIN_RE.test(src)) {
-    let decoded = src;
+    let decoded: string;
     try {
       decoded = decodeURIComponent(src);
     } catch {
-      // Keep raw src if malformed percent-encoding
+      return '';
     }
     const imgMatch = /(?:^|\/)(img\/[^?#]+)/.exec(decoded);
-    if (imgMatch) {
+    if (imgMatch && isSafeImagePath('file:///ws/doc.md', imgMatch[1])) {
       return imgMatch[1];
     }
-    const urlMatch = /^(?:https?:\/\/[^/]+|vscode-webview(?:-resource)?:\/\/[^/]+)\/(.+)$/i.exec(decoded);
-    if (urlMatch) {
-      return urlMatch[1];
-    }
+    // Never fall back to arbitrary webview URL path segments (avoids OS absolute-path leaks).
     return '';
   }
   return src;

@@ -633,6 +633,9 @@ let quickPickHandler:
   | ((items: unknown[], options?: unknown) => unknown | Promise<unknown>)
   | undefined;
 let saveDialogHandler: ((options?: unknown) => Uri | undefined | Promise<Uri | undefined>) | undefined;
+let inputBoxHandler:
+  | ((options?: unknown) => string | undefined | Promise<string | undefined>)
+  | undefined;
 let messageHandler:
   | ((level: 'info' | 'warn' | 'error', message: string, ...items: unknown[]) => unknown | Promise<unknown>)
   | undefined;
@@ -648,6 +651,12 @@ export function setMockSaveDialogHandler(
   handler: ((options?: unknown) => Uri | undefined | Promise<Uri | undefined>) | undefined,
 ): void {
   saveDialogHandler = handler;
+}
+
+export function setMockInputBoxHandler(
+  handler: ((options?: unknown) => string | undefined | Promise<string | undefined>) | undefined,
+): void {
+  inputBoxHandler = handler;
 }
 
 export function setMockMessageHandler(
@@ -894,6 +903,9 @@ const window = {
   showSaveDialog: async (options?: unknown): Promise<Uri | undefined> => {
     return saveDialogHandler ? saveDialogHandler(options) : undefined;
   },
+  showInputBox: async (options?: unknown): Promise<string | undefined> => {
+    return inputBoxHandler ? inputBoxHandler(options) : undefined;
+  },
   withProgress: async <R>(
     _options: unknown,
     task: (progress: { report: (value: unknown) => void }, token: CancellationTokenSource['token']) => Promise<R>,
@@ -1086,6 +1098,7 @@ export function resetVscodeMock(): void {
   clipboardText = '';
   quickPickHandler = undefined;
   saveDialogHandler = undefined;
+  inputBoxHandler = undefined;
   messageHandler = undefined;
   commandInterceptor = undefined;
   env.appName = 'Visual Studio Code';

@@ -25,6 +25,7 @@ import {
   handleListAutoContinue,
   handleListIndent,
   isOffsetInsideCodeFence,
+  shiftHeadingLevels,
   toggleTaskList,
   toggleFormatting,
   handleSmartUrlPaste,
@@ -3856,8 +3857,10 @@ function attachFindWidgetShortcuts(): void {
   });
 }
 
-const UNDO_REDO_EXCLUDE_SELECTOR =
-  "#find-widget input, #link-input-bar input, #image-popover input";
+const FIND_WIDGET_FIELD_SELECTOR = "#find-widget input, #find-widget textarea";
+const OUTLINE_PANEL_FIELD_SELECTOR =
+  "#outline-panel input, #outline-panel textarea";
+const UNDO_REDO_EXCLUDE_SELECTOR = `#find-widget input, ${FIND_SHORTCUT_EXCLUDE_SELECTOR}`;
 
 function isUndoRedoInEditorScope(event: KeyboardEvent): boolean {
   const targetEl = event.target instanceof Element ? event.target : null;
@@ -4597,6 +4600,8 @@ function attachImageDragDropHandlers(): void {
               type: "pasteImage",
               mime: file.type || inferImageMimeFromName(file.name),
               dataBase64: base64,
+              fileName: file.name,
+              isMultiDrop: files.length > 1,
             });
           }
         }
@@ -5123,11 +5128,91 @@ function attachTablePipeAlignmentShortcut(): void {
         : event.target instanceof Node
           ? event.target.parentElement
           : null;
-    if (targetEl?.closest("#find-widget input, #find-widget textarea")) {
+    if (targetEl?.closest(FIND_WIDGET_FIELD_SELECTOR)) {
       return;
     }
     event.preventDefault();
     toggleSessionTablePipeAlignment();
+  });
+}
+
+function shiftVisualHeadings(delta: -1 | 1): void {
+  if (!editor || readonly || editorMode !== "markdown") {
+    return;
+  }
+  const { state } = editor;
+  const { from, to } = state.selection;
+  const tr = state.tr;
+  let changed = false;
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type.name === "heading") {
+      const current = Number(node.attrs.level ?? 1);
+      const next = Math.min(6, Math.max(1, current + delta));
+      if (next !== current) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, level: next });
+        changed = true;
+      }
+      return false;
+    }
+    return true;
+  });
+  if (changed) {
+    flushPendingVisualUpdate();
+    nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
+    editor.view.dispatch(tr);
+    updateFormatToolbarPressedState();
+  }
+}
+
+function attachHeadingShiftShortcuts(): void {
+  if (document.body.dataset.headingShiftShortcutBound === "1") {
+    return;
+  }
+  document.body.dataset.headingShiftShortcutBound = "1";
+
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (event.repeat || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    if (readonly || editorMode === "preview") {
+      return;
+    }
+    if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (event.code !== "BracketLeft" && event.code !== "BracketRight") {
+      return;
+    }
+    if (!isShortcutInEditorScope(event)) {
+      return;
+    }
+    const targetEl =
+      event.target instanceof Element
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+    if (
+      targetEl?.closest(
+        `${FIND_WIDGET_FIELD_SELECTOR}, ${OUTLINE_PANEL_FIELD_SELECTOR}`,
+      )
+    ) {
+      return;
+    }
+    const delta: -1 | 1 = event.code === "BracketLeft" ? -1 : 1;
+    event.preventDefault();
+    if (editorMode === "raw") {
+      const raw = getRawEditor();
+      if (!raw) {
+        return;
+      }
+      const res = shiftHeadingLevels(raw.value, raw.selectionStart, raw.selectionEnd, delta);
+      if (res.changed) {
+        applyRawTextChange(res.updatedText, res.newSelectionStart, res.newSelectionEnd);
+      }
+      return;
+    }
+    shiftVisualHeadings(delta);
   });
 }
 
@@ -6352,11 +6437,7 @@ function attachPasteHandler(): void {
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (
-      target?.closest?.(
-        "#find-widget input, #link-input-bar input, #image-popover input",
-      )
-    ) {
+    if (target?.closest?.(UNDO_REDO_EXCLUDE_SELECTOR)) {
       return;
     }
 
@@ -6771,6 +6852,7 @@ attachCommonHandlers();
 attachClipboardShortcuts();
 attachFindWidgetShortcuts();
 attachTablePipeAlignmentShortcut();
+attachHeadingShiftShortcuts();
 attachUndoRedoShortcuts();
 
 vscode.postMessage({ type: "ready" });

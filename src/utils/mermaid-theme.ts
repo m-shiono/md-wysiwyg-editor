@@ -83,7 +83,7 @@ export function handleThemeUpdated(kind: ThemeKind): void {
  * Normalizes CRLF newlines to LF to prevent Mermaid parser syntax errors across platforms.
  */
 export function buildMermaidRenderSource(source: string): string {
-  return source.replace(/\r\n/g, '\n');
+  return source.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
 export type ThemeKind = 'light' | 'dark' | 'highContrast';

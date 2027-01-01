@@ -58,3 +58,4 @@ import './suite/unit/save-and-mode-sync-regression.test';
 import './suite/unit/slop-cleanup-regressions.test';
 import './suite/unit/phase-a-regressions.test';
 import './suite/unit/properties.test';
+import './suite/unit/tier1-enhancements.test';
