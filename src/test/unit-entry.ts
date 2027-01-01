@@ -56,3 +56,4 @@ import './suite/unit/search-broken-fix.test';
 import './suite/unit/clipboard-copy.test';
 import './suite/unit/save-and-mode-sync-regression.test';
 import './suite/unit/slop-cleanup-regressions.test';
+import './suite/unit/phase-a-regressions.test';

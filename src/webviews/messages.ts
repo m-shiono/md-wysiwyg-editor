@@ -72,6 +72,7 @@ export type WebviewInboundMessage =
   | {
       type: 'updateRaw';
       markdown: string;
+      epoch?: number;
       undoGroupId?: string;
       selectionBefore?: EditorSelectionSnapshot;
       selectionAfter?: EditorSelectionSnapshot;

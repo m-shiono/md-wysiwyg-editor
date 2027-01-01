@@ -1062,7 +1062,18 @@ function tipTapPhrasingToMdast(nodes: TipTapNode[]): PhrasingContent[] {
         };
       }
     }
-    result.push(content);
+    // Merge directly adjacent `delete` nodes so mdast-util-to-markdown does not emit `~~~~`
+    // (which re-parses as literal tildes and breaks round-trip idempotency).
+    const prev = result[result.length - 1];
+    if (
+      (content as { type: string }).type === 'delete' &&
+      prev &&
+      (prev as { type: string }).type === 'delete'
+    ) {
+      (prev as unknown as DeleteNode).children.push(...(content as unknown as DeleteNode).children);
+    } else {
+      result.push(content);
+    }
   }
   return result;
 }

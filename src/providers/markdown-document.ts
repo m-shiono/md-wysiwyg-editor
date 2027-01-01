@@ -82,10 +82,11 @@ export class MarkdownDocument implements vscode.CustomDocument {
   }
 
   static createFallback(uri: vscode.Uri): MarkdownDocument {
-    return new MarkdownDocument(uri, new Uint8Array());
+    return new MarkdownDocument(uri, new Uint8Array(), undefined, true);
   }
 
   private readonly _uri: vscode.Uri;
+  private readonly _isFallback: boolean;
   private _markdownText: string;
   private _doc: TipTapDoc;
   private _isRawParseFailed = false;
@@ -118,8 +119,10 @@ export class MarkdownDocument implements vscode.CustomDocument {
     uri: vscode.Uri,
     initialData: Uint8Array,
     savedMarkdownOverride?: string,
+    isFallback = false,
   ) {
     this._uri = uri;
+    this._isFallback = isFallback;
     this._markdownText = Buffer.from(initialData).toString('utf8');
     this._savedMarkdownText =
       savedMarkdownOverride !== undefined ? savedMarkdownOverride : this._markdownText;
@@ -201,6 +204,12 @@ export class MarkdownDocument implements vscode.CustomDocument {
   ): Promise<void> {
     if (cancellation.isCancellationRequested) {
       return;
+    }
+    if (this._isFallback) {
+      const message = 'Cannot save: document failed to open from disk.';
+      logError(message);
+      void vscode.window.showErrorMessage(message);
+      throw new Error(message);
     }
     if (this._isRawParseFailed) {
       const message = 'Cannot save: Raw Markdown parse failed. Fix the source and try again.';
@@ -284,6 +293,12 @@ export class MarkdownDocument implements vscode.CustomDocument {
   }
 
   async backup(destination: vscode.Uri): Promise<void> {
+    if (this._isFallback) {
+      const message = 'Cannot save: document failed to open from disk.';
+      logError(message);
+      void vscode.window.showErrorMessage(message);
+      throw new Error(message);
+    }
     if (this._isRawParseFailed) {
       throw new Error('Cannot backup: Raw Markdown parse failed');
     }
@@ -350,7 +365,13 @@ export class MarkdownDocument implements vscode.CustomDocument {
     options?: UpdateDocOptions,
   ): boolean {
     if (markdown === this._markdownText) {
-      if (this._isRawParseFailed) {
+      if (this._isFallback) {
+      const message = 'Cannot save: document failed to open from disk.';
+      logError(message);
+      void vscode.window.showErrorMessage(message);
+      throw new Error(message);
+    }
+    if (this._isRawParseFailed) {
         this._isRawParseFailed = false;
         if (options?.syncWebview !== false) {
           this._onDidContentChange.fire();

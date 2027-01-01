@@ -412,20 +412,38 @@ function stripTagBlockLinear(html: string, tagName: string, replacement = ''): s
   let cursor = 0;
   let searchCloseFrom = 0;
   let noMoreClose = false;
+  let inUnclosedTag = false;
+
+  const pushSegment = (segment: string): void => {
+    if (!segment) {
+      return;
+    }
+    const lastLt = segment.lastIndexOf('<');
+    const lastGt = segment.lastIndexOf('>');
+    if (lastLt > lastGt) {
+      inUnclosedTag = true;
+    } else if (lastGt > lastLt) {
+      inUnclosedTag = false;
+    }
+    out.push(segment);
+  };
 
   while (cursor < html.length) {
     openHeadRe.lastIndex = cursor;
     const openMatch = openHeadRe.exec(html);
     if (!openMatch) {
-      out.push(html.slice(cursor));
+      pushSegment(html.slice(cursor));
       break;
     }
     const openStart = openMatch.index;
     const openGt = html.indexOf('>', openStart + openMatch[0].length);
-    out.push(html.slice(cursor, openStart));
+    pushSegment(html.slice(cursor, openStart));
+    // Insert a space when stripping inside an unclosed `<...` prefix so fragments
+    // like `<scr<script></script>ipt>` can never fuse into `<script>` at any depth.
+    const sep = replacement || (inUnclosedTag ? ' ' : '');
     if (openGt < 0) {
-      if (replacement) {
-        out.push(replacement);
+      if (sep) {
+        out.push(sep);
       }
       break;
     }
@@ -437,8 +455,8 @@ function stripTagBlockLinear(html: string, tagName: string, replacement = ''): s
       if (closeMatch) {
         const closeGt = html.indexOf('>', closeMatch.index + closeMatch[0].length);
         if (closeGt >= 0) {
-          if (replacement) {
-            out.push(replacement);
+          if (sep) {
+            out.push(sep);
           }
           cursor = closeGt + 1;
           searchCloseFrom = cursor;
@@ -447,8 +465,8 @@ function stripTagBlockLinear(html: string, tagName: string, replacement = ''): s
       }
       noMoreClose = true;
     }
-    if (replacement) {
-      out.push(replacement);
+    if (sep) {
+      out.push(sep);
     }
     cursor = openEnd;
   }
@@ -631,17 +649,32 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
   const stripped = stripDangerousBlocks(html, policy.stripStyleAndIframe);
   const lastGt = stripped.lastIndexOf('>');
   const out: string[] = [];
+  let inUnclosedTag = false;
   let i = 0;
   const len = stripped.length;
+
+  const pushText = (segment: string): void => {
+    if (!segment) {
+      return;
+    }
+    const lastLtPos = segment.lastIndexOf('<');
+    const lastGtPos = segment.lastIndexOf('>');
+    if (lastLtPos > lastGtPos) {
+      inUnclosedTag = true;
+    } else if (lastGtPos > lastLtPos) {
+      inUnclosedTag = false;
+    }
+    out.push(segment);
+  };
 
   while (i < len) {
     const lt = stripped.indexOf('<', i);
     if (lt < 0) {
-      out.push(stripped.slice(i));
+      pushText(stripped.slice(i));
       break;
     }
     if (lt > i) {
-      out.push(stripped.slice(i, lt));
+      pushText(stripped.slice(i, lt));
     }
 
     // Handle HTML5 comments safely (including short <!--> / <!---> and --!> closers)
@@ -668,7 +701,7 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
         endLen = 4;
       }
       if (commentEnd < 0) {
-        out.push('&lt;!--');
+        pushText('&lt;!--');
         i = lt + 4;
         continue;
       }
@@ -681,7 +714,7 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     const headMatch = TAG_HEAD_RE.exec(stripped);
     if (!headMatch) {
       const nextCh = stripped[lt + 1];
-      out.push(nextCh === '!' || nextCh === '?' || nextCh === '/' ? '&lt;' : '<');
+      pushText(nextCh === '!' || nextCh === '?' || nextCh === '/' ? '&lt;' : '<');
       i = lt + 1;
       continue;
     }
@@ -693,12 +726,16 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
 
     if (gt < 0) {
       // Never abort sanitization of the remainder on unclosed quotes/tags
-      out.push('&lt;');
+      pushText('&lt;');
       i = lt + 1;
       continue;
     }
 
     if (!policy.allowedTags.has(name)) {
+      // Break fusion like `<scr<foo>ipt>` -> `<scr ipt>` when dropping a disallowed tag inside `<...`.
+      if (inUnclosedTag) {
+        out.push(' ');
+      }
       i = gt + 1;
       continue;
     }
@@ -706,6 +743,7 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     const outTagName = name === 'foreignobject' ? 'foreignObject' : name;
     if (isClose) {
       out.push(`</${outTagName}>`);
+      inUnclosedTag = false;
       i = gt + 1;
       continue;
     }
@@ -713,6 +751,7 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     const rawAttrs = stripped.slice(afterName, gt);
     const { attrs: cleanedAttrs, selfClosing } = sanitizeTagAttributes(name, rawAttrs, policy);
     out.push(`<${outTagName}${cleanedAttrs}${selfClosing ? ' /' : ''}>`);
+    inUnclosedTag = false;
     i = gt + 1;
   }
 

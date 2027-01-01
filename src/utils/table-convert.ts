@@ -124,7 +124,7 @@ export function extractAlignFromAttrString(
   const styleMatch = attrStr.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
   if (styleMatch) {
     const styleVal = styleMatch[1] ?? styleMatch[2] ?? styleMatch[3] ?? '';
-    const textAlignMatch = styleVal.match(/text-align\s*:\s*(left|center|right)\b/i);
+    const textAlignMatch = styleVal.match(/(?:^|[;\s])text-align\s*:\s*(left|center|right)\b/i);
     if (textAlignMatch) {
       return textAlignMatch[1].toLowerCase() as 'left' | 'center' | 'right';
     }
@@ -212,10 +212,15 @@ export function setColumnAlignment<T extends TipTapNodeLike>(
     return table;
   }
 
-  // Check if all existing cells in colIndex already have `align`
-  const allAligned = rows.every(
-    (row) => ((row.content?.[colIndex]?.attrs?.textAlign as ColumnAlignment) ?? null) === align,
-  );
+  // Check if all existing cells at colIndex already have `align`
+  const existingCells = rows
+    .map((row) => row.content?.[colIndex])
+    .filter((cell): cell is TipTapNodeLike => cell !== undefined);
+  const allAligned =
+    existingCells.length > 0 &&
+    existingCells.every(
+      (cell) => ((cell.attrs?.textAlign as ColumnAlignment) ?? null) === align,
+    );
   const nextAlign: ColumnAlignment = align !== null && allAligned ? null : align;
 
   const updatedRows = rows.map((row) => {

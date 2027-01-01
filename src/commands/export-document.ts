@@ -156,7 +156,8 @@ export async function convertMarkdownToStandaloneHtml(
           if (
             realRel === '..' ||
             realRel.startsWith(`..${path.sep}`) ||
-            path.isAbsolute(realRel)
+            path.isAbsolute(realRel) ||
+            !hasAllowedDisplayImageExtension(realFull)
           ) {
             return originalTag;
           }
@@ -305,7 +306,7 @@ function resolveMarpCliPackageEntry(root: string): string | undefined {
     }
     const entryPath = path.resolve(pkgDir, binRel);
     const rel = path.relative(pkgDir, entryPath);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
       return undefined;
     }
     if (fs.existsSync(entryPath)) {
@@ -326,7 +327,7 @@ function findLocalMarpInvocation(context: vscode.ExtensionContext): CliInvocatio
       return { command: process.execPath, prefixArgs: [pkgEntry], source: 'local' };
     }
     const localBin = path.join(root, 'node_modules', '.bin', 'marp');
-    if (fs.existsSync(localBin)) {
+    if (fs.existsSync(localBin) && fs.statSync(localBin).isFile()) {
       try {
         const head = fs.readFileSync(localBin, 'utf8').slice(0, 128);
         if (/^#!.*\bnode\b/.test(head)) {

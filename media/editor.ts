@@ -381,6 +381,41 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
     let keyframesDepth = -1;
     let prelude = "";
 
+    const splitCssSelectors = (selectorList: string): string[] => {
+      const parts: string[] = [];
+      let start = 0;
+      let parenDepth = 0;
+      let bracketDepth = 0;
+      let quote: string | null = null;
+      for (let k = 0; k < selectorList.length; k++) {
+        const c = selectorList[k];
+        if (quote !== null) {
+          if (c === "\\") {
+            k++;
+          } else if (c === quote) {
+            quote = null;
+          }
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          quote = c;
+        } else if (c === "(") {
+          parenDepth++;
+        } else if (c === ")" && parenDepth > 0) {
+          parenDepth--;
+        } else if (c === "[") {
+          bracketDepth++;
+        } else if (c === "]" && bracketDepth > 0) {
+          bracketDepth--;
+        } else if (c === "," && parenDepth === 0 && bracketDepth === 0) {
+          parts.push(selectorList.slice(start, k));
+          start = k + 1;
+        }
+      }
+      parts.push(selectorList.slice(start));
+      return parts;
+    };
+
     const flushPrelude = (): void => {
       const trimmed = prelude.trim();
       if (!trimmed || trimmed.startsWith("@") || keyframesDepth >= 0) {
@@ -388,8 +423,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
       } else {
         const leadingWs = /^\s*/.exec(prelude)?.[0] ?? "";
         const trailingWs = /\s*$/.exec(prelude)?.[0] ?? "";
-        const scoped = trimmed
-          .split(",")
+        const scoped = splitCssSelectors(trimmed)
           .map((sel) => {
             const s = sel.trim();
             if (!s || s.startsWith(".mermaid-preview")) {
@@ -778,9 +812,11 @@ const FrontmatterNode = TipTapNode.create({
 
       code.addEventListener("compositionstart", () => {
         isFmComposing = true;
+        code.dataset.composing = "1";
       });
       code.addEventListener("compositionend", () => {
         isFmComposing = false;
+        delete code.dataset.composing;
         nextVisualInputMeta = { kind: "compositionConfirm", timestamp: Date.now() };
         syncAttrs();
       });
@@ -836,6 +872,10 @@ const FrontmatterNode = TipTapNode.create({
   },
 });
 
+const HTML_BLOCK_SANITIZE_CONFIG = {
+  FORBID_TAGS: ["form", "input", "textarea", "button", "select", "option"],
+};
+
 const HtmlBlockNode = TipTapNode.create({
   name: "htmlBlock",
   group: "block",
@@ -862,7 +902,10 @@ const HtmlBlockNode = TipTapNode.create({
     return ({ node }) => {
       const dom = document.createElement("div");
       dom.setAttribute("data-html-block", "true");
-      dom.innerHTML = DOMPurify.sanitize((node.attrs.html as string) ?? "");
+      dom.innerHTML = DOMPurify.sanitize(
+        (node.attrs.html as string) ?? "",
+        HTML_BLOCK_SANITIZE_CONFIG,
+      );
       return {
         dom,
         ignoreMutation: () => true,
@@ -2506,9 +2549,9 @@ function showLinkPopover(anchorEl: HTMLElement, href: string): void {
   popover.style.left = `${left}px`;
 }
 
-function selectActiveLinkInEditor(): void {
-  if (!editor || !activeLinkElement) {
-    return;
+function selectActiveLinkInEditor(): boolean {
+  if (!editor || !activeLinkElement || !activeLinkElement.isConnected) {
+    return false;
   }
   try {
     const startPos = editor.view.posAtDOM(activeLinkElement, 0);
@@ -2523,10 +2566,12 @@ function selectActiveLinkInEditor(): void {
       } else {
         editor.chain().focus().setTextSelection(startPos).extendMarkRange("link").run();
       }
+      return true;
     }
   } catch {
-    // Fallback to current selection if DOM node is detached
+    // Fallback below if DOM node is detached
   }
+  return false;
 }
 
 function navigateToLinkHref(href: string): void {
@@ -2606,8 +2651,7 @@ function attachLinkNavigationHandlers(): void {
         hideLinkPopover();
         showLinkInputBar();
       } else if (action === "unlink") {
-        if (!readonly && editorMode === "markdown" && editor) {
-          selectActiveLinkInEditor();
+        if (!readonly && editorMode === "markdown" && editor && selectActiveLinkInEditor()) {
           flushPendingVisualUpdate();
           nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
           editor.chain().focus().extendMarkRange("link").unsetLink().run();
@@ -3091,6 +3135,9 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
   editor.view.dom
     .querySelectorAll<HTMLElement>(".frontmatter-yaml")
     .forEach((code) => {
+      if (code.dataset.composing === "1") {
+        return;
+      }
       if (document.activeElement === code) {
         code.blur();
       }
@@ -3106,7 +3153,7 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
       return;
     }
     const code = nodeDom.querySelector<HTMLElement>(".frontmatter-yaml");
-    if (!code) {
+    if (!code || code.dataset.composing === "1") {
       return;
     }
     const next = extractEditableText(code);
@@ -3916,6 +3963,7 @@ function flushPendingRawUpdate(forceCheckUnsynced = false): void {
   vscode.postMessage({
     type: "updateRaw",
     markdown: encodeRawForHost(raw.value),
+    epoch: updateEpoch,
     undoGroupId,
     selectionBefore,
     selectionAfter,
@@ -5114,6 +5162,8 @@ function applyRawTextChange(
   suppressRawUpdate = true;
   raw.value = updatedText;
   raw.setSelectionRange(newCursorStart, newCursorEnd);
+  // Notify RawSearchAdapter listener without triggering another updateRaw echo.
+  raw.dispatchEvent(new Event("input"));
   suppressRawUpdate = false;
   rawEditedSinceModeSwitch = true;
   awaitingRawModeSync = false;
@@ -5124,6 +5174,7 @@ function applyRawTextChange(
   vscode.postMessage({
     type: "updateRaw",
     markdown: encodeRawForHost(updatedText),
+    epoch: updateEpoch,
     undoGroupId,
     selectionBefore,
     selectionAfter,
@@ -6171,6 +6222,7 @@ function handleTableOperation(op: string): void {
       }
       gfmConvertPending = true;
       updateEpoch += 1;
+      editor.setEditable(false, false);
       vscode.postMessage({
         type: "requestConvertToGfm",
         tableIndex: ctx.tableIndex,
@@ -6583,6 +6635,9 @@ window.addEventListener("message", (event) => {
       break;
     case "convertToGfmCancelled":
       gfmConvertPending = false;
+      if (editor) {
+        editor.setEditable(!readonly && editorMode === "markdown", false);
+      }
       break;
     case "modeChanged":
       if (typeof message.updateEpoch === "number") {
@@ -6597,6 +6652,9 @@ window.addEventListener("message", (event) => {
       }
       break;
     case "rawParseFailed":
+      if (message.failed) {
+        lastSyncedRawText = "";
+      }
       setRawParseBanner(!!message.failed, message.message);
       break;
     case "readonlyChanged":

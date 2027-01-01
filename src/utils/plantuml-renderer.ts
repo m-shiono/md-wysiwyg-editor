@@ -1,6 +1,7 @@
 import * as child_process from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import { StringDecoder } from 'string_decoder';
 
 interface PlantUmlConfig {
   jarPath?: string;
@@ -189,6 +190,7 @@ export class PlantUmlRenderer {
       }, timeoutMs);
 
       let stdoutBytes = 0;
+      const stdoutDecoder = new StringDecoder('utf8');
       proc.stdout?.on('data', (chunk: Buffer) => {
         if (settled) {
           return;
@@ -203,7 +205,7 @@ export class PlantUmlRenderer {
           finish('reject', new Error(`PlantUML SVG output exceeded ${MAX_PLANTUML_SVG_BYTES} bytes`));
           return;
         }
-        stdout += chunk.toString('utf-8');
+        stdout += stdoutDecoder.write(chunk);
       });
 
       proc.on('error', () => {
@@ -217,6 +219,7 @@ export class PlantUmlRenderer {
         if (timedOut) {
           return;
         }
+        stdout += stdoutDecoder.end();
 
         if (code === 0 && stdout.includes('<svg')) {
           // Extract SVG part if extra text exists
@@ -275,6 +278,7 @@ export function getDefaultPlantUmlRenderer(configGetter?: () => PlantUmlConfig):
     defaultInstance = new PlantUmlRenderer(configGetter);
   } else if (configGetter) {
     (defaultInstance as unknown as { configGetter: () => PlantUmlConfig }).configGetter = configGetter;
+    defaultInstance.resetCache();
   }
   return defaultInstance;
 }

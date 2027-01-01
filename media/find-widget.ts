@@ -265,14 +265,20 @@ export class RawSearchAdapter implements SearchAdapter {
     if (this.matches.length === 0) {
       return 0;
     }
-    let val = this.textarea.value;
-    // Replace in reverse to prevent index shifting
-    for (let i = this.matches.length - 1; i >= 0; i--) {
-      const m = this.matches[i];
-      val = val.slice(0, m.start) + replaceText + val.slice(m.end);
+    const val = this.textarea.value;
+    // Single-pass linear build avoids O(M*N) repeated slicing on many matches.
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const m of this.matches) {
+      if (m.start < cursor) {
+        continue;
+      }
+      parts.push(val.slice(cursor, m.start), replaceText);
+      cursor = m.end;
     }
+    parts.push(val.slice(cursor));
     const count = this.matches.length;
-    this.textarea.value = val;
+    this.textarea.value = parts.join("");
     this.runInternalEdit(() => {
       this.textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });

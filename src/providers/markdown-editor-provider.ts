@@ -1277,11 +1277,18 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'updateRaw':
-        // Late flush after Raw→other mode must still apply; only file RO blocks.
+        // Late flush after Raw→other mode must still apply; only file RO or stale epoch blocks.
         if (readonly || typeof message.markdown !== 'string') {
           return;
         }
         {
+          const minEpoch = this._minUpdateEpoch.get(document.uri.toString()) ?? 0;
+          if (
+            typeof message.epoch === 'number' &&
+            !shouldAcceptWebviewUpdate(message.epoch, minEpoch)
+          ) {
+            return;
+          }
           const ok = document.applyRawSource(message.markdown, 'Raw edit', {
             syncWebview: false,
             undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
@@ -1318,10 +1325,14 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             selectionBefore: message.selectionBefore,
           });
           if (ok) {
+            const docKey = document.uri.toString();
+            const nextEpoch = (this._minUpdateEpoch.get(docKey) ?? 0) + 1;
+            this._minUpdateEpoch.set(docKey, nextEpoch);
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',
               docJson: document.docJson,
               markdownText: document.markdownText,
+              updateEpoch: nextEpoch,
             });
             this.afterDocumentEdit(document, panel, false);
           }
@@ -1361,6 +1372,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'setTablePipeAlignment':
+        if (readonly) {
+          return;
+        }
         if (message.alignment === 'aligned' || message.alignment === 'compact') {
           document.setTablePipeAlignment(message.alignment);
           const panelSet = this._panelsByUri.get(document.uri.toString());
@@ -1409,6 +1423,23 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
               'Cannot resolve relative link in an unsaved document.',
             );
             return;
+          }
+          if (document.uri.scheme === 'file' && targetUri.scheme === 'file') {
+            const wsFolder = vscode.workspace.getWorkspaceFolder?.(document.uri);
+            const allowedRoot = wsFolder?.uri.fsPath ?? path.dirname(document.uri.fsPath);
+            const relToRoot = path.relative(allowedRoot, targetUri.fsPath);
+            if (
+              relToRoot === '..' ||
+              relToRoot.startsWith(`..${path.sep}`) ||
+              path.isAbsolute(relToRoot)
+            ) {
+              logError(
+                `Blocked relative link escaping allowed root: ${classified.path}`,
+                new Error(targetUri.fsPath),
+              );
+              void vscode.window.showWarningMessage('Blocked link outside workspace.');
+              return;
+            }
           }
           try {
             await vscode.workspace.fs.stat(targetUri);
@@ -1618,8 +1649,18 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         this.updateStatusBar();
       }
     });
+    if (!this._openDocuments.has(key)) {
+      this._messageQueues.delete(key);
+      return;
+    }
     this._messageQueues.set(key, next);
-    await next;
+    try {
+      await next;
+    } finally {
+      if (!this._openDocuments.has(key) && this._messageQueues.get(key) === next) {
+        this._messageQueues.delete(key);
+      }
+    }
   }
 
   private async handleImagePaste(

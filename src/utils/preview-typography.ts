@@ -42,6 +42,21 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
+function hasBalancedFontQuotes(value: string): boolean {
+  let activeQuote: "'" | '"' | null = null;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (activeQuote !== null) {
+      if (ch === activeQuote) {
+        activeQuote = null;
+      }
+    } else if (ch === "'" || ch === '"') {
+      activeQuote = ch;
+    }
+  }
+  return activeQuote === null;
+}
+
 /**
  * Sanitize untrusted workspace `markdown.preview.fontFamily` input.
  * Rejects CSS syntax-breaking, tag-breakout, comment, control, and external-load
@@ -55,11 +70,8 @@ export function sanitizePreviewFontFamily(raw: unknown): string {
   if (trimmed.length === 0 || trimmed.length > MAX_PREVIEW_FONT_FAMILY_LENGTH) {
     return DEFAULT_PREVIEW_FONT_FAMILY;
   }
-  const singleQuotes = (trimmed.match(/'/g) ?? []).length;
-  const doubleQuotes = (trimmed.match(/"/g) ?? []).length;
   if (
-    singleQuotes % 2 !== 0 ||
-    doubleQuotes % 2 !== 0 ||
+    !hasBalancedFontQuotes(trimmed) ||
     hasControlCharacter(trimmed) ||
     UNSAFE_FONT_FAMILY_CHARS_RE.test(trimmed) ||
     UNSAFE_FONT_FAMILY_COMMENT_RE.test(trimmed) ||

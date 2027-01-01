@@ -275,8 +275,11 @@ export function isSmartPasteTsv(text: string): boolean {
   if (expectedCols < 2) {
     return false;
   }
-  // Reject tab-indented code containing quotes (e.g. "\tconst a = \"x\";\n\tconst b = \"y\";")
-  if (rows.every((r) => r.slice(0, -1).every((c) => c === ''))) {
+  // Reject tab-indented code containing quotes (e.g. "\tconst a = \"x\";\n\tconst b = \"y\";" or "\tlet x\t= \"a\";")
+  if (
+    rows.every((r) => r.slice(0, -1).every((c) => c === '')) ||
+    rows.every((r) => r[0] === '')
+  ) {
     return false;
   }
   if (!rows.every((r) => r.length === expectedCols)) {

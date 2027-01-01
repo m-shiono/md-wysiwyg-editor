@@ -97,24 +97,77 @@ function isBacklogTableRow(line: string): boolean {
   return trimmed.startsWith('|') && (trimmed.endsWith('|') || trimmed.endsWith('|h'));
 }
 
+function mapOutsideInlineCode(text: string, transform: (segment: string) => string): string {
+  if (!text.includes('`')) {
+    return transform(text);
+  }
+  const parts: string[] = [];
+  let cursor = 0;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] === '`') {
+      let j = i;
+      while (j < text.length && text[j] === '`') {
+        j++;
+      }
+      const runLen = j - i;
+      let closeIdx = -1;
+      for (let k = j; k < text.length; k++) {
+        if (text[k] === '`') {
+          let m = k;
+          while (m < text.length && text[m] === '`') {
+            m++;
+          }
+          if (m - k === runLen) {
+            closeIdx = m;
+            break;
+          }
+          k = m - 1;
+        }
+      }
+      if (closeIdx >= 0) {
+        if (i > cursor) {
+          parts.push(transform(text.slice(cursor, i)));
+        }
+        parts.push(text.slice(i, closeIdx));
+        cursor = closeIdx;
+        i = closeIdx;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  if (cursor < text.length) {
+    parts.push(transform(text.slice(cursor)));
+  }
+  return parts.join('');
+}
+
 function convertInlineMarkdownToBacklog(text: string): string {
-  return text
-    .replace(/\*\*([^*]+)\*\*/g, "''$1''")
-    .replace(/~~([^~]+)~~/g, '%%$1%%')
-    .replace(/(?<!!)\[([^[\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]');
+  return mapOutsideInlineCode(text, (segment) =>
+    segment
+      .replace(/\*\*([^*]+)\*\*/g, "''$1''")
+      .replace(/~~([^~]+)~~/g, '%%$1%%')
+      .replace(/(?<!!)\[([^[\]]+)\]\(([^)]+)\)/g, '[[$1>$2]]'),
+  );
 }
 
 function formatNestedMarker(indent: string, markerChar: string, text: string): string {
-  const nestLevel = Math.floor(indent.length / 2) + 1;
+  const expandedLen = indent.replace(/\t/g, '  ').length;
+  const nestLevel = Math.floor(expandedLen / 2) + 1;
   return `${markerChar.repeat(Math.min(nestLevel, 6))} ${convertInlineMarkdownToBacklog(text)}`;
 }
 
 function convertInlineBacklogToMarkdown(text: string): string {
-  return text
-    .replace(/''([^']+)''/g, '**$1**')
-    .replace(/%%([^%]+)%%/g, '~~$1~~')
-    .replace(/\[\[([^>\]]+)>([^\]]+)\]\]/g, '[$1]($2)')
-    .replace(/\[\[([^\]]+)\]\]/g, '[$1]($1)');
+  return mapOutsideInlineCode(text, (segment) =>
+    segment
+      .replace(/''([^']+)''/g, '**$1**')
+      .replace(/%%([^%]+)%%/g, '~~$1~~')
+      .replace(/\[\[([^>\]]+)>([^\]]+)\]\]/g, '[$1]($2)')
+      .replace(/\[\[([^\]]+)\]\]/g, '[$1]($1)'),
+  );
 }
 
 /**
@@ -340,7 +393,7 @@ export function backlogToMarkdown(backlogText: string): string {
     const line = lines[i];
 
     // 1. Code blocks: {code:lang} ... {/code}
-    const codeStartMatch = line.match(/^\{code(?::([a-zA-Z0-9_-]+))?\}$/);
+    const codeStartMatch = line.match(/^\{code(?::([a-zA-Z0-9_.+-]+))?\}$/);
     if (codeStartMatch) {
       flushTable();
       flushQuote();
@@ -367,7 +420,7 @@ export function backlogToMarkdown(backlogText: string): string {
       inQuote = true;
       continue;
     }
-    if (line.trim() === '<<') {
+    if (inQuote && line.trim() === '<<') {
       flushQuote();
       continue;
     }

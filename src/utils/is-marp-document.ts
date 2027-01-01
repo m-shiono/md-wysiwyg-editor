@@ -6,7 +6,7 @@ export function isMarpDocument(content: string): boolean {
   if (fm === null) {
     return false;
   }
-  if (/marp\s*:\s*true/i.test(fm)) {
+  if (/^\s*marp\s*:\s*true(?:\s+#.*)?$/im.test(fm)) {
     return true;
   }
   return /^---\s*$/m.test(afterFrontmatter);

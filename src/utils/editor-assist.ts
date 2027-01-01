@@ -240,10 +240,13 @@ export function toggleFormatting(
     };
   }
 
-  // Check if text immediately surrounding selection is wrapped
+  // Check if text immediately surrounding selection is wrapped (do not strip half of `**` when toggling `*`)
   const before = text.slice(Math.max(0, selectionStart - wrapLen), selectionStart);
   const after = text.slice(selectionEnd, selectionEnd + wrapLen);
-  if (before === wrapper && after === wrapper) {
+  const isPartOfDoubleWrapper =
+    wrapper === '*' &&
+    (text[selectionStart - 2] === '*' || text[selectionEnd + 1] === '*');
+  if (before === wrapper && after === wrapper && !isPartOfDoubleWrapper) {
     const updatedText =
       text.slice(0, selectionStart - wrapLen) + selectedText + text.slice(selectionEnd + wrapLen);
     return {

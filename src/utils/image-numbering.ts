@@ -10,13 +10,15 @@ const ALLOWED_IMAGE_EXTENSIONS = new Set([
   '.ico',
 ]);
 
-/** Check whether a decoded image path has an allowed image extension. */
+/** Check whether a decoded image path has an allowed image extension (reject dotfiles like `.png`). */
 export function hasAllowedDisplayImageExtension(decodedPath: string): boolean {
-  const extMatch = /\.[a-z0-9]+$/i.exec(decodedPath);
+  const base = decodedPath.split(/[\\/]/).pop() ?? decodedPath;
+  const extMatch = /[^.]\.[a-z0-9]+$/i.exec(base);
   if (!extMatch) {
     return false;
   }
-  return ALLOWED_IMAGE_EXTENSIONS.has(extMatch[0].toLowerCase());
+  const dotIdx = base.lastIndexOf('.');
+  return dotIdx > 0 && ALLOWED_IMAGE_EXTENSIONS.has(base.slice(dotIdx).toLowerCase());
 }
 
 const IMAGE_FILENAME_PATTERN = /^image-(\d{4,})\.[a-z0-9]+$/i;

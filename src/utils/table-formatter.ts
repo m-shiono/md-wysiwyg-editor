@@ -41,7 +41,12 @@ function isWideCodePoint(codePoint: number): boolean {
 }
 
 export function padMatrixColumns(rows: string[][], minCols = 1): string[][] {
-  const maxCols = Math.max(...rows.map((r) => r.length), minCols);
+  let maxCols = minCols;
+  for (const r of rows) {
+    if (r.length > maxCols) {
+      maxCols = r.length;
+    }
+  }
   return rows.map((row) => {
     const filled = [...row];
     while (filled.length < maxCols) {
@@ -68,11 +73,20 @@ export function calculateStringWidth(str: string): number {
     // Advance index by 2 if surrogate pair (codePoint >= 0x10000), else 1
     i += codePoint >= 0x10000 ? 2 : 1;
 
-    // Zero-width characters (combining marks, zero-width spaces, variation selectors)
+    // Zero-width / non-printing characters (control chars, combining marks, ZWSP/ZWNJ/ZWJ, BOM, variation selectors)
     if (
+      codePoint <= 0x1f ||
+      (codePoint >= 0x7f && codePoint <= 0x9f) ||
+      (codePoint >= 0x0300 && codePoint <= 0x036f) || // Combining Diacritical Marks
+      (codePoint >= 0x1ab0 && codePoint <= 0x1aff) || // Combining Diacritical Marks Extended
+      (codePoint >= 0x1dc0 && codePoint <= 0x1dff) || // Combining Diacritical Marks Supplement
+      (codePoint >= 0x20d0 && codePoint <= 0x20ff) || // Combining Diacritical Marks for Symbols
       codePoint === 0x200b || // Zero-width space
       codePoint === 0x200c || // Zero-width non-joiner
       codePoint === 0x200d || // Zero-width joiner
+      codePoint === 0x3099 || // Combining Katakana-Hiragana Voiced Sound Mark
+      codePoint === 0x309a || // Combining Katakana-Hiragana Semi-Voiced Sound Mark
+      (codePoint >= 0xfe20 && codePoint <= 0xfe2f) || // Combining Half Marks
       codePoint === 0xfeff || // BOM / Zero-width no-break space
       (codePoint >= 0xfe00 && codePoint <= 0xfe0f) || // Variation Selectors 1-16
       (codePoint >= 0xe0100 && codePoint <= 0xe01ef) // Variation Selectors Supplement
@@ -189,6 +203,22 @@ function isUnescapedPipeAt(line: string, idx: number): boolean {
   return backslashCount % 2 === 0;
 }
 
+/** Precompute last starting offset for each backtick run length for O(L) matching. */
+function buildLastBacktickRunMap(line: string): Map<number, number> {
+  const lastByLen = new Map<number, number>();
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '`') {
+      let j = i;
+      while (j < line.length && line[j] === '`') {
+        j++;
+      }
+      lastByLen.set(j - i, i);
+      i = j - 1;
+    }
+  }
+  return lastByLen;
+}
+
 /**
  * Split a table row into cells, taking care of escaped pipes \| and inline code spans `...`
  */
@@ -203,6 +233,7 @@ export function splitRowCells(row: string): string[] {
     inner = inner.slice(0, -1);
   }
 
+  const lastBacktickRun = inner.includes('`') ? buildLastBacktickRunMap(inner) : null;
   const cells: string[] = [];
   let current = '';
   let escaped = false;
@@ -241,21 +272,7 @@ export function splitRowCells(row: string): string[] {
       }
       const runLen = j - i;
       // CommonMark §6.1: only open a code span when an exact matching closing run exists
-      let hasClose = false;
-      for (let k = j; k < inner.length; k++) {
-        if (inner[k] === '`') {
-          let m = k;
-          while (m < inner.length && inner[m] === '`') {
-            m++;
-          }
-          if (m - k === runLen) {
-            hasClose = true;
-            break;
-          }
-          k = m - 1;
-        }
-      }
-      if (hasClose) {
+      if ((lastBacktickRun?.get(runLen) ?? -1) > i) {
         codeFenceLen = runLen;
       }
       current += inner.slice(i, j);
@@ -450,6 +467,7 @@ function lineStartOffset(baseOffset: number, lines: string[], lineIndex: number)
 }
 
 function findPipeIndices(line: string, limit = line.length): number[] {
+  const lastBacktickRun = line.includes('`') ? buildLastBacktickRunMap(line) : null;
   const indices: number[] = [];
   let escaped = false;
   let codeFenceLen = 0;
@@ -481,21 +499,7 @@ function findPipeIndices(line: string, limit = line.length): number[] {
       }
       const runLen = j - i;
       // CommonMark §6.1: only open a code span when an exact matching closing run exists on the line
-      let hasClose = false;
-      for (let k = j; k < line.length; k++) {
-        if (line[k] === '`') {
-          let m = k;
-          while (m < line.length && line[m] === '`') {
-            m++;
-          }
-          if (m - k === runLen) {
-            hasClose = true;
-            break;
-          }
-          k = m - 1;
-        }
-      }
-      if (hasClose) {
+      if ((lastBacktickRun?.get(runLen) ?? -1) > i) {
         codeFenceLen = runLen;
       }
       i = j - 1;

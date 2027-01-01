@@ -12,17 +12,29 @@ interface DocumentStats {
 
 const CJK_CHAR_RE =
   /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF\uAC00-\uD7AF\uFF66-\uFF9F]/gu;
-const LATIN_WORD_RE = /[A-Za-z0-9_'\u00C0-\u024F-]+/g;
+const LATIN_WORD_RE = /[A-Za-z0-9_'\u00C0-\u024F\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A-]+/g;
+
+function countCodePointsExcludingNewlines(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; ) {
+    const code = text.codePointAt(i)!;
+    i += code >= 0x10000 ? 2 : 1;
+    if (code === 0x0a || code === 0x0d) {
+      continue;
+    }
+    count += 1;
+  }
+  return count;
+}
 
 /**
- * Count characters (excluding line breaks) and words (CJK char-level + Latin word-level).
+ * Count characters (excluding line breaks) and words (CJK char-level + Latin/fullwidth word-level).
  */
 function countTextMetrics(text: string): { chars: number; words: number } {
   if (!text) {
     return { chars: 0, words: 0 };
   }
-  const withoutNewlines = text.replace(/\r?\n/g, '');
-  const chars = Array.from(withoutNewlines).length;
+  const chars = countCodePointsExcludingNewlines(text);
 
   const spacedNewlines = text.replace(/\r?\n/g, ' ');
   const cjkMatches = spacedNewlines.match(CJK_CHAR_RE);
