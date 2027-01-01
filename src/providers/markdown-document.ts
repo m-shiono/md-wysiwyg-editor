@@ -132,7 +132,9 @@ export class MarkdownDocument implements vscode.CustomDocument {
     this._preserveRawText = true;
     this._isDirty = savedMarkdownOverride !== undefined ? this.computeIsDirty() : false;
     if (isLargeFile(this._markdownText)) {
-      logWarn(`Large file detected (${this._uri.fsPath}): editing continues with performance warning`);
+      logWarn(
+        `Large file detected (${this._uri.fsPath}): editing continues with performance warning`,
+      );
     }
     try {
       this._doc = parseMarkdown(this._markdownText);
@@ -201,10 +203,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     await this.saveAs(this._uri, cancellation);
   }
 
-  async saveAs(
-    targetResource: vscode.Uri,
-    cancellation: vscode.CancellationToken,
-  ): Promise<void> {
+  async saveAs(targetResource: vscode.Uri, cancellation: vscode.CancellationToken): Promise<void> {
     if (cancellation.isCancellationRequested) {
       return;
     }
@@ -395,19 +394,15 @@ export class MarkdownDocument implements vscode.CustomDocument {
    * `isRawParseFailed` (blocks save until recovery).
    * @returns true when Document was updated
    */
-  applyRawSource(
-    markdown: string,
-    label = 'Raw edit',
-    options?: UpdateDocOptions,
-  ): boolean {
+  applyRawSource(markdown: string, label = 'Raw edit', options?: UpdateDocOptions): boolean {
     if (markdown === this._markdownText) {
       if (this._isFallback) {
-      const message = 'Cannot save: document failed to open from disk.';
-      logError(message);
-      void vscode.window.showErrorMessage(message);
-      throw new Error(message);
-    }
-    if (this._isRawParseFailed) {
+        const message = 'Cannot save: document failed to open from disk.';
+        logError(message);
+        void vscode.window.showErrorMessage(message);
+        throw new Error(message);
+      }
+      if (this._isRawParseFailed) {
         this._isRawParseFailed = false;
         if (options?.syncWebview !== false) {
           this._onDidContentChange.fire();
@@ -460,11 +455,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
    * @param options.syncWebview - When false, skip immediate webview echo
    *   (webview already applied the edit). Undo/redo still notify the webview.
    */
-  updateDoc(
-    newDoc: TipTapDoc,
-    label = 'Edit',
-    options?: UpdateDocOptions,
-  ): void {
+  updateDoc(newDoc: TipTapDoc, label = 'Edit', options?: UpdateDocOptions): void {
     const previous = this._doc;
     const previousText = this._markdownText;
     const previousPreserveRaw = this._preserveRawText;
@@ -533,11 +524,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
   }
 
-  updateFromJson(
-    json: string,
-    label = 'Edit',
-    options?: UpdateDocOptions,
-  ): void {
+  updateFromJson(json: string, label = 'Edit', options?: UpdateDocOptions): void {
     this.updateDoc(jsonToDoc(json), label, options);
   }
 

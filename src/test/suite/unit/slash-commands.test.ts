@@ -37,9 +37,7 @@ async function openSlashJsdom(
   if (readonly) {
     await ctx.workspaceState.update(`readonly:${uri.toString()}`, true);
   }
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -74,18 +72,12 @@ async function openSlashJsdom(
         if (msg.type === 'ready') {
           panel.webview.simulateReceiveMessage({ type: 'ready' });
         } else {
-          await provider.deliverWebviewMessageForTest(
-            uri,
-            msg as unknown as WebviewInboundMessage,
-          );
+          await provider.deliverWebviewMessageForTest(uri, msg as unknown as WebviewInboundMessage);
         }
       }
       await sleep(0);
       while (cursorFromHost < panel.webview.postedMessages.length) {
-        const out = panel.webview.postedMessages[cursorFromHost++] as Record<
-          string,
-          unknown
-        >;
+        const out = panel.webview.postedMessages[cursorFromHost++] as Record<string, unknown>;
         progressed = true;
         harness.sendHostMessage(out);
       }

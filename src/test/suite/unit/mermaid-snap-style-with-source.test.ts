@@ -5,10 +5,7 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 
 /** Preview 専用の .mermaid-source 非表示ルール（2026-10-19 仕様改訂により必須契約） */
 function hasPreviewMermaidSourceHideRule(css: string): boolean {
@@ -16,7 +13,6 @@ function hasPreviewMermaidSourceHideRule(css: string): boolean {
     css,
   );
 }
-
 
 function hasPreviewMermaidPreviewHideRule(css: string): boolean {
   return /body\[data-mode=['"]preview['"]\][\s\S]*?\.mermaid-preview[\s\S]*?display\s*:\s*none/.test(
@@ -57,9 +53,9 @@ function mermaidPreviewAppendedBeforeSource(editorSrc: string): boolean {
   );
   const slice = nodeViewMatch?.[0] ?? editorSrc;
   const previewIdx = slice.indexOf("classList.add('mermaid-preview')");
-  const previewIdxAlt = slice.indexOf('classList.add("mermaid-preview")');
+  const previewIdxAlt = slice.indexOf("classList.add('mermaid-preview')");
   const sourceIdx = slice.indexOf("classList.add('mermaid-source')");
-  const sourceIdxAlt = slice.indexOf('classList.add("mermaid-source")');
+  const sourceIdxAlt = slice.indexOf("classList.add('mermaid-source')");
   const p = previewIdx >= 0 ? previewIdx : previewIdxAlt;
   const s = sourceIdx >= 0 ? sourceIdx : sourceIdxAlt;
   return p >= 0 && s >= 0 && p < s;
@@ -80,10 +76,7 @@ suite('mermaid-snap-style-with-source', () => {
       hasPreviewMermaidSourceHideRule(css),
       'Preview must hide .mermaid-source via display:none (AD-001/003)',
     );
-    assert.ok(
-      !hasPreviewMermaidPreviewHideRule(css),
-      'Preview must not hide .mermaid-preview',
-    );
+    assert.ok(!hasPreviewMermaidPreviewHideRule(css), 'Preview must not hide .mermaid-preview');
     const editorSrc = readRepoFile('media/editor.ts');
     assert.ok(editorSrc.includes('mermaid-source'), 'NodeView must render mermaid-source');
     assert.ok(editorSrc.includes('mermaid-preview'), 'NodeView must render mermaid-preview');
@@ -107,10 +100,7 @@ suite('mermaid-snap-style-with-source', () => {
 
   test('TC-004: Markdown keeps mermaid-source and mermaid-preview visible with preview→source order', () => {
     const css = readRepoFile('media/editor.css');
-    assert.ok(
-      !hasMarkdownMermaidSourceHideRule(css),
-      'Markdown must not hide .mermaid-source',
-    );
+    assert.ok(!hasMarkdownMermaidSourceHideRule(css), 'Markdown must not hide .mermaid-source');
     const editorSrc = readRepoFile('media/editor.ts');
     assert.ok(editorSrc.includes('mermaid-source'), 'NodeView must render mermaid-source');
     assert.ok(editorSrc.includes('mermaid-preview'), 'NodeView must render mermaid-preview');
@@ -146,7 +136,10 @@ suite('mermaid-snap-style-with-source', () => {
         `kind ${kind}: themeVariables.fontSize must be '16px' (mermaid-display-density)`,
       );
       for (const value of Object.values(config.themeVariables ?? {})) {
-        assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+        assert.ok(
+          !value.includes('var(--vscode-'),
+          `themeVariables must not use var(--vscode-*): ${value}`,
+        );
       }
     }
   });
@@ -276,15 +269,11 @@ suite('mermaid-snap-style-with-source', () => {
   test('TC-013: wysiwyg TC-130–132 Expected align with preview-source-hidden contract', () => {
     const wysiwyg = readRepoFile('doc/test/testspec-vsc-md-wysiwyg.md');
     assert.ok(
-      /TC-130[\s\S]*?ソース非表示|TC-130[\s\S]*?source-hidden/i.test(
-        wysiwyg,
-      ),
+      /TC-130[\s\S]*?ソース非表示|TC-130[\s\S]*?source-hidden/i.test(wysiwyg),
       'TC-130 Expected must require source hidden in preview',
     );
     assert.ok(
-      /TC-132[\s\S]*?ソース非表示|TC-132[\s\S]*?source-hidden/i.test(
-        wysiwyg,
-      ),
+      /TC-132[\s\S]*?ソース非表示|TC-132[\s\S]*?source-hidden/i.test(wysiwyg),
       'TC-132 Expected must require source hidden on error in preview',
     );
     // テストコード側も整合

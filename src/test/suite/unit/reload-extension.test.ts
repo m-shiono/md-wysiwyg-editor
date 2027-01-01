@@ -8,7 +8,8 @@ suite('reloadExtensionHost', () => {
     const originalShowWarning = vscode.window.showWarningMessage;
     const originalExecute = vscode.commands.executeCommand;
 
-    vscode.window.showWarningMessage = (async () => 'Reload Plugin') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      'Reload Plugin') as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
       executed.push(command);
       return undefined;
@@ -28,7 +29,8 @@ suite('reloadExtensionHost', () => {
     const originalShowWarning = vscode.window.showWarningMessage;
     const originalExecute = vscode.commands.executeCommand;
 
-    vscode.window.showWarningMessage = (async () => undefined) as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      undefined) as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
       executed.push(command);
       return undefined;

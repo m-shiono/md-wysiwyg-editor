@@ -13,7 +13,10 @@ interface KeyActionResult {
   handled: boolean;
 }
 
-function getLineBounds(text: string, cursorOffset: number): { lineStart: number; lineEnd: number; currentLine: string } {
+function getLineBounds(
+  text: string,
+  cursorOffset: number,
+): { lineStart: number; lineEnd: number; currentLine: string } {
   const lineStart = text.lastIndexOf('\n', cursorOffset - 1) + 1;
   let lineEnd = text.indexOf('\n', cursorOffset);
   if (lineEnd === -1) {
@@ -24,7 +27,10 @@ function getLineBounds(text: string, cursorOffset: number): { lineStart: number;
 
 export type CodeFenceState = { char: '`' | '~'; len: number } | null;
 
-export function stepCodeFenceState(line: string, state: CodeFenceState): { next: CodeFenceState; isFenceLine: boolean } {
+export function stepCodeFenceState(
+  line: string,
+  state: CodeFenceState,
+): { next: CodeFenceState; isFenceLine: boolean } {
   const trimmed = line.trim();
   const match = trimmed.match(/^(`{3,}|~{3,})/);
   if (!match) {
@@ -44,10 +50,7 @@ export function stepCodeFenceState(line: string, state: CodeFenceState): { next:
 /**
  * Handle Enter key in list items (continue list or terminate on empty item).
  */
-export function handleListAutoContinue(
-  text: string,
-  cursorOffset: number
-): KeyActionResult | null {
+export function handleListAutoContinue(text: string, cursorOffset: number): KeyActionResult | null {
   const { lineStart, lineEnd, currentLine } = getLineBounds(text, cursorOffset);
   const textBeforeCursorInLine = text.slice(lineStart, cursorOffset);
 
@@ -93,8 +96,7 @@ export function handleListAutoContinue(
   const nextCheckbox = hasCheckbox ? '[ ] ' : '';
   const continuation = `\n${indent}${nextMarker} ${nextCheckbox}`;
 
-  const updatedText =
-    text.slice(0, cursorOffset) + continuation + text.slice(cursorOffset);
+  const updatedText = text.slice(0, cursorOffset) + continuation + text.slice(cursorOffset);
   const newPos = cursorOffset + continuation.length;
 
   return {
@@ -111,7 +113,7 @@ export function handleListAutoContinue(
 export function handleListIndent(
   text: string,
   cursorOffset: number,
-  direction: 'indent' | 'outdent'
+  direction: 'indent' | 'outdent',
 ): KeyActionResult | null {
   const { lineStart, currentLine } = getLineBounds(text, cursorOffset);
   // Match list items
@@ -151,10 +153,7 @@ export function handleListIndent(
 /**
  * Toggle task list item checkbox (- [ ] <-> - [x]).
  */
-export function toggleTaskList(
-  text: string,
-  cursorOffset: number
-): KeyActionResult | null {
+export function toggleTaskList(text: string, cursorOffset: number): KeyActionResult | null {
   const { lineStart, lineEnd, currentLine } = getLineBounds(text, cursorOffset);
 
   // Case 1: Unchecked to Checked
@@ -204,7 +203,7 @@ export function toggleFormatting(
   text: string,
   selectionStart: number,
   selectionEnd: number,
-  wrapper: '**' | '*' | '~~' | '$' | '`'
+  wrapper: '**' | '*' | '~~' | '$' | '`',
 ): KeyActionResult {
   const wrapLen = wrapper.length;
   const isCollapsed = selectionStart === selectionEnd;
@@ -244,8 +243,7 @@ export function toggleFormatting(
   const before = text.slice(Math.max(0, selectionStart - wrapLen), selectionStart);
   const after = text.slice(selectionEnd, selectionEnd + wrapLen);
   const isPartOfDoubleWrapper =
-    wrapper === '*' &&
-    (text[selectionStart - 2] === '*' || text[selectionEnd + 1] === '*');
+    wrapper === '*' && (text[selectionStart - 2] === '*' || text[selectionEnd + 1] === '*');
   if (before === wrapper && after === wrapper && !isPartOfDoubleWrapper) {
     const updatedText =
       text.slice(0, selectionStart - wrapLen) + selectedText + text.slice(selectionEnd + wrapLen);
@@ -272,10 +270,7 @@ export function toggleFormatting(
  * Smart URL Paste: If text is selected and clipboard contains a valid URL,
  * format as `[selectedText](url)`.
  */
-export function handleSmartUrlPaste(
-  selectedText: string,
-  pastedText: string
-): string | null {
+export function handleSmartUrlPaste(selectedText: string, pastedText: string): string | null {
   const trimmedUrl = pastedText.trim();
   const isUrl = /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(trimmedUrl);
   if (!isUrl || selectedText.trim().length === 0) {
@@ -406,9 +401,7 @@ function scanHeadingsAndTocBounds(
   const body = fm.body;
   const bodyOffset = markdown.length - body.length;
   const frontmatterLineOffset =
-    fm.frontmatterBody !== null
-      ? markdown.slice(0, bodyOffset).split(/\r?\n/).length - 1
-      : 0;
+    fm.frontmatterBody !== null ? markdown.slice(0, bodyOffset).split(/\r?\n/).length - 1 : 0;
 
   const usedSlugs = new Set<string>();
   let fenceState: CodeFenceState = null;
@@ -440,10 +433,7 @@ function scanHeadingsAndTocBounds(
             if (sameLineClose) {
               tocMatchStart = openTocStart;
               tocMatchEnd =
-                openTocStart +
-                openMatch[0].length +
-                sameLineClose.index +
-                sameLineClose[0].length;
+                openTocStart + openMatch[0].length + sameLineClose.index + sameLineClose[0].length;
             }
           }
         } else {
@@ -463,7 +453,8 @@ function scanHeadingsAndTocBounds(
           if (match) {
             const level = match[1].length;
             const rawHeading = match[2].trim();
-            const hasInlineOmit = rawHeading.includes('<!--') && OMIT_TOC_INLINE_RE.test(rawHeading);
+            const hasInlineOmit =
+              rawHeading.includes('<!--') && OMIT_TOC_INLINE_RE.test(rawHeading);
             const isOmitted = hasInlineOmit || prevNonBlankWasOmit;
             prevNonBlankWasOmit = false;
 
@@ -624,11 +615,7 @@ export function updateOrInsertTableOfContents(
   const tocBlock = eol === '\r\n' ? rawTocBlock.replace(/\r?\n/g, '\r\n') : rawTocBlock;
 
   if (scan.tocMatchStart >= 0 && scan.tocMatchEnd >= scan.tocMatchStart) {
-    return (
-      markdown.slice(0, scan.tocMatchStart) +
-      tocBlock +
-      markdown.slice(scan.tocMatchEnd)
-    );
+    return markdown.slice(0, scan.tocMatchStart) + tocBlock + markdown.slice(scan.tocMatchEnd);
   }
 
   // If no TOC exists, insert at the beginning (or after YAML frontmatter)

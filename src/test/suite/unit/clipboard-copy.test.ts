@@ -19,7 +19,9 @@ function makeCancellationToken(): vscode.CancellationToken {
   };
 }
 
-function getCopyMessages(harness: ReturnType<typeof bootEditorWebviewInJsdom>): Array<{ type: string; text: string }> {
+function getCopyMessages(
+  harness: ReturnType<typeof bootEditorWebviewInJsdom>,
+): Array<{ type: string; text: string }> {
   return harness.postedMessages.filter(
     (m) => (m as { type?: string }).type === 'copyText',
   ) as Array<{ type: string; text: string }>;
@@ -61,7 +63,10 @@ function installFakeClipboard(
 
   Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: fakeClipboard });
   (win as unknown as Record<string, unknown>).ClipboardItem = FakeClipboardItem;
-  Object.defineProperty(globalThis.navigator, 'clipboard', { configurable: true, value: fakeClipboard });
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: fakeClipboard,
+  });
   (globalThis as Record<string, unknown>).ClipboardItem = FakeClipboardItem;
 
   return {
@@ -93,7 +98,9 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
   });
 
   test('TC-COPY-001: package.json registers copy/copyPlainText commands, activationEvents, and scoped ctrl+c/cmd+c keybinding', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as {
       activationEvents?: string[];
       contributes?: {
         commands?: Array<{ command: string; title?: string; category?: string }>;
@@ -174,8 +181,16 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
     const panelA = vscodeExt.createMockWebviewPanel(MarkdownEditorProvider.viewType, 'a.md');
     const panelB = vscodeExt.createMockWebviewPanel(MarkdownEditorProvider.viewType, 'b.md');
     try {
-      await provider.resolveCustomEditor(docA, panelA as unknown as vscode.WebviewPanel, makeCancellationToken());
-      await provider.resolveCustomEditor(docB, panelB as unknown as vscode.WebviewPanel, makeCancellationToken());
+      await provider.resolveCustomEditor(
+        docA,
+        panelA as unknown as vscode.WebviewPanel,
+        makeCancellationToken(),
+      );
+      await provider.resolveCustomEditor(
+        docB,
+        panelB as unknown as vscode.WebviewPanel,
+        makeCancellationToken(),
+      );
 
       panelA.setActive(false);
       panelB.setActive(true);
@@ -185,8 +200,12 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       await vscode.commands.executeCommand('md-wysiwyg-editor.copy');
       await vscode.commands.executeCommand('md-wysiwyg-editor.copyPlainText');
 
-      const copyA = panelA.webview.postedMessages.filter((m) => (m as { type?: string }).type === 'requestCopy');
-      const copyB = panelB.webview.postedMessages.filter((m) => (m as { type?: string }).type === 'requestCopy');
+      const copyA = panelA.webview.postedMessages.filter(
+        (m) => (m as { type?: string }).type === 'requestCopy',
+      );
+      const copyB = panelB.webview.postedMessages.filter(
+        (m) => (m as { type?: string }).type === 'requestCopy',
+      );
       assert.strictEqual(copyA.length, 0, 'Inactive Panel A must not receive requestCopy');
       assert.deepStrictEqual(copyB, [
         { type: 'requestCopy', plainTextOnly: false },
@@ -223,7 +242,11 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
     };
 
     try {
-      await provider.resolveCustomEditor(doc, panel as unknown as vscode.WebviewPanel, makeCancellationToken());
+      await provider.resolveCustomEditor(
+        doc,
+        panel as unknown as vscode.WebviewPanel,
+        makeCancellationToken(),
+      );
       panel.webview.simulateReceiveMessage({ type: 'copyText', text: '' });
       panel.webview.simulateReceiveMessage({ type: 'copyText', text: 'Copied text' });
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -253,7 +276,11 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       raw.selectionStart = 0;
       raw.selectionEnd = 0;
       harness.sendHostMessage({ type: 'requestCopy', plainTextOnly: false });
-      assert.strictEqual(getCopyMessages(harness).length, 0, 'empty selection must not emit copyText');
+      assert.strictEqual(
+        getCopyMessages(harness).length,
+        0,
+        'empty selection must not emit copyText',
+      );
 
       raw.selectionStart = 0;
       raw.selectionEnd = 5;
@@ -271,7 +298,9 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       initMessage: {
         docJson: JSON.stringify({
           type: 'doc',
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Preview copy target' }] }],
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Preview copy target' }] },
+          ],
         }),
         markdownText: 'Preview copy target',
         readonly: false,
@@ -359,7 +388,10 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
             {
               type: 'bulletList',
               content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Item 1' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Item 1' }] }],
+                },
                 {
                   type: 'listItem',
                   content: [
@@ -367,13 +399,26 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
                     {
                       type: 'bulletList',
                       content: [
-                        { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Child A' }] }] },
-                        { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Child B' }] }] },
+                        {
+                          type: 'listItem',
+                          content: [
+                            { type: 'paragraph', content: [{ type: 'text', text: 'Child A' }] },
+                          ],
+                        },
+                        {
+                          type: 'listItem',
+                          content: [
+                            { type: 'paragraph', content: [{ type: 'text', text: 'Child B' }] },
+                          ],
+                        },
                       ],
                     },
                   ],
                 },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Item 3' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Item 3' }] }],
+                },
               ],
             },
           ],
@@ -414,9 +459,20 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
             {
               type: 'bulletList',
               content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Second item' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Third item' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }],
+                },
+                {
+                  type: 'listItem',
+                  content: [
+                    { type: 'paragraph', content: [{ type: 'text', text: 'Second item' }] },
+                  ],
+                },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Third item' }] }],
+                },
               ],
             },
           ],
@@ -459,8 +515,14 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
             {
               type: 'bulletList',
               content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Alpha' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Beta' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Alpha' }] }],
+                },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Beta' }] }],
+                },
               ],
             },
           ],
@@ -503,8 +565,16 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
             {
               type: 'bulletList',
               content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }] },
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Second item' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'First item' }] }],
+                },
+                {
+                  type: 'listItem',
+                  content: [
+                    { type: 'paragraph', content: [{ type: 'text', text: 'Second item' }] },
+                  ],
+                },
               ],
             },
             {
@@ -537,8 +607,14 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
 
       assert.strictEqual(clip.writtenItems.length, 1);
       const listHtml = await clip.writtenItems[0]['text/html'].text();
-      assert.ok(listHtml.startsWith('<ul>'), `Expected HTML to keep <ul> wrapper, got: ${listHtml}`);
-      assert.ok(listHtml.includes('<li><p>First item</p></li>'), `Expected first <li> preserved, got: ${listHtml}`);
+      assert.ok(
+        listHtml.startsWith('<ul>'),
+        `Expected HTML to keep <ul> wrapper, got: ${listHtml}`,
+      );
+      assert.ok(
+        listHtml.includes('<li><p>First item</p></li>'),
+        `Expected first <li> preserved, got: ${listHtml}`,
+      );
 
       const h2Text = (editorEl as unknown as Element).querySelector('h2')!.firstChild!;
       const range2 = doc.createRange();
@@ -571,7 +647,10 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
             {
               type: 'bulletList',
               content: [
-                { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'One' }] }] },
+                {
+                  type: 'listItem',
+                  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'One' }] }],
+                },
               ],
             },
           ],
@@ -598,7 +677,10 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       const strongHtml = await clip.writtenItems[0]['text/html'].text();
-      assert.ok(strongHtml.includes('<strong>Bold</strong>'), `Expected <strong> preserved, got: ${strongHtml}`);
+      assert.ok(
+        strongHtml.includes('<strong>Bold</strong>'),
+        `Expected <strong> preserved, got: ${strongHtml}`,
+      );
 
       const ulEl = (editorEl as unknown as Element).querySelector('ul')!;
       const r2 = doc.createRange();
@@ -609,7 +691,11 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       const ulHtml = await clip.writtenItems[1]['text/html'].text();
-      assert.strictEqual(ulHtml.startsWith('<ul><ul>'), false, `Unexpected double <ul> wrap: ${ulHtml}`);
+      assert.strictEqual(
+        ulHtml.startsWith('<ul><ul>'),
+        false,
+        `Unexpected double <ul> wrap: ${ulHtml}`,
+      );
     } finally {
       clip.restore();
       harness.dispose();
@@ -667,7 +753,9 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
                   content: [
                     {
                       type: 'tableHeader',
-                      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'HeaderCell' }] }],
+                      content: [
+                        { type: 'paragraph', content: [{ type: 'text', text: 'HeaderCell' }] },
+                      ],
                     },
                   ],
                 },
@@ -727,7 +815,9 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       thEl.dispatchEvent(ctxEvt);
       const tableMenu = harness.document.getElementById('table-context-menu')!;
       assert.strictEqual(tableMenu.classList.contains('hidden'), false);
-      const plainBtn = tableMenu.querySelector('[data-copy-op="plain"]') as unknown as HTMLButtonElement;
+      const plainBtn = tableMenu.querySelector(
+        '[data-copy-op="plain"]',
+      ) as unknown as HTMLButtonElement;
       assert.strictEqual(plainBtn.disabled, false);
       plainBtn.click();
 
@@ -781,11 +871,15 @@ suite('clipboard-copy (TC-COPY-001–016)', () => {
       raw.selectionEnd = 3;
       raw.dispatchEvent(new win.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
       assert.strictEqual(menu.classList.contains('hidden'), false);
-      harness.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      harness.document.dispatchEvent(
+        new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
       assert.strictEqual(menu.classList.contains('hidden'), true);
 
       // #find-input selection copy
-      const findInput = harness.document.getElementById('find-input') as unknown as HTMLInputElement;
+      const findInput = harness.document.getElementById(
+        'find-input',
+      ) as unknown as HTMLInputElement;
       findInput.value = 'searchWord';
       findInput.selectionStart = 0;
       findInput.selectionEnd = 6;

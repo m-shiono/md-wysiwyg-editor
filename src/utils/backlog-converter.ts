@@ -159,9 +159,7 @@ function formatNestedMarker(indent: string, markerChar: string, text: string): s
 
 function convertInlineBacklogToMarkdown(text: string): string {
   return mapOutsideInlineCode(text, (segment) => {
-    const styled = segment
-      .replace(/''([^']+)''/g, '**$1**')
-      .replace(/%%([^%]+)%%/g, '~~$1~~');
+    const styled = segment.replace(/''([^']+)''/g, '**$1**').replace(/%%([^%]+)%%/g, '~~$1~~');
     // No link can end after the last `]]`; leaving the tail out keeps `[[[[…` linear.
     const end = styled.lastIndexOf(']]') + 2;
     if (end < 2) {
@@ -283,7 +281,10 @@ export function markdownToBacklog(markdownText: string): string {
       if (fenceState === null) {
         flushTable();
         flushQuote();
-        const codeBlockLang = line.trim().replace(/^(?:`{3,}|~{3,})/, '').trim();
+        const codeBlockLang = line
+          .trim()
+          .replace(/^(?:`{3,}|~{3,})/, '')
+          .trim();
         resultLines.push(codeBlockLang ? `{code:${codeBlockLang}}` : '{code}');
       } else {
         resultLines.push('{/code}');

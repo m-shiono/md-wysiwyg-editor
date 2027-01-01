@@ -23,11 +23,9 @@ export function activate(context: vscode.ExtensionContext): void {
   const provider = new MarkdownEditorProvider(context, marpManager);
 
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(
-      MarkdownEditorProvider.viewType,
-      provider,
-      { webviewOptions: { retainContextWhenHidden: true } },
-    ),
+    vscode.window.registerCustomEditorProvider(MarkdownEditorProvider.viewType, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     registerToggleReadonlyCommand(context, provider),
     ...registerFindReplaceCommands(provider),
     ...registerClipboardCommands(provider),

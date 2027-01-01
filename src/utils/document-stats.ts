@@ -16,7 +16,7 @@ const LATIN_WORD_RE = /[A-Za-z0-9_'\u00C0-\u024F\uFF10-\uFF19\uFF21-\uFF3A\uFF41
 
 function countCodePointsExcludingNewlines(text: string): number {
   let count = 0;
-  for (let i = 0; i < text.length; ) {
+  for (let i = 0; i < text.length;) {
     const code = text.codePointAt(i)!;
     i += code >= 0x10000 ? 2 : 1;
     if (code === 0x0a || code === 0x0d) {
@@ -101,8 +101,7 @@ export function estimateVisualLineNumber(
     return 1;
   }
 
-  const ratio =
-    totalBlocks > 1 ? Math.max(0, Math.min(1, blockIndex / (totalBlocks - 1))) : 0;
+  const ratio = totalBlocks > 1 ? Math.max(0, Math.min(1, blockIndex / (totalBlocks - 1))) : 0;
   const estimatedLine = Math.max(1, Math.min(lineCount, Math.round(ratio * (lineCount - 1)) + 1));
 
   const needle = anchorText.trim().slice(0, 40);

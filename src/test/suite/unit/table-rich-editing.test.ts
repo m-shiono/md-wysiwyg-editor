@@ -56,12 +56,9 @@ function resolveHelper<T>(name: string): T | undefined {
 
 suite('table-rich-editing (TC-TRE-001–017)', () => {
   test('TC-TRE-001: GFM pipe table column alignment round-trip (left, center, right, null) in aligned and compact modes', () => {
-    const md = [
-      '| L | C | R | N |',
-      '| :--- | :---: | ---: | --- |',
-      '| a | b | c | d |',
-      '',
-    ].join('\n');
+    const md = ['| L | C | R | N |', '| :--- | :---: | ---: | --- |', '| a | b | c | d |', ''].join(
+      '\n',
+    );
 
     const doc = parseMarkdown(md);
     const table = getTable(doc);
@@ -132,27 +129,41 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     for (const row of rows) {
       const cells = row.content ?? [];
       assert.strictEqual(cells[0]?.attrs?.textAlign, 'left', 'Col 0 must extract left');
-      assert.strictEqual(cells[1]?.attrs?.textAlign, 'center', 'Col 1 must extract center from style');
+      assert.strictEqual(
+        cells[1]?.attrs?.textAlign,
+        'center',
+        'Col 1 must extract center from style',
+      );
       assert.strictEqual(cells[2]?.attrs?.textAlign, 'right', 'Col 2 must extract right');
     }
 
     const serialized = serializeMarkdown(doc);
     assert.ok(serialized.includes('<th align="left">H1</th>'), 'Must serialize <th align="left">');
-    assert.ok(serialized.includes('<th align="center">H2</th>'), 'Must serialize <th align="center">');
-    assert.ok(serialized.includes('<th align="right">H3</th>'), 'Must serialize <th align="right">');
+    assert.ok(
+      serialized.includes('<th align="center">H2</th>'),
+      'Must serialize <th align="center">',
+    );
+    assert.ok(
+      serialized.includes('<th align="right">H3</th>'),
+      'Must serialize <th align="right">',
+    );
     assert.ok(serialized.includes('<td align="left">A</td>'), 'Must serialize <td align="left">');
-    assert.ok(serialized.includes('<td align="center">B</td>'), 'Must serialize <td align="center">');
+    assert.ok(
+      serialized.includes('<td align="center">B</td>'),
+      'Must serialize <td align="center">',
+    );
     assert.ok(serialized.includes('<td align="right">C</td>'), 'Must serialize <td align="right">');
   });
 
   test('TC-TRE-003: setColumnAlignment updates all rows in target column and toggles to null when re-applied', () => {
-    const setColumnAlignment = resolveHelper<
-      (
-        table: TipTapNode,
-        colIndex: number,
-        align: 'left' | 'center' | 'right' | null,
-      ) => TipTapNode
-    >('setColumnAlignment');
+    const setColumnAlignment =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          colIndex: number,
+          align: 'left' | 'center' | 'right' | null,
+        ) => TipTapNode
+      >('setColumnAlignment');
     assert.ok(setColumnAlignment, 'setColumnAlignment helper must be exported');
 
     const md = '| H0 | H1 | H2 |\n| --- | --- | --- |\n| A0 | A1 | A2 |\n| B0 | B1 | B2 |\n';
@@ -209,13 +220,14 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
   });
 
   test('TC-TRE-005: moveRowUp and moveRowDown swap adjacent data rows and track target row index', () => {
-    const moveTableRow = resolveHelper<
-      (
-        table: TipTapNode,
-        rowIndex: number,
-        direction: 'up' | 'down',
-      ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
-    >('moveTableRow');
+    const moveTableRow =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          rowIndex: number,
+          direction: 'up' | 'down',
+        ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
+      >('moveTableRow');
     assert.ok(moveTableRow, 'moveTableRow helper must be exported');
 
     const md = '| H |\n| --- |\n| R1 |\n| R2 |\n| R3 |\n';
@@ -237,13 +249,14 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
   });
 
   test('TC-TRE-006: swapping header row (index 0) and first data row (index 1) normalizes cell types (row 0 = th, row >= 1 = td)', () => {
-    const moveTableRow = resolveHelper<
-      (
-        table: TipTapNode,
-        rowIndex: number,
-        direction: 'up' | 'down',
-      ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
-    >('moveTableRow');
+    const moveTableRow =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          rowIndex: number,
+          direction: 'up' | 'down',
+        ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
+      >('moveTableRow');
     assert.ok(moveTableRow, 'moveTableRow helper must be exported');
 
     const md = '| H1 | H2 |\n| :--- | ---: |\n| A1 | A2 |\n| B1 | B2 |\n';
@@ -260,7 +273,11 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
 
     // Row 0 cells must be normalized to tableHeader (th), Row 1+ cells to tableCell (td)
     for (const cell of rows[0].content ?? []) {
-      assert.strictEqual(cell.type, 'tableHeader', 'New row 0 cells must be normalized to tableHeader');
+      assert.strictEqual(
+        cell.type,
+        'tableHeader',
+        'New row 0 cells must be normalized to tableHeader',
+      );
     }
     for (const cell of rows[1].content ?? []) {
       assert.strictEqual(cell.type, 'tableCell', 'New row 1 cells must be normalized to tableCell');
@@ -271,13 +288,14 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
   });
 
   test('TC-TRE-007: moveRowUp at row 0 and moveRowDown at last row are safe no-ops', () => {
-    const moveTableRow = resolveHelper<
-      (
-        table: TipTapNode,
-        rowIndex: number,
-        direction: 'up' | 'down',
-      ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
-    >('moveTableRow');
+    const moveTableRow =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          rowIndex: number,
+          direction: 'up' | 'down',
+        ) => { table: TipTapNode; targetRowIndex: number; moved: boolean }
+      >('moveTableRow');
     assert.ok(moveTableRow, 'moveTableRow helper must be exported');
 
     const md = '| H |\n| --- |\n| R1 |\n';
@@ -293,13 +311,14 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
   });
 
   test('TC-TRE-008: moveColumnLeft and moveColumnRight swap columns across all rows including textAlign', () => {
-    const moveTableColumn = resolveHelper<
-      (
-        table: TipTapNode,
-        colIndex: number,
-        direction: 'left' | 'right',
-      ) => { table: TipTapNode; targetColIndex: number; moved: boolean }
-    >('moveTableColumn');
+    const moveTableColumn =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          colIndex: number,
+          direction: 'left' | 'right',
+        ) => { table: TipTapNode; targetColIndex: number; moved: boolean }
+      >('moveTableColumn');
     assert.ok(moveTableColumn, 'moveTableColumn helper must be exported');
 
     const md = '| C0 | C1 | C2 |\n| :--- | :---: | ---: |\n| a0 | a1 | a2 |\n';
@@ -322,20 +341,22 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     const rightRes = moveTableColumn!(leftRes.table, 0, 'right');
     assert.strictEqual(rightRes.moved, true);
     assert.strictEqual(rightRes.targetColIndex, 1);
-    assert.deepStrictEqual(
-      (rightRes.table.content?.[0]?.content ?? []).map(getCellText),
-      ['C0', 'C1', 'C2'],
-    );
+    assert.deepStrictEqual((rightRes.table.content?.[0]?.content ?? []).map(getCellText), [
+      'C0',
+      'C1',
+      'C2',
+    ]);
   });
 
   test('TC-TRE-009: moveColumnLeft at col 0 and moveColumnRight at last col are safe no-ops', () => {
-    const moveTableColumn = resolveHelper<
-      (
-        table: TipTapNode,
-        colIndex: number,
-        direction: 'left' | 'right',
-      ) => { table: TipTapNode; targetColIndex: number; moved: boolean }
-    >('moveTableColumn');
+    const moveTableColumn =
+      resolveHelper<
+        (
+          table: TipTapNode,
+          colIndex: number,
+          direction: 'left' | 'right',
+        ) => { table: TipTapNode; targetColIndex: number; moved: boolean }
+      >('moveTableColumn');
     assert.ok(moveTableColumn, 'moveTableColumn helper must be exported');
 
     const md = '| C0 | C1 |\n| --- | --- |\n| a0 | a1 |\n';
@@ -351,12 +372,10 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
   });
 
   test('TC-TRE-010: duplicateRow clones cell contents and textAlign as data row (td) below target row (including header row)', () => {
-    const duplicateTableRow = resolveHelper<
-      (
-        table: TipTapNode,
-        rowIndex: number,
-      ) => { table: TipTapNode; targetRowIndex: number }
-    >('duplicateTableRow');
+    const duplicateTableRow =
+      resolveHelper<
+        (table: TipTapNode, rowIndex: number) => { table: TipTapNode; targetRowIndex: number }
+      >('duplicateTableRow');
     assert.ok(duplicateTableRow, 'duplicateTableRow helper must be exported');
 
     const md = '| H1 | H2 |\n| :---: | ---: |\n| D1 | D2 |\n';
@@ -420,8 +439,7 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
 
     for (const { op, label } of requiredMenuOps) {
       assert.ok(
-        resolvedTableMenu.includes(`data-table-op="${op}"`) &&
-          resolvedTableMenu.includes(label),
+        resolvedTableMenu.includes(`data-table-op="${op}"`) && resolvedTableMenu.includes(label),
         `#table-menu-panel must contain ${op} (${label})`,
       );
       assert.ok(
@@ -504,7 +522,12 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     assert.ok(mdCompact, 'Must convert TSV to Markdown in compact mode');
     assert.strictEqual(
       mdCompact,
-      ['| Name | Role | Score |', '| --- | --- | --- |', '| Alice | Dev | 95 |', '| Bob | QA | 88 |'].join('\n'),
+      [
+        '| Name | Role | Score |',
+        '| --- | --- | --- |',
+        '| Alice | Dev | 95 |',
+        '| Bob | QA | 88 |',
+      ].join('\n'),
     );
 
     const tableNode = convertSmartPasteToTipTapTable!({ plainText: tsv }, 'gfm');
@@ -556,7 +579,10 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     const mdOut = convertSmartPasteToMarkdown!({ htmlText: dirtyHtml }, 'compact');
     assert.ok(mdOut, 'Must convert clipboard HTML <table> to GFM pipe table for Source mode');
     assert.ok(!mdOut!.includes('<script'), 'Markdown output must not contain script');
-    assert.ok(mdOut!.includes(':---:') && mdOut!.includes('---:'), 'Must preserve column alignments in GFM');
+    assert.ok(
+      mdOut!.includes(':---:') && mdOut!.includes('---:'),
+      'Must preserve column alignments in GFM',
+    );
     assert.ok(/Book\s*<br\s*\/?>\s*Note/i.test(mdOut!), 'Must preserve cell linebreak as <br />');
   });
 
@@ -577,11 +603,19 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     assert.ok(shouldTriggerSmartTablePaste, 'shouldTriggerSmartTablePaste must be exported');
 
     // 1. Single-line with tab
-    assert.strictEqual(isSmartPasteTsv!('hello\tworld'), false, 'Single line with tab must not be treated as TSV table');
+    assert.strictEqual(
+      isSmartPasteTsv!('hello\tworld'),
+      false,
+      'Single line with tab must not be treated as TSV table',
+    );
 
     // 2. Tab-indented source code (leading tabs only, no inter-token tab columns)
     const indentedCode = 'function test() {\n\tconst a = 1;\n\tconst b = 2;\n\treturn a + b;\n}';
-    assert.strictEqual(isSmartPasteTsv!(indentedCode), false, 'Tab-indented code must not be treated as TSV table');
+    assert.strictEqual(
+      isSmartPasteTsv!(indentedCode),
+      false,
+      'Tab-indented code must not be treated as TSV table',
+    );
     assert.strictEqual(
       isSmartPasteTsv!('\tconst a = 1;\n\tconst b = 2;'),
       false,
@@ -597,17 +631,29 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     // 5. Context guards (codeBlock, inlineCode, readonly, preview)
     const validTsv = 'A\tB\n1\t2';
     assert.strictEqual(
-      shouldTriggerSmartTablePaste!({ plainText: validTsv, inCodeBlock: true, editorMode: 'markdown' }),
+      shouldTriggerSmartTablePaste!({
+        plainText: validTsv,
+        inCodeBlock: true,
+        editorMode: 'markdown',
+      }),
       false,
       'Must not trigger inside codeBlock',
     );
     assert.strictEqual(
-      shouldTriggerSmartTablePaste!({ plainText: validTsv, inInlineCode: true, editorMode: 'markdown' }),
+      shouldTriggerSmartTablePaste!({
+        plainText: validTsv,
+        inInlineCode: true,
+        editorMode: 'markdown',
+      }),
       false,
       'Must not trigger inside inlineCode',
     );
     assert.strictEqual(
-      shouldTriggerSmartTablePaste!({ plainText: validTsv, readonly: true, editorMode: 'markdown' }),
+      shouldTriggerSmartTablePaste!({
+        plainText: validTsv,
+        readonly: true,
+        editorMode: 'markdown',
+      }),
       false,
       'Must not trigger when readonly is true',
     );
@@ -639,10 +685,17 @@ suite('table-rich-editing (TC-TRE-001–017)', () => {
     assert.strictEqual(isSmartPasteTsv!(min2x2), true, '2x2 TSV must be accepted');
 
     const quotedMultilineTsv = 'H1\tH2\n"Line1\nLine2"\tVal2';
-    assert.strictEqual(isSmartPasteTsv!(quotedMultilineTsv), true, '2x2 TSV with quoted multiline cell must be accepted');
+    assert.strictEqual(
+      isSmartPasteTsv!(quotedMultilineTsv),
+      true,
+      '2x2 TSV with quoted multiline cell must be accepted',
+    );
     const md = convertSmartPasteToMarkdown!({ plainText: quotedMultilineTsv }, 'compact');
     assert.ok(md, 'Must convert quoted multiline TSV');
-    assert.ok(md!.includes('Line1<br />Line2'), 'Quoted newline must become <br /> inside single cell');
+    assert.ok(
+      md!.includes('Line1<br />Line2'),
+      'Quoted newline must become <br /> inside single cell',
+    );
   });
 
   test('TC-TRE-016: soft limit warning (100 rows x 20 cols) triggers warning without truncating pasted table', () => {

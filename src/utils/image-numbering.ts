@@ -14,13 +14,7 @@ export const DEFAULT_IMAGE_SAVE_DIRECTORY = 'img';
 export const DEFAULT_IMAGE_FILENAME_TEMPLATE = 'image-${seq:4}';
 export const MAX_IMAGE_BASENAME_LENGTH = 120;
 
-const ALLOWED_SAVE_DIR_TOKENS = new Set([
-  'filename',
-  'workspaceFolder',
-  'year',
-  'month',
-  'day',
-]);
+const ALLOWED_SAVE_DIR_TOKENS = new Set(['filename', 'workspaceFolder', 'year', 'month', 'day']);
 
 const WINDOWS_RESERVED_DEVICE_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
 // eslint-disable-next-line no-control-regex
@@ -283,7 +277,10 @@ export function sanitizeImageSegment(
   if (typeof raw !== 'string') {
     return fallback;
   }
-  const limit = Math.max(1, Math.trunc(Number.isFinite(maxLength) ? maxLength : MAX_IMAGE_BASENAME_LENGTH));
+  const limit = Math.max(
+    1,
+    Math.trunc(Number.isFinite(maxLength) ? maxLength : MAX_IMAGE_BASENAME_LENGTH),
+  );
   let cleaned = raw
     // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x1f\x7f]/g, '')
@@ -295,21 +292,14 @@ export function sanitizeImageSegment(
   if (cleaned.length > limit) {
     cleaned = cleaned.slice(0, limit).replace(/[.\s]+$/, '');
   }
-  if (
-    !cleaned ||
-    cleaned.startsWith('.') ||
-    WINDOWS_RESERVED_DEVICE_RE.test(cleaned)
-  ) {
+  if (!cleaned || cleaned.startsWith('.') || WINDOWS_RESERVED_DEVICE_RE.test(cleaned)) {
     return fallback;
   }
   return cleaned;
 }
 
 /** Build a document-relative POSIX path from a document directory to a target file path. */
-export function buildDocumentRelativeImagePath(
-  docDirPath: string,
-  targetFilePath: string,
-): string {
+export function buildDocumentRelativeImagePath(docDirPath: string, targetFilePath: string): string {
   return posixRelative(normalizePosix(docDirPath), normalizePosix(targetFilePath));
 }
 
@@ -511,7 +501,10 @@ export function resolveUniqueImageFilename(
   }
   for (let suffix = 2; ; suffix += 1) {
     const suffixText = `-${suffix}`;
-    const trimmedBase = safeBase.slice(0, Math.max(1, MAX_IMAGE_BASENAME_LENGTH - suffixText.length));
+    const trimmedBase = safeBase.slice(
+      0,
+      Math.max(1, MAX_IMAGE_BASENAME_LENGTH - suffixText.length),
+    );
     const candidate = `${trimmedBase}${suffixText}.${ext}`;
     if (!existing.has(candidate.toLowerCase())) {
       return candidate;
@@ -639,9 +632,8 @@ export function formatImageFilenameFromTemplate(
   const ext = extension.replace(/^\./, '').toLowerCase() || 'png';
   const dateParts = formatDateParts(ctx?.date ?? new Date());
   const docname = sanitizeImageSegment(ctx?.docname, 'document', MAX_IMAGE_BASENAME_LENGTH);
-  const rawName = typeof ctx?.name === 'string'
-    ? ctx.name.replace(KNOWN_IMAGE_EXT_SUFFIX_RE, '')
-    : undefined;
+  const rawName =
+    typeof ctx?.name === 'string' ? ctx.name.replace(KNOWN_IMAGE_EXT_SUFFIX_RE, '') : undefined;
   const name = sanitizeImageSegment(rawName, 'image', MAX_IMAGE_BASENAME_LENGTH);
 
   const expanded = template.replace(TOKEN_RE, (_m, token: string) => {
@@ -796,4 +788,3 @@ export function isSafeImagePath(
   }
   return true;
 }
-

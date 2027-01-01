@@ -36,7 +36,8 @@ suite('plantuml-support (TC-PUML-001–010)', () => {
 
     test('editor.ts hides preview element when unavailable', () => {
       assert.ok(
-        editorTsSrc.includes('!available') && editorTsSrc.includes('preview.style.display = "none"'),
+        editorTsSrc.includes('!available') &&
+          editorTsSrc.includes("preview.style.display = 'none'"),
         'editor.ts must hide preview when plantuml is unavailable',
       );
     });
@@ -120,7 +121,8 @@ suite('plantuml-support (TC-PUML-001–010)', () => {
 
     test('markdown-editor-provider.ts handles renderPlantUml message', () => {
       assert.ok(
-        providerSrc.includes("case 'renderPlantUml':") || providerSrc.includes('case "renderPlantUml":'),
+        providerSrc.includes("case 'renderPlantUml':") ||
+          providerSrc.includes("case 'renderPlantUml':"),
         'Provider must handle renderPlantUml postMessage',
       );
       assert.ok(
@@ -179,7 +181,10 @@ suite('plantuml-support (TC-PUML-001–010)', () => {
 
       renderer.resetCache();
 
-      assert.strictEqual((renderer as unknown as { availabilityCache: boolean | null }).availabilityCache, null);
+      assert.strictEqual(
+        (renderer as unknown as { availabilityCache: boolean | null }).availabilityCache,
+        null,
+      );
       assert.strictEqual((renderer as unknown as { cache: Map<string, string> }).cache.size, 0);
     });
 
@@ -209,4 +214,3 @@ suite('plantuml-support (TC-PUML-001–010)', () => {
     });
   });
 });
-

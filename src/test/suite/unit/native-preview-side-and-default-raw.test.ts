@@ -8,11 +8,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { setParseFailureMock } from '../../../serializers/markdown-serializer';
-import {
-  DEFAULT_EDITOR_MODE,
-  EditorModeState,
-  isEditorMode,
-} from '../../../utils/editor-mode';
+import { DEFAULT_EDITOR_MODE, EditorModeState, isEditorMode } from '../../../utils/editor-mode';
 import { isBuiltinSwitchToSameMdFile } from '../../../utils/editor-switch-guard';
 
 type VscodeTestShim = typeof vscode & {
@@ -93,7 +89,11 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
   test('TC-001: DEFAULT_EDITOR_MODE and EditorModeState open as default mode', () => {
     const defaultState = new EditorModeState();
     assert.strictEqual(DEFAULT_EDITOR_MODE, 'markdown');
-    assert.strictEqual(defaultState.mode, 'markdown', 'initial editorMode must default to markdown');
+    assert.strictEqual(
+      defaultState.mode,
+      'markdown',
+      'initial editorMode must default to markdown',
+    );
 
     const rawState = new EditorModeState('raw');
     assert.strictEqual(rawState.mode, 'raw', 'initial editorMode can be raw when configured');
@@ -102,7 +102,9 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
   test('TC-001: initial Webview HTML supports dynamic initialMode data-mode', () => {
     const providerSrc = readRepoFile('src/providers/markdown-editor-provider.ts');
     assert.ok(
-      /data-mode="\$\{[^}]*initialMode[^}]*\}"|data-mode="\$\{[^}]*DEFAULT_EDITOR_MODE[^}]*\}"/.test(providerSrc),
+      /data-mode="\$\{[^}]*initialMode[^}]*\}"|data-mode="\$\{[^}]*DEFAULT_EDITOR_MODE[^}]*\}"/.test(
+        providerSrc,
+      ),
       'body data-mode must follow initialMode / DEFAULT_EDITOR_MODE',
     );
 
@@ -168,9 +170,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const toolbar = extractModeToolbarHtml(providerSrc);
 
     assert.ok(
-      /Visual[\s\S]*Source[\s\S]*Preview[\s\S]*Default Preview/.test(
-        toolbar,
-      ),
+      /Visual[\s\S]*Source[\s\S]*Preview[\s\S]*Default Preview/.test(toolbar),
       'order: Visual | Source | Preview | Default Preview',
     );
     assert.ok(
@@ -222,9 +222,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     );
     // Default Preview path must not call applyMode
     const previewHandlerSlice =
-      editorSrc.match(
-        /native-preview[\s\S]{0,400}|openNativePreview[\s\S]{0,400}/,
-      )?.[0] ?? '';
+      editorSrc.match(/native-preview[\s\S]{0,400}|openNativePreview[\s\S]{0,400}/)?.[0] ?? '';
     assert.ok(previewHandlerSlice.length > 0, 'Default Preview handler slice required');
     assert.ok(
       !/\bapplyMode\s*\(/.test(previewHandlerSlice),
@@ -266,12 +264,11 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       new RegExp(`aria-label="${DEFAULT_PREVIEW_A11Y_LABEL}"`).test(previewBtn),
       `aria-label must be "${DEFAULT_PREVIEW_A11Y_LABEL}"`,
     );
-    assert.ok(
-      !/to the [Ss]ide/.test(previewBtn),
-      'title/aria-label must not include Side wording',
-    );
+    assert.ok(!/to the [Ss]ide/.test(previewBtn), 'title/aria-label must not include Side wording');
 
-    const previewModeMatch = toolbar.match(/<button[^>]*data-mode="preview"[^>]*>[\s\S]*?<\/button>/);
+    const previewModeMatch = toolbar.match(
+      /<button[^>]*data-mode="preview"[^>]*>[\s\S]*?<\/button>/,
+    );
     assert.ok(previewModeMatch, 'Preview mode button required');
     assert.ok(
       />\s*Preview\s*</.test(previewModeMatch[0]),
@@ -360,10 +357,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     );
 
     const editorSrc = readRepoFile('media/editor.ts');
-    assert.ok(
-      /openNativePreview/.test(editorSrc),
-      'Webview must postMessage openNativePreview',
-    );
+    assert.ok(/openNativePreview/.test(editorSrc), 'Webview must postMessage openNativePreview');
     assert.ok(
       !/openNativePreviewToSide/.test(editorSrc),
       'Webview must not postMessage openNativePreviewToSide',
@@ -396,14 +390,8 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
 
   test('TC-004: clean document opens markdown.showPreview without dialog or ToSide', async () => {
     const cmdSrc = assertNativePreviewCommandSource();
-    assert.ok(
-      /markdown\.showPreview/.test(cmdSrc),
-      'Host must invoke markdown.showPreview',
-    );
-    assert.ok(
-      !/showPreviewToSide/.test(cmdSrc),
-      'Host must not use markdown.showPreviewToSide',
-    );
+    assert.ok(/markdown\.showPreview/.test(cmdSrc), 'Host must invoke markdown.showPreview');
+    assert.ok(!/showPreviewToSide/.test(cmdSrc), 'Host must not use markdown.showPreviewToSide');
     assert.ok(
       /moveActiveEditor|activeTabGroup/.test(cmdSrc),
       'Host must compensate same editor group after open',
@@ -454,15 +442,12 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
 
   test('TC-005: dirty→Save success then showPreview + same-group; Save/Cancel only', async () => {
     const cmdSrc = assertNativePreviewCommandSource();
-    assert.ok(/\bSave\b/.test(cmdSrc) && /\bCancel\b/.test(cmdSrc), 'dialog must offer Save and Cancel');
     assert.ok(
-      !/Don't Save|Dont Save|Don't save/i.test(cmdSrc),
-      'Don\'t Save must not be offered',
+      /\bSave\b/.test(cmdSrc) && /\bCancel\b/.test(cmdSrc),
+      'dialog must offer Save and Cancel',
     );
-    assert.ok(
-      !/to the side/i.test(cmdSrc),
-      'dirty warning must not include to the side',
-    );
+    assert.ok(!/Don't Save|Dont Save|Don't save/i.test(cmdSrc), "Don't Save must not be offered");
+    assert.ok(!/to the side/i.test(cmdSrc), 'dirty warning must not include to the side');
     assert.ok(
       /moveActiveEditor|activeTabGroup/.test(cmdSrc),
       'save success path must include same-group compensation',
@@ -483,7 +468,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       const labels = items.filter((i): i is string => typeof i === 'string');
       assert.ok(labels.includes('Save'), 'Save choice required');
       assert.ok(labels.includes('Cancel'), 'Cancel choice required');
-      assert.ok(!labels.some((i) => /don't save/i.test(i)), 'Don\'t Save must be absent');
+      assert.ok(!labels.some((i) => /don't save/i.test(i)), "Don't Save must be absent");
       return 'Save';
     }) as unknown as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
@@ -523,7 +508,8 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const originalExecute = vscode.commands.executeCommand;
     const originalWarn = vscode.window.showWarningMessage;
 
-    vscode.window.showWarningMessage = (async () => 'Cancel') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      'Cancel') as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
       executed.push(command);
       return undefined;
@@ -538,10 +524,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
         },
       });
       assert.strictEqual(saved, false, 'Cancel must not save');
-      assert.ok(
-        !executed.includes('markdown.showPreview'),
-        'Cancel must not open preview',
-      );
+      assert.ok(!executed.includes('markdown.showPreview'), 'Cancel must not open preview');
       assert.ok(
         !executed.includes('markdown.showPreviewToSide'),
         'Cancel must not call showPreviewToSide',
@@ -560,7 +543,8 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const originalExecute = vscode.commands.executeCommand;
     const originalWarn = vscode.window.showWarningMessage;
 
-    vscode.window.showWarningMessage = (async () => undefined) as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      undefined) as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
       executed.push(command);
       return undefined;
@@ -571,10 +555,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
         isDirty: true,
         uri: vscode.Uri.file('/tmp/native-preview-dirty-dismiss.md'),
       });
-      assert.ok(
-        !executed.includes('markdown.showPreview'),
-        'dismiss must not open preview',
-      );
+      assert.ok(!executed.includes('markdown.showPreview'), 'dismiss must not open preview');
       assert.ok(
         !executed.includes('markdown.showPreviewToSide'),
         'dismiss must not call showPreviewToSide',
@@ -602,7 +583,8 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const originalWarn = vscode.window.showWarningMessage;
     const originalError = vscode.window.showErrorMessage;
 
-    vscode.window.showWarningMessage = (async () => 'Save') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      'Save') as typeof vscode.window.showWarningMessage;
     vscode.window.showErrorMessage = (async (message: string) => {
       errors.push(message);
       return undefined;
@@ -621,10 +603,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
         },
       });
       assert.ok(errors.length >= 1, 'ErrorMessage required on save failure');
-      assert.ok(
-        !executed.includes('markdown.showPreview'),
-        'save failure must not open preview',
-      );
+      assert.ok(!executed.includes('markdown.showPreview'), 'save failure must not open preview');
       assert.ok(
         !executed.includes('markdown.showPreviewToSide'),
         'save failure must not call showPreviewToSide',
@@ -654,7 +633,8 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const originalExecute = vscode.commands.executeCommand;
     const originalWarn = vscode.window.showWarningMessage;
 
-    vscode.window.showWarningMessage = (async () => 'Save') as typeof vscode.window.showWarningMessage;
+    vscode.window.showWarningMessage = (async () =>
+      'Save') as typeof vscode.window.showWarningMessage;
     vscode.commands.executeCommand = (async (command: string) => {
       executed.push(command);
       return undefined;
@@ -706,10 +686,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
         warnings.some((w) => /Open a Markdown file first/i.test(w)),
         'Warning must mention Open a Markdown file first',
       );
-      assert.ok(
-        !executed.includes('markdown.showPreview'),
-        'unresolved URI must not open preview',
-      );
+      assert.ok(!executed.includes('markdown.showPreview'), 'unresolved URI must not open preview');
       assert.ok(
         !executed.includes('markdown.showPreviewToSide'),
         'unresolved URI must not call showPreviewToSide',
@@ -777,10 +754,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
         isDirty: false,
         uri: vscode.Uri.file('/tmp/native-preview-cmd-missing.md'),
       });
-      assert.ok(
-        executed.includes('markdown.showPreview'),
-        'must attempt markdown.showPreview',
-      );
+      assert.ok(executed.includes('markdown.showPreview'), 'must attempt markdown.showPreview');
       assert.ok(
         !executed.includes('markdown.showPreviewToSide'),
         'must not fall back to markdown.showPreviewToSide',
@@ -796,10 +770,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       /showErrorMessage/.test(cmdSrc),
       'Host must surface ErrorMessage when native Markdown Preview fails',
     );
-    assert.ok(
-      /markdown\.showPreview/.test(cmdSrc),
-      'Host must attempt markdown.showPreview',
-    );
+    assert.ok(/markdown\.showPreview/.test(cmdSrc), 'Host must attempt markdown.showPreview');
     assert.ok(
       !/showPreviewToSide/.test(cmdSrc),
       'Host must not reference showPreviewToSide fallback',
@@ -813,7 +784,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
     const call = warnCall[0];
     assert.ok(/['"]Save['"]/.test(call), 'Save option required');
     assert.ok(/['"]Cancel['"]/.test(call), 'Cancel option required');
-    assert.ok(!/Don't Save|Dont Save/i.test(call), 'Don\'t Save must be absent');
+    assert.ok(!/Don't Save|Dont Save/i.test(call), "Don't Save must be absent");
     assert.ok(
       call.includes(DIRTY_WARNING_MESSAGE) ||
         /Document has unsaved changes\. Save before opening the Markdown Preview\?/.test(cmdSrc),
@@ -842,10 +813,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       !/showTextDocument/.test(cmdSrc),
       'Host must not fabricate activeTextEditor via showTextDocument',
     );
-    assert.ok(
-      !/showPreviewToSide/.test(cmdSrc),
-      'same-group path must not use showPreviewToSide',
-    );
+    assert.ok(!/showPreviewToSide/.test(cmdSrc), 'same-group path must not use showPreviewToSide');
 
     const showFn = getShowNativeMarkdownPreview();
     assert.ok(showFn, 'showNativeMarkdownPreview export required');
@@ -911,11 +879,7 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
 
       const preferredTabMove = moveCalls.find((e) => {
         const arg = e.args[0] as MoveActiveEditorArgs | undefined;
-        return (
-          arg?.by === 'tab' &&
-          arg?.to === 'position' &&
-          arg?.value === activeIndex + 2
-        );
+        return arg?.by === 'tab' && arg?.to === 'position' && arg?.value === activeIndex + 2;
       });
       assert.ok(
         preferredTabMove,
@@ -968,7 +932,9 @@ suite('native-preview-side-and-default-raw (TC-001–021)', () => {
       'Default Preview must not be openWith / Reopen substitute',
     );
     assert.ok(
-      !/panel\.dispose\s*\(|webviewPanel\.dispose\s*\(|workbench\.action\.closeActiveEditor/.test(cmdSrc),
+      !/panel\.dispose\s*\(|webviewPanel\.dispose\s*\(|workbench\.action\.closeActiveEditor/.test(
+        cmdSrc,
+      ),
       'Default Preview Host path must not dispose Custom Editor',
     );
 

@@ -1,10 +1,7 @@
 import * as assert from 'assert';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import {
-  classifyLinkHref,
-  resolveRelativeLinkTarget,
-} from '../../../utils/link-navigation';
+import { classifyLinkHref, resolveRelativeLinkTarget } from '../../../utils/link-navigation';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { MarpPreviewManager } from '../../../commands/marp-preview';
 import { bootEditorWebviewInJsdom } from '../../helpers/webview-jsdom-harness';
@@ -32,9 +29,7 @@ async function openLinkJsdom(
   mockVscode.setMockConfiguration('md-wysiwyg-editor', {
     defaultMode: editorMode === 'preview' ? 'preview' : 'visual',
   });
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -69,18 +64,12 @@ async function openLinkJsdom(
         if (msg.type === 'ready') {
           panel.webview.simulateReceiveMessage({ type: 'ready' });
         } else {
-          await provider.deliverWebviewMessageForTest(
-            uri,
-            msg as unknown as WebviewInboundMessage,
-          );
+          await provider.deliverWebviewMessageForTest(uri, msg as unknown as WebviewInboundMessage);
         }
       }
       await sleep(0);
       while (cursorFromHost < panel.webview.postedMessages.length) {
-        const out = panel.webview.postedMessages[cursorFromHost++] as Record<
-          string,
-          unknown
-        >;
+        const out = panel.webview.postedMessages[cursorFromHost++] as Record<string, unknown>;
         progressed = true;
         harness.sendHostMessage(out);
       }
@@ -206,9 +195,7 @@ suite('link-navigation (TC-LINK-001–010)', () => {
       type: 'openLink',
       href: './sub.md',
     });
-    const openCalls = mockVscode
-      .getExecutedCommands()
-      .filter((c) => c.command === 'vscode.open');
+    const openCalls = mockVscode.getExecutedCommands().filter((c) => c.command === 'vscode.open');
     assert.strictEqual(openCalls.length, 1);
 
     await provider.deliverWebviewMessageForTest(docUri, {
@@ -300,11 +287,7 @@ suite('link-navigation (TC-LINK-001–010)', () => {
 
   test('TC-LINK-011: link click stops propagation to window to prevent VS Code Webview double navigation', async () => {
     const uri = vscode.Uri.file('/tmp/link-propagation.md');
-    const { harness } = await openLinkJsdom(
-      uri,
-      '[Example](https://example.com)',
-      'markdown',
-    );
+    const { harness } = await openLinkJsdom(uri, '[Example](https://example.com)', 'markdown');
     try {
       let windowBubbleCalled = false;
       const win = harness.window as unknown as {

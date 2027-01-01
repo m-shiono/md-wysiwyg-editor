@@ -17,9 +17,23 @@ suite('KaTeX Math Block Tests (JSDOM runtime)', () => {
     const docJson = JSON.stringify({
       type: 'doc',
       content: [
-        { type: 'codeBlock', attrs: { language: 'math' }, content: [{ type: 'text', text: 'E = mc^2' }] },
-        { type: 'codeBlock', attrs: { language: 'LaTeX' }, content: [{ type: 'text', text: '\\frac{1}{' }] },
-        { type: 'codeBlock', attrs: { language: 'latex' }, content: [{ type: 'text', text: '<img src=x onerror=alert(1)><script>alert(2)</script>' }] },
+        {
+          type: 'codeBlock',
+          attrs: { language: 'math' },
+          content: [{ type: 'text', text: 'E = mc^2' }],
+        },
+        {
+          type: 'codeBlock',
+          attrs: { language: 'LaTeX' },
+          content: [{ type: 'text', text: '\\frac{1}{' }],
+        },
+        {
+          type: 'codeBlock',
+          attrs: { language: 'latex' },
+          content: [
+            { type: 'text', text: '<img src=x onerror=alert(1)><script>alert(2)</script>' },
+          ],
+        },
         { type: 'codeBlock', attrs: { language: 'math' } },
       ],
     });
@@ -34,14 +48,21 @@ suite('KaTeX Math Block Tests (JSDOM runtime)', () => {
     });
     try {
       const blocks = harness.document.getElementById('editor')!.querySelectorAll('.math-block');
-      assert.strictEqual(blocks.length, 4, 'All math/LaTeX/tex codeBlocks should mount .math-block');
+      assert.strictEqual(
+        blocks.length,
+        4,
+        'All math/LaTeX/tex codeBlocks should mount .math-block',
+      );
 
       const firstPreview = blocks[0].querySelector('.math-preview')!;
       assert.ok(firstPreview.querySelector('.katex'), 'Valid math should render .katex output');
       assert.ok(blocks[0].querySelector('.math-source')?.textContent?.includes('E = mc^2'));
 
       const secondPreview = blocks[1].querySelector('.math-preview')!;
-      assert.ok(secondPreview.querySelector('.katex-error'), 'Invalid LaTeX command should render .katex-error via throwOnError: false');
+      assert.ok(
+        secondPreview.querySelector('.katex-error'),
+        'Invalid LaTeX command should render .katex-error via throwOnError: false',
+      );
 
       const xssPreview = blocks[2].querySelector('.math-preview')!;
       assert.strictEqual(xssPreview.querySelectorAll('script').length, 0);

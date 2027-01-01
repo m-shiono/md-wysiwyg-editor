@@ -31,11 +31,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitFor(
-  predicate: () => boolean,
-  timeoutMs = 1500,
-  intervalMs = 15,
-): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 1500, intervalMs = 15): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) {
@@ -65,9 +61,7 @@ async function openProviderEditor(
       defaultMode: options.editorMode,
     });
   }
-  const marpManager = new MarpPreviewManager(
-    ctx as unknown as vscode.ExtensionContext,
-  );
+  const marpManager = new MarpPreviewManager(ctx as unknown as vscode.ExtensionContext);
   const provider = new MarkdownEditorProvider(
     ctx as unknown as vscode.ExtensionContext,
     marpManager,
@@ -91,8 +85,7 @@ async function openProviderEditor(
 }
 
 async function callReloadFromDisk(doc: MarkdownDocument): Promise<boolean> {
-  const reloadFn = (doc as unknown as { reloadFromDisk?: () => Promise<boolean> })
-    .reloadFromDisk;
+  const reloadFn = (doc as unknown as { reloadFromDisk?: () => Promise<boolean> }).reloadFromDisk;
   assert.strictEqual(
     typeof reloadFn,
     'function',
@@ -209,7 +202,10 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
     const sharedHelperMatch = src.match(
       /function createCodeBlockPreviewNodeView\([\s\S]*?(?=\/\*\*\s*\n\s*\* CodeBlock with Mermaid)/,
     );
-    assert.ok(sharedHelperMatch, 'createCodeBlockPreviewNodeView helper must exist in media/editor.ts');
+    assert.ok(
+      sharedHelperMatch,
+      'createCodeBlockPreviewNodeView helper must exist in media/editor.ts',
+    );
     const sharedHelper = sharedHelperMatch![0];
 
     const mathBlockMatch = src.match(
@@ -238,7 +234,10 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
     const sharedHelperMatch = src.match(
       /function createCodeBlockPreviewNodeView\([\s\S]*?(?=\/\*\*\s*\n\s*\* CodeBlock with Mermaid)/,
     );
-    assert.ok(sharedHelperMatch, 'createCodeBlockPreviewNodeView helper must exist in media/editor.ts');
+    assert.ok(
+      sharedHelperMatch,
+      'createCodeBlockPreviewNodeView helper must exist in media/editor.ts',
+    );
     const sharedHelper = sharedHelperMatch![0];
 
     const pumlBlockMatch = src.match(
@@ -280,7 +279,9 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
   test('TC-ASDF-008: media/editor.ts onUpdate suppresses postMessage when docJson matches lastSynced', () => {
     const src = readMediaEditorSource();
-    const onUpdateMatch = src.match(/onUpdate\s*:\s*\(\{\s*editor:\s*ed\s*\}\)\s*=>\s*\{[\s\S]*?checkTableLimitsFromEditor/);
+    const onUpdateMatch = src.match(
+      /onUpdate\s*:\s*\(\{\s*editor:\s*ed\s*\}\)\s*=>\s*\{[\s\S]*?checkTableLimitsFromEditor/,
+    );
     assert.ok(onUpdateMatch, 'onUpdate handler must exist in media/editor.ts');
     const onUpdateBlock = onUpdateMatch![0];
 
@@ -579,11 +580,9 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
     // 3. Preview mode (Marp document) + MarpPreviewManager
     const marpUri = vscode.Uri.file('/w/sync-preview.md');
-    const preview = await openProviderEditor(
-      marpUri,
-      '---\nmarp: true\n---\n\n# Slide 1\n',
-      { editorMode: 'preview' },
-    );
+    const preview = await openProviderEditor(marpUri, '---\nmarp: true\n---\n\n# Slide 1\n', {
+      editorMode: 'preview',
+    });
     let marpUpdatedText = '';
     const origUpdatePreview = preview.marpManager.updatePreview.bind(preview.marpManager);
     preview.marpManager.updatePreview = async (uri, markdownText) => {
@@ -829,7 +828,10 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
       cleanReturns += 1;
     });
 
-    assert.strictEqual(doc.applyRawSource('# Title\n\nBody!\n', 'Raw edit', { syncWebview: false }), true);
+    assert.strictEqual(
+      doc.applyRawSource('# Title\n\nBody!\n', 'Raw edit', { syncWebview: false }),
+      true,
+    );
     assert.strictEqual(doc.isDirty, true);
 
     assert.strictEqual(doc.applyRawSource(initial, 'Raw edit', { syncWebview: false }), true);
@@ -879,7 +881,11 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
       raw.dispatchEvent(new harness.window.Event('input', { bubbles: true }));
       await sleep(320);
       await flushBridge();
-      assert.strictEqual(doc.isDirty, false, 'reverting text in Raw mode must return CRLF doc to clean');
+      assert.strictEqual(
+        doc.isDirty,
+        false,
+        'reverting text in Raw mode must return CRLF doc to clean',
+      );
       assert.strictEqual(doc.markdownText, initial);
     } finally {
       harness.dispose();
@@ -895,7 +901,8 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
     const projected = rewriteImageUrisInDocJson(doc.docJson, uri, {
       asWebviewUri: (u) => ({
-        toString: () => `https://vscode-webview.net${(u.path ?? u.fsPath).replace('img/', 'img%2F')}`,
+        toString: () =>
+          `https://vscode-webview.net${(u.path ?? u.fsPath).replace('img/', 'img%2F')}`,
       }),
     });
     const parsedProjected = JSON.parse(projected);
@@ -905,7 +912,11 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
     // Round-trip back through MarkdownDocument.updateDoc using projected JSON
     doc.updateDoc(parsedProjected, 'Edit', { syncWebview: false });
-    assert.strictEqual(doc.isDirty, false, 'rewritten percent-encoded image round-trip must remain clean');
+    assert.strictEqual(
+      doc.isDirty,
+      false,
+      'rewritten percent-encoded image round-trip must remain clean',
+    );
     assert.strictEqual(serializeMarkdown(doc.doc), serializeMarkdown(parseMarkdown(initial)));
     doc.dispose();
   });
@@ -928,7 +939,11 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
       syncWebview: false,
       undoGroupId: 'g-back',
     });
-    assert.strictEqual(doc.isDirty, false, 'matching savedMarkdownText must clear dirty regardless of _savedEditIndex');
+    assert.strictEqual(
+      doc.isDirty,
+      false,
+      'matching savedMarkdownText must clear dirty regardless of _savedEditIndex',
+    );
     doc.dispose();
   });
 
@@ -965,7 +980,10 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
     try {
       // Simulate active panel
       panel2.active = true;
-      doc2.applyRawSource('# Doc\n\nEdited\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e1' });
+      doc2.applyRawSource('# Doc\n\nEdited\n', 'Raw edit', {
+        syncWebview: false,
+        undoGroupId: 'e1',
+      });
       assert.strictEqual(providerDocEvents.length, 1);
       pendingCustomEdits.push(providerDocEvents[0]);
 
@@ -973,12 +991,19 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
       doc2.applyRawSource(initial, 'Raw edit', { syncWebview: false, undoGroupId: 'e2' });
       await sleep(20);
       assert.strictEqual(doc2.isDirty, false);
-      assert.deepStrictEqual(executed, ['undo'], 'must silently undo VS Code edit stack when active');
+      assert.deepStrictEqual(
+        executed,
+        ['undo'],
+        'must silently undo VS Code edit stack when active',
+      );
 
       // Now edit while active, then deactivate panel, then revert -> deferred until active
       executed.length = 0;
       pendingCustomEdits = [];
-      doc2.applyRawSource('# Doc\n\nEdited 2\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e3' });
+      doc2.applyRawSource('# Doc\n\nEdited 2\n', 'Raw edit', {
+        syncWebview: false,
+        undoGroupId: 'e3',
+      });
       assert.strictEqual(providerDocEvents.length, 2);
       pendingCustomEdits.push(providerDocEvents[1]);
 
@@ -989,13 +1014,24 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
 
       panel2.setActive(true);
       await sleep(20);
-      assert.deepStrictEqual(executed, ['undo'], 'must flush deferred clean sync when panel becomes active');
+      assert.deepStrictEqual(
+        executed,
+        ['undo'],
+        'must flush deferred clean sync when panel becomes active',
+      );
 
       // Dispose panel and ensure document listeners are disposed
       const countBeforeDispose = providerDocEvents.length;
       panel2.dispose();
-      doc2.applyRawSource('# Doc\n\nAfter dispose\n', 'Raw edit', { syncWebview: false, undoGroupId: 'e5' });
-      assert.strictEqual(providerDocEvents.length, countBeforeDispose, 'disposed panel must not forward doc events');
+      doc2.applyRawSource('# Doc\n\nAfter dispose\n', 'Raw edit', {
+        syncWebview: false,
+        undoGroupId: 'e5',
+      });
+      assert.strictEqual(
+        providerDocEvents.length,
+        countBeforeDispose,
+        'disposed panel must not forward doc events',
+      );
     } finally {
       vscode.commands.executeCommand = origExecute;
     }

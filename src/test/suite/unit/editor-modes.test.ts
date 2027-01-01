@@ -4,11 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { parseMarkdown, setParseFailureMock } from '../../../serializers/markdown-serializer';
-import {
-  getReadonlyKey,
-  isReadonly,
-  setReadonly,
-} from '../../../utils/readonly-state';
+import { getReadonlyKey, isReadonly, setReadonly } from '../../../utils/readonly-state';
 import { NO_MARP_MESSAGE } from '../../../utils/marp-render';
 import {
   acceptsWebviewContentUpdate,
@@ -63,7 +59,10 @@ suite('Three-mode editor contracts (AD-016)', () => {
     setParseFailureMock(false);
   });
 
-  async function openDoc(markdown: string, filePath = '/tmp/modes-contract.md'): Promise<MarkdownDocument> {
+  async function openDoc(
+    markdown: string,
+    filePath = '/tmp/modes-contract.md',
+  ): Promise<MarkdownDocument> {
     const uri = vscode.Uri.file(filePath);
     mockVscode.setMockFile(uri, markdown);
     const doc = await MarkdownDocument.create(uri, undefined);
@@ -182,7 +181,11 @@ suite('Three-mode editor contracts (AD-016)', () => {
 
     assert.strictEqual(isReadonly(context, uri), false);
     await setReadonly(context, uri, true);
-    assert.strictEqual(isReadonly(context, uri), true, 'file RO must lock Markdown/Raw editing surfaces');
+    assert.strictEqual(
+      isReadonly(context, uri),
+      true,
+      'file RO must lock Markdown/Raw editing surfaces',
+    );
     assert.ok(getReadonlyKey(uri).startsWith('readonly:'));
 
     // 三点 Preview は描画 RO（editorMode）であり、workspaceState のファイル RO とは別概念（AD-006）
@@ -301,7 +304,11 @@ suite('Three-mode editor contracts (AD-016)', () => {
 
     // Verify on-disk file remains completely intact and uncorrupted
     const onDisk = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-    assert.strictEqual(onDisk, initialText, 'On-disk file must not be modified when save is blocked');
+    assert.strictEqual(
+      onDisk,
+      initialText,
+      'On-disk file must not be modified when save is blocked',
+    );
 
     // Fix the error in Raw mode
     const fixSuccess = doc!.applyRawSource('# Intact Title\n\nFixed and updated content.\n');
@@ -311,10 +318,12 @@ suite('Three-mode editor contracts (AD-016)', () => {
     // Save should now succeed and persist
     await doc!.save(noCancel);
     const updatedDisk = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
-    assert.ok(updatedDisk.includes('Fixed and updated content.'), 'On-disk file must be updated after recovery');
+    assert.ok(
+      updatedDisk.includes('Fixed and updated content.'),
+      'On-disk file must be updated after recovery',
+    );
     doc!.dispose();
   });
-
 
   test('TC-082: Markdown and Raw edits converge on the same Document for Preview projection', async () => {
     const doc = await openDoc('# Title\n\nHello\n');
@@ -329,7 +338,10 @@ suite('Three-mode editor contracts (AD-016)', () => {
 
     // Preview consumes docJson — both surfaces must derive from the same Document snapshot.
     assert.strictEqual(doc.docJson.length > 0, true);
-    assert.ok(doc.markdownText.includes('From Raw'), 'Raw-side edit must update canonical markdownText');
+    assert.ok(
+      doc.markdownText.includes('From Raw'),
+      'Raw-side edit must update canonical markdownText',
+    );
     doc.dispose();
   });
 });

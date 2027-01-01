@@ -46,10 +46,7 @@ import {
   buildModeSwitchMessages,
   buildPreviewProjectionMessages,
 } from '../utils/preview-projection';
-import {
-  createWebviewUriResolver,
-  getAllowedImageRoots,
-} from '../utils/image-uri-rewrite';
+import { createWebviewUriResolver, getAllowedImageRoots } from '../utils/image-uri-rewrite';
 import { isMarpDocument } from '../utils/is-marp-document';
 import { buildMarpRenderOptions } from '../utils/marp-render';
 import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/mermaid-theme';
@@ -71,10 +68,7 @@ import {
   formatStatusBarText,
   formatStatusBarTooltip,
 } from '../utils/document-stats';
-import {
-  classifyLinkHref,
-  resolveRelativeLinkTarget,
-} from '../utils/link-navigation';
+import { classifyLinkHref, resolveRelativeLinkTarget } from '../utils/link-navigation';
 import { resolveTocOptions, updateOrInsertTableOfContents } from '../utils/editor-assist';
 
 export class MarkdownEditorProvider implements vscode.CustomEditorProvider<MarkdownDocument> {
@@ -134,10 +128,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     private readonly marpManager: MarpPreviewManager,
   ) {
     setMarkdownEditorProvider(this);
-    this._statusBarItem = vscode.window.createStatusBarItem(
-      vscode.StatusBarAlignment.Right,
-      100,
-    );
+    this._statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     this.context.subscriptions.push(
       this._onDidChangeCustomDocument,
       this._statusBarItem,
@@ -603,10 +594,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     return false;
   }
 
-  private async flushWebviewBeforeSave(
-    document: MarkdownDocument,
-    timeoutMs = 150,
-  ): Promise<void> {
+  private async flushWebviewBeforeSave(document: MarkdownDocument, timeoutMs = 150): Promise<void> {
     const key = document.uri.toString();
     if (!isReadonly(this.context, document.uri)) {
       const panelSet = this._panelsByUri.get(key);
@@ -789,9 +777,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           }
           const currentState = this.getVsCodeEditState(key);
           const currentDelta =
-            currentState.saveDepth !== null
-              ? currentState.undoDepth - currentState.saveDepth
-              : 0;
+            currentState.saveDepth !== null ? currentState.undoDepth - currentState.saveDepth : 0;
           if (currentState.saveDepth === null || currentDelta === 0) {
             break;
           }
@@ -799,9 +785,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           await vscode.commands.executeCommand(cmd);
           const afterState = this.getVsCodeEditState(key);
           const afterDelta =
-            afterState.saveDepth !== null
-              ? afterState.undoDepth - afterState.saveDepth
-              : 0;
+            afterState.saveDepth !== null ? afterState.undoDepth - afterState.saveDepth : 0;
           if (afterDelta === currentDelta) {
             break;
           }
@@ -1008,10 +992,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
   }
 
-  private updateReadonlyBadge(
-    panel: vscode.WebviewPanel,
-    readonly: boolean,
-  ): void {
+  private updateReadonlyBadge(panel: vscode.WebviewPanel, readonly: boolean): void {
     const rawTitle = panel.title || 'document.md';
     const baseTitle = path.posix.basename(rawTitle).replace(/(?: \(Readonly\))+$/, '');
     panel.title = readonly ? `${baseTitle} (Readonly)` : baseTitle;
@@ -1232,7 +1213,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       case 'cursorStatus': {
         const key = document.uri.toString();
         this._cursorStatuses.set(key, {
-          line: typeof message.line === 'number' && Number.isFinite(message.line) ? message.line : 1,
+          line:
+            typeof message.line === 'number' && Number.isFinite(message.line) ? message.line : 1,
           column:
             typeof message.column === 'number' && Number.isFinite(message.column)
               ? message.column
@@ -1267,7 +1249,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           try {
             document.updateFromJson(message.docJson, 'Edit', {
               syncWebview: false,
-              undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
+              undoGroupId:
+                typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
               selectionBefore: message.selectionBefore,
               selectionAfter: message.selectionAfter,
             });
@@ -1314,9 +1297,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             this.postMessage(panel.webview, {
               type: 'rawParseFailed',
               failed: document.isRawParseFailed,
-              message: ok
-                ? undefined
-                : 'Raw Markdown parse failed. Document was not modified.',
+              message: ok ? undefined : 'Raw Markdown parse failed. Document was not modified.',
             });
           }
           if (ok) {
@@ -1385,10 +1366,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         }
         break;
       case 'pasteImage':
-        if (
-          typeof message.mime !== 'string' ||
-          typeof message.dataBase64 !== 'string'
-        ) {
+        if (typeof message.mime !== 'string' || typeof message.dataBase64 !== 'string') {
           return;
         }
         await this.handleImagePaste(document, panel, message, readonly);
@@ -1417,7 +1395,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           }
           if (message.persist !== false) {
             try {
-              const config = vscode.workspace?.getConfiguration?.('md-wysiwyg-editor', document.uri);
+              const config = vscode.workspace?.getConfiguration?.(
+                'md-wysiwyg-editor',
+                document.uri,
+              );
               const inspected = config?.inspect?.<string>('table.pipeAlignment');
               const target =
                 inspected?.workspaceFolderValue !== undefined
@@ -1472,15 +1453,10 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             await vscode.workspace.fs.stat(targetUri);
             await vscode.commands.executeCommand('vscode.open', targetUri);
           } catch {
-            void vscode.window.showWarningMessage(
-              `Target file not found: ${classified.path}`,
-            );
+            void vscode.window.showWarningMessage(`Target file not found: ${classified.path}`);
           }
         } else if (classified.kind === 'unsafe') {
-          logError(
-            `Blocked unsafe link: ${classified.reason}`,
-            new Error(message.href),
-          );
+          logError(`Blocked unsafe link: ${classified.reason}`, new Error(message.href));
           void vscode.window.showWarningMessage('Blocked unsafe link.');
         }
         break;
@@ -1631,51 +1607,54 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     }
     const key = document.uri.toString();
     const prev = this._messageQueues.get(key) ?? Promise.resolve();
-    const next = prev.catch(() => undefined).then(() => {
-      if (!this._openDocuments.has(key)) {
-        return;
-      }
-      if (isReadonly(this.context, document.uri)) {
-        this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
-        return;
-      }
-      const currentMinEpoch = this._minUpdateEpoch.get(key) ?? 0;
-      const docChangedDuringModal = document.markdownText !== initialText;
-      const messageEpochStale =
-        typeof message.epoch === 'number' && !shouldAcceptWebviewUpdate(message.epoch, currentMinEpoch);
-      let source = document.doc;
-      if (!docChangedDuringModal && !messageEpochStale && typeof message.docJson === 'string') {
-        try {
-          source = jsonToDoc(message.docJson);
-        } catch (err) {
-          logError('Invalid docJson in requestConvertToGfm', err);
+    const next = prev
+      .catch(() => undefined)
+      .then(() => {
+        if (!this._openDocuments.has(key)) {
+          return;
+        }
+        if (isReadonly(this.context, document.uri)) {
           this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
           return;
         }
-      }
-      const targetTable = source.content.filter((n) => n.type === 'table')[message.tableIndex];
-      if (!targetTable || inferTableFormat(targetTable.attrs) !== 'html') {
-        this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
-        return;
-      }
-      const nextEpoch = Math.max(currentMinEpoch, message.epoch ?? 0) + 1;
-      this._minUpdateEpoch.set(key, nextEpoch);
-      document.updateDoc(
-        convertTableToGfmAtIndex(source, message.tableIndex),
-        'Convert table to GFM',
-        { syncWebview: false },
-      );
-      const panels = this._panelsByUri.get(key);
-      if (panels) {
-        for (const p of panels) {
-          this.projectDocumentToPanel(document, p, { updateEpoch: nextEpoch });
+        const currentMinEpoch = this._minUpdateEpoch.get(key) ?? 0;
+        const docChangedDuringModal = document.markdownText !== initialText;
+        const messageEpochStale =
+          typeof message.epoch === 'number' &&
+          !shouldAcceptWebviewUpdate(message.epoch, currentMinEpoch);
+        let source = document.doc;
+        if (!docChangedDuringModal && !messageEpochStale && typeof message.docJson === 'string') {
+          try {
+            source = jsonToDoc(message.docJson);
+          } catch (err) {
+            logError('Invalid docJson in requestConvertToGfm', err);
+            this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+            return;
+          }
         }
-      }
-      void this.marpManager.updatePreview(document.uri, document.markdownText);
-      if (this._activeUriKey === key) {
-        this.updateStatusBar();
-      }
-    });
+        const targetTable = source.content.filter((n) => n.type === 'table')[message.tableIndex];
+        if (!targetTable || inferTableFormat(targetTable.attrs) !== 'html') {
+          this.postMessage(panel.webview, { type: 'convertToGfmCancelled' });
+          return;
+        }
+        const nextEpoch = Math.max(currentMinEpoch, message.epoch ?? 0) + 1;
+        this._minUpdateEpoch.set(key, nextEpoch);
+        document.updateDoc(
+          convertTableToGfmAtIndex(source, message.tableIndex),
+          'Convert table to GFM',
+          { syncWebview: false },
+        );
+        const panels = this._panelsByUri.get(key);
+        if (panels) {
+          for (const p of panels) {
+            this.projectDocumentToPanel(document, p, { updateEpoch: nextEpoch });
+          }
+        }
+        void this.marpManager.updatePreview(document.uri, document.markdownText);
+        if (this._activeUriKey === key) {
+          this.updateStatusBar();
+        }
+      });
     if (!this._openDocuments.has(key)) {
       this._messageQueues.delete(key);
       return;
@@ -1735,7 +1714,9 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
         },
       );
       if (saveDirRes.fellBack) {
-        logWarn(`Invalid image.saveDirectory (${saveDirRes.reason ?? 'invalid'}); falling back to img`);
+        logWarn(
+          `Invalid image.saveDirectory (${saveDirRes.reason ?? 'invalid'}); falling back to img`,
+        );
       }
 
       const templateRes = resolveImageFileNameTemplate(
@@ -1748,8 +1729,7 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
       }
 
       const imgDirUri = allowedRootUri.with({ path: saveDirRes.resolvedDir });
-      const checkRealPath =
-        document.uri.scheme === 'file' && fs.existsSync(allowedRootUri.fsPath);
+      const checkRealPath = document.uri.scheme === 'file' && fs.existsSync(allowedRootUri.fsPath);
       if (checkRealPath) {
         const dirCheck = await resolveRealPathWithinRootAsync(
           allowedRootUri.fsPath,

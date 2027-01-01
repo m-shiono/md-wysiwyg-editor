@@ -2,8 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 export type RealPathResult =
-  | { ok: true; realRoot: string; realTarget: string }
-  | { ok: false; reason: string };
+  { ok: true; realRoot: string; realTarget: string } | { ok: false; reason: string };
 
 export interface ResolveRealPathAsyncOptions {
   allowMissingLeaf?: boolean;
@@ -59,9 +58,7 @@ export function resolveRealPathWithinRoot(
 
 function isEnoent(error: unknown): boolean {
   return (
-    error !== null &&
-    typeof error === 'object' &&
-    (error as { code?: unknown }).code === 'ENOENT'
+    error !== null && typeof error === 'object' && (error as { code?: unknown }).code === 'ENOENT'
   );
 }
 

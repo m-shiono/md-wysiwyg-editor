@@ -4,10 +4,7 @@ import {
   type TipTapDoc,
   type TipTapNode,
 } from '../../serializers/markdown-serializer';
-import {
-  flattenTipTapNodesToText,
-  mapTableAtIndex,
-} from '../../utils/table-convert';
+import { flattenTipTapNodesToText, mapTableAtIndex } from '../../utils/table-convert';
 
 export type TableFormat = 'gfm' | 'html';
 

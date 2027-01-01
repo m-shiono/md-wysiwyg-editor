@@ -7,12 +7,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { isSafeImagePath } from '../../../utils/image-numbering';
-import { docToJson, parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
 import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
-type PreviewProjectionMessage = { type: string; html?: string; docJson?: string; markdownText?: string };
+  docToJson,
+  parseMarkdown,
+  serializeMarkdown,
+} from '../../../serializers/markdown-serializer';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
+type PreviewProjectionMessage = {
+  type: string;
+  html?: string;
+  docJson?: string;
+  markdownText?: string;
+};
 
 function createMockWebview(): { asWebviewUri: (uri: vscode.Uri) => vscode.Uri } {
   return {
@@ -55,7 +61,13 @@ suite('preview-rich-embed (TC-124–142)', () => {
   test('TC-124: applyDisplayUriRewrite rewrites init and docUpdated docJson for Markdown projection', () => {
     const applyDisplayUriRewrite = getUtilExport<
       (
-        message: PreviewProjectionMessage & { type: string; readonly?: boolean; uri?: string; editorMode?: string; relativePath?: string },
+        message: PreviewProjectionMessage & {
+          type: string;
+          readonly?: boolean;
+          uri?: string;
+          editorMode?: string;
+          relativePath?: string;
+        },
         mdUri: vscode.Uri,
         webview: { asWebviewUri: (uri: vscode.Uri) => vscode.Uri },
       ) => PreviewProjectionMessage
@@ -169,7 +181,10 @@ suite('preview-rich-embed (TC-124–142)', () => {
     const mdUri = vscode.Uri.file('/workspace/docs/readme.md');
     const doc = parseMarkdown('![diagram](img/image-0001.png)\n');
     const originalDocJson = docToJson(doc);
-    assert.ok(originalDocJson.includes('img/image-0001.png'), 'fixture must use img/ relative path');
+    assert.ok(
+      originalDocJson.includes('img/image-0001.png'),
+      'fixture must use img/ relative path',
+    );
 
     const webview = createMockWebview();
     const projected = rewriteImageUrisInDocJson!(originalDocJson, mdUri, webview);
@@ -241,7 +256,12 @@ suite('preview-rich-embed (TC-124–142)', () => {
     const webview = createMockWebview();
 
     const readImgAttrs = (md: string) => {
-      const projected = rewriteImageUrisInDocJson!(docToJson(parseMarkdown(md)), mdUri, webview, wsRoot);
+      const projected = rewriteImageUrisInDocJson!(
+        docToJson(parseMarkdown(md)),
+        mdUri,
+        webview,
+        wsRoot,
+      );
       const parsed = JSON.parse(projected) as {
         content?: Array<{ content?: Array<{ attrs?: Record<string, unknown> }> }>;
       };
@@ -267,7 +287,10 @@ suite('preview-rich-embed (TC-124–142)', () => {
 
     // Query/hash suffix preserved
     const queryAttrs = readImgAttrs('![q](diagram.png?v=2#frag)\n');
-    assert.ok(String(queryAttrs.src).endsWith('?v=2#frag'), `suffix must be preserved: ${String(queryAttrs.src)}`);
+    assert.ok(
+      String(queryAttrs.src).endsWith('?v=2#frag'),
+      `suffix must be preserved: ${String(queryAttrs.src)}`,
+    );
 
     // Rejected: escape workspace root, non-image extension, Windows path, untitled
     for (const unsafe of [
@@ -322,9 +345,7 @@ suite('preview-rich-embed (TC-124–142)', () => {
     const mdUri = vscode.Uri.file('/workspace/docs/readme.md');
     const webview = createMockWebview();
     const httpsDoc = docToJson(parseMarkdown('![remote](https://example.com/a.png)\n'));
-    const dataDoc = docToJson(
-      parseMarkdown('![inline](data:image/png;base64,iVBORw0KGgo=)\n'),
-    );
+    const dataDoc = docToJson(parseMarkdown('![inline](data:image/png;base64,iVBORw0KGgo=)\n'));
 
     const httpsProjected = rewriteImageUrisInDocJson!(httpsDoc, mdUri, webview);
     const dataProjected = rewriteImageUrisInDocJson!(dataDoc, mdUri, webview);
@@ -370,7 +391,10 @@ suite('preview-rich-embed (TC-124–142)', () => {
       'Preview must hide mermaid-source via CSS on syntax error',
     );
     const editorSrc = readRepoFile('media/editor.ts');
-    assert.ok(editorSrc.includes('mermaid-error'), 'invalid mermaid must render error in preview area');
+    assert.ok(
+      editorSrc.includes('mermaid-error'),
+      'invalid mermaid must render error in preview area',
+    );
   });
 
   // --- isMarpDocument shared util (TC-133) ---
@@ -496,7 +520,10 @@ suite('preview-rich-embed (TC-124–142)', () => {
 
   test('TC-139: #preview-marp-root exposes document a11y attributes', () => {
     const providerHtml = readRepoFile('src/providers/markdown-editor-provider.ts');
-    assert.ok(providerHtml.includes('id="preview-marp-root"'), 'preview marp root must exist in HTML');
+    assert.ok(
+      providerHtml.includes('id="preview-marp-root"'),
+      'preview marp root must exist in HTML',
+    );
     assert.ok(
       /id="preview-marp-root"[^>]*role="document"/.test(providerHtml) ||
         /role="document"[^>]*id="preview-marp-root"/.test(providerHtml),
@@ -513,7 +540,8 @@ suite('preview-rich-embed (TC-124–142)', () => {
     const editorSrc = readRepoFile('media/editor.ts');
     assert.ok(
       /preview-marp-root/.test(editorSrc) &&
-        (/innerHTML\s*=\s*['"]['"]/.test(editorSrc) || /textContent\s*=\s*['"]['"]/.test(editorSrc)),
+        (/innerHTML\s*=\s*['"]['"]/.test(editorSrc) ||
+          /textContent\s*=\s*['"]['"]/.test(editorSrc)),
       'leaving Preview must clear #preview-marp-root',
     );
     assert.ok(

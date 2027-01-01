@@ -13,15 +13,27 @@ function createSampleTableDoc(): string {
           {
             type: 'tableRow',
             content: [
-              { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Col A' }] }] },
-              { type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Col B' }] }] },
+              {
+                type: 'tableHeader',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Col A' }] }],
+              },
+              {
+                type: 'tableHeader',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Col B' }] }],
+              },
             ],
           },
           {
             type: 'tableRow',
             content: [
-              { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1A' }] }] },
-              { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1B' }] }] },
+              {
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1A' }] }],
+              },
+              {
+                type: 'tableCell',
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'R1B' }] }],
+              },
             ],
           },
         ],
@@ -48,12 +60,14 @@ suite('Table Context Menu Tests (JSDOM runtime)', () => {
       const menu = harness.document.getElementById('table-context-menu')!;
       assert.strictEqual(menu.classList.contains('hidden'), true);
 
-      cell.dispatchEvent(new harness.window.MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 24,
-        clientY: 24,
-      }));
+      cell.dispatchEvent(
+        new harness.window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 24,
+          clientY: 24,
+        }),
+      );
 
       assert.strictEqual(menu.classList.contains('hidden'), false);
       assert.strictEqual(editorEl.querySelectorAll('tr').length, 2);
@@ -83,34 +97,40 @@ suite('Table Context Menu Tests (JSDOM runtime)', () => {
       const cell = editorEl.querySelector('td')!;
       const menu = harness.document.getElementById('table-context-menu')!;
 
-      cell.dispatchEvent(new harness.window.MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 16,
-        clientY: 16,
-      }));
+      cell.dispatchEvent(
+        new harness.window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 16,
+          clientY: 16,
+        }),
+      );
       assert.strictEqual(menu.classList.contains('hidden'), false);
 
       harness.dispatchKeydown(harness.document, { key: 'Escape' });
       assert.strictEqual(menu.classList.contains('hidden'), true);
 
       harness.sendHostMessage({ type: 'readonlyChanged', readonly: true });
-      cell.dispatchEvent(new harness.window.MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 16,
-        clientY: 16,
-      }));
+      cell.dispatchEvent(
+        new harness.window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 16,
+          clientY: 16,
+        }),
+      );
       assert.strictEqual(menu.classList.contains('hidden'), true);
 
       harness.sendHostMessage({ type: 'readonlyChanged', readonly: false });
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'preview' });
-      cell.dispatchEvent(new harness.window.MouseEvent('contextmenu', {
-        bubbles: true,
-        cancelable: true,
-        clientX: 16,
-        clientY: 16,
-      }));
+      cell.dispatchEvent(
+        new harness.window.MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 16,
+          clientY: 16,
+        }),
+      );
       assert.strictEqual(menu.classList.contains('hidden'), true);
     } finally {
       harness.dispose();
@@ -119,6 +139,9 @@ suite('Table Context Menu Tests (JSDOM runtime)', () => {
 
   test('TC-I31-019c: editor.css defines context menu styles', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'media/editor.css'), 'utf8');
-    assert.ok(css.includes('#table-context-menu'), 'media/editor.css must define #table-context-menu');
+    assert.ok(
+      css.includes('#table-context-menu'),
+      'media/editor.css must define #table-context-menu',
+    );
   });
 });

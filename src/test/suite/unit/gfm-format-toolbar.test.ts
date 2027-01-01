@@ -20,7 +20,12 @@ const { parseMarkdown, serializeMarkdown } = serializer;
 const { roundTrip } = serializerHelpers;
 
 function normalizeMd(text: string): string {
-  return text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  return (
+    text
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd() + '\n'
+  );
 }
 
 function collectTextNodes(node: TipTapNode, out: TipTapNode[] = []): TipTapNode[] {
@@ -38,9 +43,7 @@ function hasMark(node: TipTapNode, markType: string): boolean {
 }
 
 function docHasMark(doc: TipTapDoc, markType: string): boolean {
-  return doc.content.some((block) =>
-    collectTextNodes(block).some((t) => hasMark(t, markType)),
-  );
+  return doc.content.some((block) => collectTextNodes(block).some((t) => hasMark(t, markType)));
 }
 
 function findNode(doc: TipTapDoc, type: string): TipTapNode | undefined {
@@ -76,7 +79,9 @@ function formatToolbarHtmlFromProvider(): string {
   return match[0];
 }
 
-function getSerializerExport(name: string): ((doc: TipTapDoc, ...args: unknown[]) => TipTapDoc) | undefined {
+function getSerializerExport(
+  name: string,
+): ((doc: TipTapDoc, ...args: unknown[]) => TipTapDoc) | undefined {
   const fn = (serializerHelpers as Record<string, unknown>)[name];
   return typeof fn === 'function'
     ? (fn as (doc: TipTapDoc, ...args: unknown[]) => TipTapDoc)
@@ -121,7 +126,11 @@ suite('GFM format toolbar (TC-107–123)', () => {
     assert.ok(/^### Hello/m.test(serializeMarkdown(doc)));
 
     doc = applyToggleHeading!(doc, 3);
-    assert.strictEqual(doc.content[0]?.type, 'paragraph', 'same-level re-toggle must become paragraph');
+    assert.strictEqual(
+      doc.content[0]?.type,
+      'paragraph',
+      'same-level re-toggle must become paragraph',
+    );
     assert.ok(!/^#/m.test(serializeMarkdown(doc).trim()));
 
     doc = applyToggleHeading!(doc, 6);
@@ -149,7 +158,10 @@ suite('GFM format toolbar (TC-107–123)', () => {
     };
     inlineDoc = applyInlineCode!(inlineDoc);
     const inlineOut = serializeMarkdown(inlineDoc);
-    assert.ok(/`foo`/.test(inlineOut), `inlineCode must serialize as \`foo\`, got ${JSON.stringify(inlineOut)}`);
+    assert.ok(
+      /`foo`/.test(inlineOut),
+      `inlineCode must serialize as \`foo\`, got ${JSON.stringify(inlineOut)}`,
+    );
     assert.ok(!/```/.test(inlineOut), 'inlineCode must not emit a fence');
 
     let blockDoc: TipTapDoc = {
@@ -218,7 +230,10 @@ suite('GFM format toolbar (TC-107–123)', () => {
     const taskList = findNode(doc, 'taskList');
     assert.ok(taskList, 'must parse as taskList');
     const items = taskList?.content ?? [];
-    assert.ok(items.every((i) => i.type === 'taskItem'), 'children must be taskItem');
+    assert.ok(
+      items.every((i) => i.type === 'taskItem'),
+      'children must be taskItem',
+    );
     assert.strictEqual(items[0]?.attrs?.checked, false);
     assert.strictEqual(items[1]?.attrs?.checked, true);
     assert.strictEqual(items[2]?.attrs?.checked, true, '[X] must parse as checked');
@@ -358,7 +373,11 @@ suite('GFM format toolbar (TC-107–123)', () => {
         btn.click();
       }
       const updatesAfter = harness.postedMessages.filter((m) => m.type === 'update').length;
-      assert.strictEqual(updatesAfter, updatesBefore, 'Toolbar clicks must not mutate doc when readonly=true');
+      assert.strictEqual(
+        updatesAfter,
+        updatesBefore,
+        'Toolbar clicks must not mutate doc when readonly=true',
+      );
     } finally {
       harness.dispose();
     }
@@ -453,7 +472,10 @@ suite('GFM format toolbar (TC-107–123)', () => {
       assert.ok(/~~/.test(out), 'strike must serialize');
       assert.ok(/\*\*|__/.test(out), 'bold must serialize');
       const again = parseMarkdown(out);
-      assert.ok(docHasMark(again, 'strike') && docHasMark(again, 'bold'), 'meaning must round-trip');
+      assert.ok(
+        docHasMark(again, 'strike') && docHasMark(again, 'bold'),
+        'meaning must round-trip',
+      );
     }
   });
 
@@ -469,9 +491,12 @@ suite('GFM format toolbar (TC-107–123)', () => {
 
   test('TC-120 / TC-I31-020: format toolbar runtime clicks execute commands and sync aria-pressed', () => {
     const html = formatToolbarHtmlFromProvider();
-    assert.ok(/id="toolbar"[^>]*role="toolbar"/.test(html) || /role="toolbar"[^>]*id="toolbar"/.test(html) ||
-      /<div id="toolbar" role="toolbar"/.test(html),
-      '#toolbar must have role="toolbar"');
+    assert.ok(
+      /id="toolbar"[^>]*role="toolbar"/.test(html) ||
+        /role="toolbar"[^>]*id="toolbar"/.test(html) ||
+        /<div id="toolbar" role="toolbar"/.test(html),
+      '#toolbar must have role="toolbar"',
+    );
     assert.ok(
       html.includes('aria-label="Formatting"'),
       '#toolbar must have aria-label="Formatting"',
@@ -507,20 +532,34 @@ suite('GFM format toolbar (TC-107–123)', () => {
       const blockquoteBtn = harness.document.querySelector('#toolbar [data-cmd="blockquote"]')!;
       assert.strictEqual(blockquoteBtn.getAttribute('aria-pressed'), 'false');
       blockquoteBtn.click();
-      assert.ok(harness.document.querySelector('#editor blockquote'), 'Clicking blockquote button must wrap paragraph in blockquote');
+      assert.ok(
+        harness.document.querySelector('#editor blockquote'),
+        'Clicking blockquote button must wrap paragraph in blockquote',
+      );
       assert.strictEqual(blockquoteBtn.getAttribute('aria-pressed'), 'true');
 
-      const h3Btn = harness.document.querySelector('#toolbar [data-cmd="heading"][data-level="3"]')!;
+      const h3Btn = harness.document.querySelector(
+        '#toolbar [data-cmd="heading"][data-level="3"]',
+      )!;
       h3Btn.click();
-      assert.ok(harness.document.querySelector('#editor h3'), 'Clicking H3 button must toggle heading level 3');
+      assert.ok(
+        harness.document.querySelector('#editor h3'),
+        'Clicking H3 button must toggle heading level 3',
+      );
 
       const taskBtn = harness.document.querySelector('#toolbar [data-cmd="taskList"]')!;
       taskBtn.click();
-      assert.ok(harness.document.querySelector('#editor ul[data-type="taskList"]'), 'Clicking taskList button must create taskList');
+      assert.ok(
+        harness.document.querySelector('#editor ul[data-type="taskList"]'),
+        'Clicking taskList button must create taskList',
+      );
 
       const hrToolbarBtn = harness.document.querySelector('#toolbar [data-cmd="horizontalRule"]')!;
       hrToolbarBtn.click();
-      assert.ok(harness.document.querySelector('#editor hr'), 'Clicking horizontalRule button must insert <hr>');
+      assert.ok(
+        harness.document.querySelector('#editor hr'),
+        'Clicking horizontalRule button must insert <hr>',
+      );
     } finally {
       harness.dispose();
     }
@@ -563,11 +602,21 @@ suite('GFM format toolbar (TC-107–123)', () => {
       },
     });
     try {
-      const pm = harness.document.querySelector('#editor .ProseMirror') ?? harness.document.getElementById('editor')!;
+      const pm =
+        harness.document.querySelector('#editor .ProseMirror') ??
+        harness.document.getElementById('editor')!;
       harness.dispatchKeydown(pm, { key: 's', ctrlKey: true, shiftKey: true });
       harness.dispatchKeydown(pm, { key: 'b', ctrlKey: true, shiftKey: true });
-      assert.strictEqual(harness.document.querySelector('#editor s'), null, 'Mod-Shift-s must not toggle strike');
-      assert.strictEqual(harness.document.querySelector('#editor blockquote'), null, 'Mod-Shift-b must not toggle blockquote');
+      assert.strictEqual(
+        harness.document.querySelector('#editor s'),
+        null,
+        'Mod-Shift-s must not toggle strike',
+      );
+      assert.strictEqual(
+        harness.document.querySelector('#editor blockquote'),
+        null,
+        'Mod-Shift-b must not toggle blockquote',
+      );
     } finally {
       harness.dispose();
     }
@@ -577,7 +626,10 @@ suite('GFM format toolbar (TC-107–123)', () => {
     const html = formatToolbarHtmlFromProvider();
     assert.ok(html.includes('data-cmd="strike"'), 'Strike button');
     assert.ok(/title="Strikethrough"/.test(html), 'Strike title');
-    assert.ok(/>\s*S\s*</.test(html) || /line-through/.test(html), 'Strike visible S / line-through');
+    assert.ok(
+      />\s*S\s*</.test(html) || /line-through/.test(html),
+      'Strike visible S / line-through',
+    );
 
     for (const level of [1, 2, 3, 4, 5, 6]) {
       assert.ok(html.includes(`data-level="${level}"`), `H${level} required`);
@@ -601,7 +653,8 @@ suite('GFM format toolbar (TC-107–123)', () => {
       'Out: no image / underline / highlight buttons',
     );
 
-    const separators = (html.match(/toolbar-sep|toolbar-separator|class="[^"]*sep[^"]*"/g) ?? []).length;
+    const separators = (html.match(/toolbar-sep|toolbar-separator|class="[^"]*sep[^"]*"/g) ?? [])
+      .length;
     assert.ok(
       separators >= 3 || (html.match(/<hr\b/g) ?? []).length >= 3,
       'visual separators for 4 groups required',

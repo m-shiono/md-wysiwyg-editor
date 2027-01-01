@@ -51,7 +51,10 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
     assert.ok(panel.webview.html.includes('Slide Updated'));
 
     // Updating a different URI does not overwrite current preview
-    await manager.updatePreview(vscode.Uri.file('/tmp/slides/other.md'), '---\nmarp: true\n---\n\n# Wrong\n');
+    await manager.updatePreview(
+      vscode.Uri.file('/tmp/slides/other.md'),
+      '---\nmarp: true\n---\n\n# Wrong\n',
+    );
     assert.ok(panel.webview.html.includes('Slide Updated'));
 
     // Non-Marp markdown displays NO_MARP_MESSAGE guidance without throwing
@@ -72,11 +75,12 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
       const mdUri = vscode.Uri.file('/tmp/deck-cmd/preso.md');
       const content = '---\nmarp: true\n---\n\n# Command Slide\n';
       vscodeExt.setMockFile(mdUri, content);
-      (vscode.window as unknown as { tabGroups: { activeTabGroup: { activeTab: unknown } } })
-        .tabGroups.activeTabGroup.activeTab = {
-          label: 'preso.md',
-          input: new vscode.TabInputCustom(mdUri, 'md-wysiwyg-editor.markdownEditor'),
-        };
+      (
+        vscode.window as unknown as { tabGroups: { activeTabGroup: { activeTab: unknown } } }
+      ).tabGroups.activeTabGroup.activeTab = {
+        label: 'preso.md',
+        input: new vscode.TabInputCustom(mdUri, 'md-wysiwyg-editor.markdownEditor'),
+      };
 
       await vscode.commands.executeCommand('md-wysiwyg-editor.showMarpPreview');
       const panels = vscodeExt.getCreatedWebviewPanels();
@@ -102,7 +106,10 @@ suite('MarpPreviewManager Tests (TC-I31-023 / TC-I31-029)', () => {
     assert.strictEqual(options.enableScripts, false, 'Marp Preview must keep enableScripts: false');
 
     const roots = (options.localResourceRoots ?? []).map((u) => u.fsPath);
-    assert.ok(roots.some((r) => r.endsWith('/media')), 'localResourceRoots must include extension media/');
+    assert.ok(
+      roots.some((r) => r.endsWith('/media')),
+      'localResourceRoots must include extension media/',
+    );
     assert.ok(
       roots.some((r) => r === '/tmp/workspace/notes'),
       'TC-I31-029: localResourceRoots must include document parent directory when outside workspace',

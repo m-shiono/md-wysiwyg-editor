@@ -7,11 +7,7 @@ import {
   isSafeImagePath,
   normalizePosix,
 } from './image-numbering';
-import {
-  isRealPathWithinRoot,
-  isSameRealPath,
-  resolveRealPathWithinRoot,
-} from './path-security';
+import { isRealPathWithinRoot, isSameRealPath, resolveRealPathWithinRoot } from './path-security';
 
 export type MdFileUri = {
   fsPath: string;
@@ -32,13 +28,14 @@ interface RealRootCache {
 
 function isEnoentError(error: unknown): boolean {
   return (
-    error !== null &&
-    typeof error === 'object' &&
-    (error as { code?: unknown }).code === 'ENOENT'
+    error !== null && typeof error === 'object' && (error as { code?: unknown }).code === 'ENOENT'
   );
 }
 
-function getCachedRealRoot(allowedRootFsPath: string, cache?: RealRootCache): string | null | false {
+function getCachedRealRoot(
+  allowedRootFsPath: string,
+  cache?: RealRootCache,
+): string | null | false {
   const resolvedRoot = path.resolve(allowedRootFsPath);
   if (cache && cache.rootFsPath === resolvedRoot && cache.realRoot !== undefined) {
     return cache.realRoot;

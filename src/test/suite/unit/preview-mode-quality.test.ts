@@ -3,11 +3,12 @@
  * Production theme sync / Mermaid theme / Preview CSS may be absent until build-agent Green.
  */
 import * as assert from 'assert';
-import { docToJson, parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
 import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+  docToJson,
+  parseMarkdown,
+  serializeMarkdown,
+} from '../../../serializers/markdown-serializer';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 
 /** Valid Mermaid frontmatter fixture (TC-143) — not temporary/test.md (RK-005). */
 const MERMAID_FRONTMATTER_INNER = [
@@ -38,7 +39,10 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     assert.ok(buildMermaidRenderSource, 'buildMermaidRenderSource export required (TC-143 AD-003)');
 
     const renderSource = buildMermaidRenderSource!(MERMAID_FRONTMATTER_INNER);
-    assert.ok(renderSource.startsWith('---'), 'render source must start with YAML frontmatter delimiter');
+    assert.ok(
+      renderSource.startsWith('---'),
+      'render source must start with YAML frontmatter delimiter',
+    );
     assert.ok(
       renderSource.includes('title: Valid Flowchart'),
       'render source must include frontmatter title line',
@@ -54,7 +58,10 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
   test('TC-143: serialize round-trip preserves mermaid fence with frontmatter for save', () => {
     const doc = parseMarkdown(MERMAID_FRONTMATTER_DOC);
     const serialized = serializeMarkdown(doc);
-    assert.ok(serialized.includes('title: Valid Flowchart'), 'saved markdown must keep frontmatter title');
+    assert.ok(
+      serialized.includes('title: Valid Flowchart'),
+      'saved markdown must keep frontmatter title',
+    );
     assert.ok(serialized.includes('flowchart TD'), 'saved markdown must keep diagram body');
     assert.ok(serialized.includes('```mermaid'), 'saved markdown must keep mermaid fence');
   });
@@ -64,8 +71,7 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
   test('TC-013: Webview uses var(--vscode-*) tokens for theme-aware styling', () => {
     const css = readRepoFile('media/editor.css');
     assert.ok(
-      css.includes('var(--vscode-editor-background)') ||
-        css.includes('var(--vscode-foreground)'),
+      css.includes('var(--vscode-editor-background)') || css.includes('var(--vscode-foreground)'),
       'editor.css must reference VS Code theme CSS variables',
     );
     assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'editor.css must not use hardcoded hex colors');
@@ -79,9 +85,10 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     );
     assert.ok(/themeUpdated/.test(providerSrc), 'provider must post themeUpdated to Webview');
 
-    const mapColorThemeKind = getUtilExport<
-      (kind: number) => 'light' | 'dark' | 'highContrast'
-    >('mermaid-theme', 'mapColorThemeKind');
+    const mapColorThemeKind = getUtilExport<(kind: number) => 'light' | 'dark' | 'highContrast'>(
+      'mermaid-theme',
+      'mapColorThemeKind',
+    );
     assert.ok(mapColorThemeKind, 'mapColorThemeKind export required (TC-013)');
 
     const buildThemeUpdatedMessage = getUtilExport<
@@ -130,9 +137,10 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
       'Webview must re-render all Mermaid NodeViews after theme change',
     );
 
-    const handleThemeUpdated = getUtilExport<
-      (kind: 'light' | 'dark' | 'highContrast') => void
-    >('mermaid-theme', 'handleThemeUpdated');
+    const handleThemeUpdated = getUtilExport<(kind: 'light' | 'dark' | 'highContrast') => void>(
+      'mermaid-theme',
+      'handleThemeUpdated',
+    );
     assert.ok(handleThemeUpdated, 'handleThemeUpdated export required (TC-145 AD-005)');
   });
 
@@ -247,15 +255,18 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     const lightConfig = buildMermaidThemeConfig!('light');
     assert.strictEqual(lightConfig.theme, 'redux', 'light kind should map to redux theme');
 
-    [darkConfig, highContrastConfig, lightConfig].forEach(config => {
+    [darkConfig, highContrastConfig, lightConfig].forEach((config) => {
       assert.strictEqual(
         config.themeVariables?.fontSize,
         '16px',
         "themeVariables.fontSize must be '16px' (mermaid-display-density)",
       );
       if (config.themeVariables) {
-        Object.values(config.themeVariables).forEach(val => {
-          assert.ok(!val.includes('var(--vscode-'), `themeVariables must NOT contain var(): ${val}`);
+        Object.values(config.themeVariables).forEach((val) => {
+          assert.ok(
+            !val.includes('var(--vscode-'),
+            `themeVariables must NOT contain var(): ${val}`,
+          );
         });
       }
     });
@@ -278,7 +289,11 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
     for (const kind of ['light', 'dark', 'highContrast'] as const) {
       const msg = buildThemeUpdatedMessage!(kind);
       assert.deepStrictEqual(msg, { type: 'themeUpdated', kind });
-      assert.strictEqual(serializeMarkdown(doc), markdownText, `theme ${kind} must not alter markdownText`);
+      assert.strictEqual(
+        serializeMarkdown(doc),
+        markdownText,
+        `theme ${kind} must not alter markdownText`,
+      );
       assert.strictEqual(docToJson(doc), docJson, `theme ${kind} must not alter docJson`);
     }
 
@@ -465,12 +480,8 @@ suite('preview-mode-quality (TC-013, TC-143–151)', () => {
 
     // stopEvent isolates toolbar and viewport interactions from ProseMirror selection
     assert.ok(
-      /stopEvent:\s*\(event\)\s*=>/.test(editorSrc) &&
-        /!code\.contains/.test(editorSrc),
+      /stopEvent:\s*\(event\)\s*=>/.test(editorSrc) && /!code\.contains/.test(editorSrc),
       'NodeView must stop events outside contentDOM',
     );
   });
 });
-
-
-

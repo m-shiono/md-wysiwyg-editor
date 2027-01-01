@@ -22,20 +22,90 @@ export interface SlashCommandItem {
 }
 
 export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
-  { id: 'h1', label: 'Heading 1', description: 'Large section heading', keywords: ['h1', 'heading', 'title'] },
-  { id: 'h2', label: 'Heading 2', description: 'Medium section heading', keywords: ['h2', 'heading', 'subtitle'] },
-  { id: 'h3', label: 'Heading 3', description: 'Small section heading', keywords: ['h3', 'heading'] },
-  { id: 'bulletList', label: 'Bullet List', description: 'Unordered bulleted list', keywords: ['ul', 'bullet', 'list'] },
-  { id: 'orderedList', label: 'Ordered List', description: 'Numbered list', keywords: ['ol', 'ordered', 'number', 'list'] },
-  { id: 'taskList', label: 'Task List', description: 'Checklist with checkboxes', keywords: ['todo', 'task', 'checkbox', 'list'] },
-  { id: 'table', label: 'Table', description: 'Insert 3x3 Markdown table', keywords: ['table', 'grid'] },
-  { id: 'codeBlock', label: 'Code Block', description: 'Fenced code block', keywords: ['code', 'pre', 'fence'] },
-  { id: 'mermaid', label: 'Mermaid Diagram', description: 'Flowchart, sequence, or ER diagram', keywords: ['mermaid', 'diagram', 'chart', 'flow'] },
-  { id: 'plantuml', label: 'PlantUML Diagram', description: 'Local PlantUML diagram block', keywords: ['plantuml', 'puml', 'uml', 'diagram'] },
-  { id: 'math', label: 'Math Block', description: 'LaTeX formula rendered with KaTeX', keywords: ['math', 'katex', 'latex', 'formula'] },
-  { id: 'blockquote', label: 'Blockquote', description: 'Quoted text block', keywords: ['quote', 'blockquote'] },
-  { id: 'horizontalRule', label: 'Horizontal Rule', description: 'Divider line (---)', keywords: ['hr', 'divider', 'line', 'rule'] },
-  { id: 'toc', label: 'Table of Contents', description: 'Auto-generated heading index', keywords: ['toc', 'contents', 'index'] },
+  {
+    id: 'h1',
+    label: 'Heading 1',
+    description: 'Large section heading',
+    keywords: ['h1', 'heading', 'title'],
+  },
+  {
+    id: 'h2',
+    label: 'Heading 2',
+    description: 'Medium section heading',
+    keywords: ['h2', 'heading', 'subtitle'],
+  },
+  {
+    id: 'h3',
+    label: 'Heading 3',
+    description: 'Small section heading',
+    keywords: ['h3', 'heading'],
+  },
+  {
+    id: 'bulletList',
+    label: 'Bullet List',
+    description: 'Unordered bulleted list',
+    keywords: ['ul', 'bullet', 'list'],
+  },
+  {
+    id: 'orderedList',
+    label: 'Ordered List',
+    description: 'Numbered list',
+    keywords: ['ol', 'ordered', 'number', 'list'],
+  },
+  {
+    id: 'taskList',
+    label: 'Task List',
+    description: 'Checklist with checkboxes',
+    keywords: ['todo', 'task', 'checkbox', 'list'],
+  },
+  {
+    id: 'table',
+    label: 'Table',
+    description: 'Insert 3x3 Markdown table',
+    keywords: ['table', 'grid'],
+  },
+  {
+    id: 'codeBlock',
+    label: 'Code Block',
+    description: 'Fenced code block',
+    keywords: ['code', 'pre', 'fence'],
+  },
+  {
+    id: 'mermaid',
+    label: 'Mermaid Diagram',
+    description: 'Flowchart, sequence, or ER diagram',
+    keywords: ['mermaid', 'diagram', 'chart', 'flow'],
+  },
+  {
+    id: 'plantuml',
+    label: 'PlantUML Diagram',
+    description: 'Local PlantUML diagram block',
+    keywords: ['plantuml', 'puml', 'uml', 'diagram'],
+  },
+  {
+    id: 'math',
+    label: 'Math Block',
+    description: 'LaTeX formula rendered with KaTeX',
+    keywords: ['math', 'katex', 'latex', 'formula'],
+  },
+  {
+    id: 'blockquote',
+    label: 'Blockquote',
+    description: 'Quoted text block',
+    keywords: ['quote', 'blockquote'],
+  },
+  {
+    id: 'horizontalRule',
+    label: 'Horizontal Rule',
+    description: 'Divider line (---)',
+    keywords: ['hr', 'divider', 'line', 'rule'],
+  },
+  {
+    id: 'toc',
+    label: 'Table of Contents',
+    description: 'Auto-generated heading index',
+    keywords: ['toc', 'contents', 'index'],
+  },
 ];
 
 interface SlashTriggerMatch {

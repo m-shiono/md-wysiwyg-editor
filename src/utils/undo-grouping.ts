@@ -116,9 +116,7 @@ export class UndoGroupTracker {
       now - this.lastTimestamp <= this.idleMs &&
       !startsAfterWordBoundary;
 
-    const id = canMerge
-      ? this.currentGroupId!
-      : this.allocateNewGroup('insertText', now);
+    const id = canMerge ? this.currentGroupId! : this.allocateNewGroup('insertText', now);
 
     if (canMerge) {
       this.lastTimestamp = now;

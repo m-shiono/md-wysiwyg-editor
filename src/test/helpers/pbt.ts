@@ -143,10 +143,7 @@ function shrinkCandidates(value: unknown): unknown[] {
   return [];
 }
 
-function tryShrink<T>(
-  initial: T,
-  predicate: (value: T) => void,
-): { value: T; error: unknown } {
+function tryShrink<T>(initial: T, predicate: (value: T) => void): { value: T; error: unknown } {
   let best = initial;
   let bestError: unknown;
   try {
@@ -218,8 +215,7 @@ export function assertProperty<T>(
       predicate(sample);
     } catch {
       const shrunk = tryShrink(sample, predicate);
-      const detail =
-        shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
+      const detail = shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
       assert.fail(
         `Property "${name}" failed (seed=0x${seed.toString(16)}, run=${i}): ${detail}\nCounterexample: ${JSON.stringify(shrunk.value)}`,
       );
@@ -242,8 +238,7 @@ export async function assertPropertyAsync<T>(
       await predicate(sample);
     } catch {
       const shrunk = await tryShrinkAsync(sample, predicate);
-      const detail =
-        shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
+      const detail = shrunk.error instanceof Error ? shrunk.error.message : String(shrunk.error);
       assert.fail(
         `Property "${name}" failed (seed=0x${seed.toString(16)}, run=${i}): ${detail}\nCounterexample: ${JSON.stringify(shrunk.value)}`,
       );

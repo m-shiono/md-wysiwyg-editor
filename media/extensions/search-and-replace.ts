@@ -1,7 +1,7 @@
-import { Extension } from "@tiptap/core";
-import { Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import type { Node as ProsemirrorNode } from "@tiptap/pm/model";
+import { Extension } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { Node as ProsemirrorNode } from '@tiptap/pm/model';
 
 export interface SearchMatch {
   from: number;
@@ -22,7 +22,7 @@ export interface SearchPluginState {
   query: SearchQuery | null;
 }
 
-export const searchPluginKey = new PluginKey<SearchPluginState>("searchAndReplace");
+export const searchPluginKey = new PluginKey<SearchPluginState>('searchAndReplace');
 
 /**
  * Advance regex.lastIndex by one full Unicode code point (2 UTF-16 code units
@@ -39,12 +39,12 @@ export function compileRegex(query: SearchQuery): RegExp | null {
   }
   let pattern = query.term;
   if (!query.useRegex) {
-    pattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
   if (query.matchWholeWord) {
     pattern = `\\b(?:${pattern})\\b`;
   }
-  const flags = query.matchCase ? "gu" : "gui";
+  const flags = query.matchCase ? 'gu' : 'gui';
   try {
     return new RegExp(pattern, flags);
   } catch {
@@ -52,10 +52,7 @@ export function compileRegex(query: SearchQuery): RegExp | null {
   }
 }
 
-export function findMatchesInDoc(
-  doc: ProsemirrorNode,
-  regex: RegExp | null,
-): SearchMatch[] {
+export function findMatchesInDoc(doc: ProsemirrorNode, regex: RegExp | null): SearchMatch[] {
   if (!regex) {
     return [];
   }
@@ -89,14 +86,14 @@ export function createDecorations(
   const decos = matches.map((m, index) => {
     const isCurrent = index === currentIndex;
     return Decoration.inline(m.from, m.to, {
-      class: isCurrent ? "find-highlight find-highlight-current" : "find-highlight",
+      class: isCurrent ? 'find-highlight find-highlight-current' : 'find-highlight',
     });
   });
   return DecorationSet.create(doc, decos);
 }
 
 export const SearchAndReplace = Extension.create({
-  name: "searchAndReplace",
+  name: 'searchAndReplace',
 
   addProseMirrorPlugins() {
     return [

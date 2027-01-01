@@ -55,7 +55,9 @@ function resolveCsvFromActiveTable(
   }
   const csvText = markdownTableToCsv(resolved.tableText);
   if (!csvText.trim()) {
-    void vscode.window.showWarningMessage('Selected content does not contain convertible table rows.');
+    void vscode.window.showWarningMessage(
+      'Selected content does not contain convertible table rows.',
+    );
     return undefined;
   }
   return { range: resolved.range, csvText };
@@ -80,141 +82,126 @@ export function registerTableCsvBacklogCommands(
 
   // 1. Convert CSV / TSV to Markdown Table
   disposables.push(
-    vscode.commands.registerCommand(
-      'md-wysiwyg-editor.convertCsvToMarkdownTable',
-      async () => {
-        const editor = getActiveTextEditorOrNotify();
-        if (!editor) {
-          return;
-        }
-
-        const selection = editor.selection;
-        const text = editor.document.getText(selection);
-        if (!text || text.trim().length === 0) {
-          void vscode.window.showWarningMessage(
-            'Please select CSV or TSV text to convert into a Markdown table.'
-          );
-          return;
-        }
-
-        const mdTable = csvToMarkdownTable(text);
-        if (!mdTable) {
-          void vscode.window.showErrorMessage('Failed to convert CSV/TSV to Markdown table.');
-          return;
-        }
-
-        await editor.edit((editBuilder) => {
-          editBuilder.replace(selection, mdTable);
-        });
+    vscode.commands.registerCommand('md-wysiwyg-editor.convertCsvToMarkdownTable', async () => {
+      const editor = getActiveTextEditorOrNotify();
+      if (!editor) {
+        return;
       }
-    )
+
+      const selection = editor.selection;
+      const text = editor.document.getText(selection);
+      if (!text || text.trim().length === 0) {
+        void vscode.window.showWarningMessage(
+          'Please select CSV or TSV text to convert into a Markdown table.',
+        );
+        return;
+      }
+
+      const mdTable = csvToMarkdownTable(text);
+      if (!mdTable) {
+        void vscode.window.showErrorMessage('Failed to convert CSV/TSV to Markdown table.');
+        return;
+      }
+
+      await editor.edit((editBuilder) => {
+        editBuilder.replace(selection, mdTable);
+      });
+    }),
   );
 
   // 2. Convert Markdown Table to CSV
   disposables.push(
-    vscode.commands.registerCommand(
-      'md-wysiwyg-editor.convertMarkdownTableToCsv',
-      async () => {
-        const editor = getActiveTextEditorOrNotify();
-        if (!editor) {
-          return;
-        }
-        const result = resolveCsvFromActiveTable(editor);
-        if (!result) {
-          return;
-        }
-        await editor.edit((editBuilder) => {
-          editBuilder.replace(result.range, result.csvText);
-        });
+    vscode.commands.registerCommand('md-wysiwyg-editor.convertMarkdownTableToCsv', async () => {
+      const editor = getActiveTextEditorOrNotify();
+      if (!editor) {
+        return;
       }
-    )
+      const result = resolveCsvFromActiveTable(editor);
+      if (!result) {
+        return;
+      }
+      await editor.edit((editBuilder) => {
+        editBuilder.replace(result.range, result.csvText);
+      });
+    }),
   );
 
   // 3. Copy Table as CSV
   disposables.push(
-    vscode.commands.registerCommand(
-      'md-wysiwyg-editor.copyTableAsCsv',
-      async () => {
-        const editor = getActiveTextEditorOrNotify();
-        if (!editor) {
-          return;
-        }
-        const result = resolveCsvFromActiveTable(editor);
-        if (!result) {
-          return;
-        }
-        await vscode.env.clipboard.writeText(result.csvText);
-        void vscode.window.showInformationMessage('Table copied as CSV');
+    vscode.commands.registerCommand('md-wysiwyg-editor.copyTableAsCsv', async () => {
+      const editor = getActiveTextEditorOrNotify();
+      if (!editor) {
+        return;
       }
-    )
+      const result = resolveCsvFromActiveTable(editor);
+      if (!result) {
+        return;
+      }
+      await vscode.env.clipboard.writeText(result.csvText);
+      void vscode.window.showInformationMessage('Table copied as CSV');
+    }),
   );
 
   // 4. Copy as Backlog Format (Selection, Table at cursor, or full document)
   disposables.push(
-    vscode.commands.registerCommand(
-      'md-wysiwyg-editor.copyAsBacklog',
-      async () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) {
-          const resolvedProvider = provider ?? getMarkdownEditorProvider();
-          const activeUri = resolvedProvider?.getActiveUri();
-          const openDoc = activeUri ? resolvedProvider?.getOpenDocument(activeUri) : undefined;
-          if (openDoc) {
-            const backlogText = markdownToBacklog(openDoc.markdownText);
-            await vscode.env.clipboard.writeText(backlogText);
-            void vscode.window.showInformationMessage('Copied as Backlog format');
-            return;
-          }
-          notifyIfCustomEditorActive(resolvedProvider);
+    vscode.commands.registerCommand('md-wysiwyg-editor.copyAsBacklog', async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!editor) {
+        const resolvedProvider = provider ?? getMarkdownEditorProvider();
+        const activeUri = resolvedProvider?.getActiveUri();
+        const openDoc = activeUri ? resolvedProvider?.getOpenDocument(activeUri) : undefined;
+        if (openDoc) {
+          const backlogText = markdownToBacklog(openDoc.markdownText);
+          await vscode.env.clipboard.writeText(backlogText);
+          void vscode.window.showInformationMessage('Copied as Backlog format');
           return;
         }
-
-        const document = editor.document;
-        const selection = editor.selection;
-
-        let backlogText: string;
-
-        if (!selection.isEmpty) {
-          const text = document.getText(selection);
-          backlogText = markdownToBacklog(text);
-        } else {
-          const offset = document.offsetAt(selection.active);
-          const block = findTableBlockAtCursor(document.getText(), offset);
-          if (block) {
-            backlogText = markdownTableToBacklogTable(block.tableText);
-          } else {
-            backlogText = markdownToBacklog(document.getText());
-          }
-        }
-
-        await vscode.env.clipboard.writeText(backlogText);
-        void vscode.window.showInformationMessage('Copied as Backlog format');
+        notifyIfCustomEditorActive(resolvedProvider);
+        return;
       }
-    )
+
+      const document = editor.document;
+      const selection = editor.selection;
+
+      let backlogText: string;
+
+      if (!selection.isEmpty) {
+        const text = document.getText(selection);
+        backlogText = markdownToBacklog(text);
+      } else {
+        const offset = document.offsetAt(selection.active);
+        const block = findTableBlockAtCursor(document.getText(), offset);
+        if (block) {
+          backlogText = markdownTableToBacklogTable(block.tableText);
+        } else {
+          backlogText = markdownToBacklog(document.getText());
+        }
+      }
+
+      await vscode.env.clipboard.writeText(backlogText);
+      void vscode.window.showInformationMessage('Copied as Backlog format');
+    }),
   );
 
   // 5. Paste Backlog as Markdown
   disposables.push(
-    vscode.commands.registerCommand(
-      'md-wysiwyg-editor.pasteBacklogAsMarkdown',
-      async () => {
-        const editor = getActiveTextEditorOrNotify();
-        if (!editor) {
-          return;
-        }
-
-        const clipText = await vscode.env.clipboard.readText();
-        if (!clipText || clipText.trim().length === 0) {
-          void vscode.window.showWarningMessage('Clipboard is empty.');
-          return;
-        }
-
-        const mdText = backlogToMarkdown(clipText);
-        await editor.edit((editBuilder) => {
-          editBuilder.replace(editor.selection, mdText);
-        });
+    vscode.commands.registerCommand('md-wysiwyg-editor.pasteBacklogAsMarkdown', async () => {
+      const editor = getActiveTextEditorOrNotify();
+      if (!editor) {
+        return;
       }
-    )
+
+      const clipText = await vscode.env.clipboard.readText();
+      if (!clipText || clipText.trim().length === 0) {
+        void vscode.window.showWarningMessage('Clipboard is empty.');
+        return;
+      }
+
+      const mdText = backlogToMarkdown(clipText);
+      await editor.edit((editBuilder) => {
+        editBuilder.replace(editor.selection, mdText);
+      });
+    }),
   );
 
   return disposables;

@@ -1,10 +1,8 @@
-
 /** Global Mermaid density — Default Markdown Preview / Mermaid default (~16px). */
 export const MERMAID_DENSITY_FONT_SIZE = '16px';
 
 /** Mermaid default theme label family (Default Preview parity). */
-const MERMAID_DENSITY_FONT_FAMILY =
-  '"trebuchet ms", verdana, arial, sans-serif';
+const MERMAID_DENSITY_FONT_FAMILY = '"trebuchet ms", verdana, arial, sans-serif';
 
 /**
  * Label line-height — must not inherit editor Preview body 1.6.
@@ -99,8 +97,9 @@ export function mapColorThemeKind(kind: number): ThemeKind {
   return 'light';
 }
 
-export function buildThemeUpdatedMessage(
-  kind: ThemeKind,
-): { type: 'themeUpdated'; kind: ThemeKind } {
+export function buildThemeUpdatedMessage(kind: ThemeKind): {
+  type: 'themeUpdated';
+  kind: ThemeKind;
+} {
   return { type: 'themeUpdated', kind };
 }

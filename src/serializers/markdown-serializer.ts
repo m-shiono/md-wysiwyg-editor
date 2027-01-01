@@ -1,11 +1,29 @@
-import type { Root, Content, PhrasingContent, Table, TableCell, TableRow, Html, Code, BlockContent, List, ListItem } from 'mdast';
+import type {
+  Root,
+  Content,
+  PhrasingContent,
+  Table,
+  TableCell,
+  TableRow,
+  Html,
+  Code,
+  BlockContent,
+  List,
+  ListItem,
+} from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmTableFromMarkdown, gfmTableToMarkdown } from 'mdast-util-gfm-table';
 import { gfmTable } from 'micromark-extension-gfm-table';
 import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough';
-import { gfmStrikethroughFromMarkdown, gfmStrikethroughToMarkdown } from 'mdast-util-gfm-strikethrough';
+import {
+  gfmStrikethroughFromMarkdown,
+  gfmStrikethroughToMarkdown,
+} from 'mdast-util-gfm-strikethrough';
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
-import { gfmTaskListItemFromMarkdown, gfmTaskListItemToMarkdown } from 'mdast-util-gfm-task-list-item';
+import {
+  gfmTaskListItemFromMarkdown,
+  gfmTaskListItemToMarkdown,
+} from 'mdast-util-gfm-task-list-item';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import {
   decodeBasicHtmlEntities,
@@ -169,10 +187,7 @@ export function parseMarkdown(markdown: string): TipTapDoc {
 }
 
 /** Serialize TipTap document model to deterministic Markdown. */
-export function serializeMarkdown(
-  doc: TipTapDoc,
-  options?: Partial<SerializeOptions>,
-): string {
+export function serializeMarkdown(doc: TipTapDoc, options?: Partial<SerializeOptions>): string {
   if (serializeFailureMock) {
     throw new Error('Serialize failure (mocked)');
   }
@@ -183,9 +198,7 @@ export function serializeMarkdown(
       ? String((doc.content[0].attrs?.text as string | undefined) ?? '')
       : null;
   const bodyDoc: TipTapDoc =
-    leadingFrontmatter !== null
-      ? { type: 'doc', content: doc.content.slice(1) }
-      : doc;
+    leadingFrontmatter !== null ? { type: 'doc', content: doc.content.slice(1) } : doc;
   // Raw blocks skip Markdown generation and normalization: placeholders (NUL cannot
   // occur in a document) are swapped back for the original text afterwards.
   const rawBlocks: string[] = [];
@@ -287,10 +300,7 @@ function normalizeOutput(text: string): string {
   return normalizeOutsideFences(text.replace(/\r\n/g, '\n')).trimEnd() + '\n';
 }
 
-function extractTopLevelGfmTableSource(
-  parseSource: string,
-  node: Table,
-): string | undefined {
+function extractTopLevelGfmTableSource(parseSource: string, node: Table): string | undefined {
   const startOffset = node.position?.start?.offset;
   const endOffset = node.position?.end?.offset;
   const startColumn = node.position?.start?.column;
@@ -350,7 +360,11 @@ function mdastToTipTap(
     for (const child of node.children) {
       const start = child.position?.start.offset;
       const end = child.position?.end.offset;
-      if (start !== undefined && end !== undefined && needsRawPreservation(child, context.parseSource)) {
+      if (
+        start !== undefined &&
+        end !== undefined &&
+        needsRawPreservation(child, context.parseSource)
+      ) {
         const from = raw?.start ?? context.parseSource.lastIndexOf('\n', start) + 1;
         const text = context.parseSource.slice(from, end).replace(/\r\n/g, '\n');
         if (raw) {
@@ -824,7 +838,10 @@ function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
     for (const row of rows) {
       for (let cIdx = 0; cIdx < (row.content?.length ?? 0); cIdx++) {
         const cell = row.content![cIdx];
-        const align = (cell.attrs?.textAlign as 'left' | 'center' | 'right' | null | undefined) ?? colAlignments[cIdx] ?? null;
+        const align =
+          (cell.attrs?.textAlign as 'left' | 'center' | 'right' | null | undefined) ??
+          colAlignments[cIdx] ??
+          null;
         if (align) {
           cell.attrs = { ...cell.attrs, textAlign: align };
         }
@@ -843,7 +860,8 @@ function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
 type TipTapMark = { type: string; attrs?: Record<string, unknown> };
 
 function parseInlineHtmlToTipTap(html: string): TipTapNode[] {
-  const tokenRe = /<(\/?)(strong|b|em|i|del|s|code|a|br)\b((?:"[^"]*"|'[^']*'|[^'">])*)>|(<[^>]+>)/gi;
+  const tokenRe =
+    /<(\/?)(strong|b|em|i|del|s|code|a|br)\b((?:"[^"]*"|'[^']*'|[^'">])*)>|(<[^>]+>)/gi;
   const markStack: TipTapMark[] = [];
   const out: TipTapNode[] = [];
   let cursor = 0;
@@ -1001,7 +1019,8 @@ function tipTapNodeToMdast(node: TipTapNode): Content | undefined {
     case 'heading':
       return {
         type: 'heading',
-        depth: Math.min(6, Math.max(1, (node.attrs?.level as number) ?? 1)) as 1 | 2 | 3 | 4 | 5 | 6,
+        depth: Math.min(6, Math.max(1, (node.attrs?.level as number) ?? 1)) as
+          1 | 2 | 3 | 4 | 5 | 6,
         children: tipTapPhrasingToMdast(node.content ?? []),
       };
     case 'paragraph':
@@ -1105,9 +1124,7 @@ function tipTapImageToMdastPhrasing(node: TipTapNode): PhrasingContent {
       ? node.attrs.width.trim()
       : null;
   const align =
-    node.attrs?.align === 'left' ||
-    node.attrs?.align === 'center' ||
-    node.attrs?.align === 'right'
+    node.attrs?.align === 'left' || node.attrs?.align === 'center' || node.attrs?.align === 'right'
       ? node.attrs.align
       : null;
   if (width || align) {
@@ -1193,9 +1210,7 @@ function tipTapPhrasingToMdast(nodes: TipTapNode[]): PhrasingContent[] {
   return result;
 }
 
-function extractTableColumnAlignments(
-  node: TipTapNode,
-): Array<'left' | 'center' | 'right' | null> {
+function extractTableColumnAlignments(node: TipTapNode): Array<'left' | 'center' | 'right' | null> {
   const rows = node.content ?? [];
   const colCount = Math.max(...rows.map((r) => r.content?.length ?? 0), 0);
   const aligns: Array<'left' | 'center' | 'right' | null> = new Array(colCount).fill(null);
@@ -1269,10 +1284,7 @@ function tableToHtmlBlock(node: TipTapNode): Html {
 }
 
 function escapeHtmlText(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function extractInlineNodesHtml(nodes: TipTapNode[] | undefined): string {

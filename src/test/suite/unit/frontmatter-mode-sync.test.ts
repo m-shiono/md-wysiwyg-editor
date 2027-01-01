@@ -9,7 +9,7 @@ suite('frontmatter mode-sync (Webview contract)', () => {
       'flush helper must exist',
     );
     assert.ok(
-      /previousMode === "markdown" && mode !== "markdown"/.test(src),
+      /previousMode === 'markdown' && mode !== 'markdown'/.test(src),
       'setModeUi must flush when leaving markdown',
     );
     assert.ok(
@@ -17,7 +17,7 @@ suite('frontmatter mode-sync (Webview contract)', () => {
       'flush must be invoked from setModeUi',
     );
     assert.ok(
-      src.includes('node.type.name !== "frontmatter"'),
+      src.includes("node.type.name !== 'frontmatter'"),
       'flush must sync every frontmatter node from DOM',
     );
   });

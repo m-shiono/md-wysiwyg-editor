@@ -94,8 +94,7 @@ async function openProviderWithJsdom(
   vscodeExt.setMockFile(uri, initialMarkdown);
   const ctx = vscodeExt.createMockExtensionContext(process.cwd());
   vscodeExt.setMockConfiguration('md-wysiwyg-editor', {
-    defaultMode:
-      editorMode === 'raw' ? 'source' : editorMode === 'preview' ? 'preview' : 'visual',
+    defaultMode: editorMode === 'raw' ? 'source' : editorMode === 'preview' ? 'preview' : 'visual',
   });
   if (readonly) {
     await ctx.workspaceState.update(`readonly:${uri.toString()}`, true);
@@ -175,7 +174,9 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
   });
 
   test('TC-SBF-001: package.json registers find/replace/copy commands, scoped keybindings, all 20 activationEvents, and #mode-toolbar has no find button', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')) as {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
+    ) as {
       activationEvents?: string[];
       contributes?: {
         commands?: Array<{ command: string; title?: string; category?: string }>;
@@ -184,7 +185,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     };
 
     const commands = pkg.contributes?.commands ?? [];
-    assert.strictEqual(commands.length, 20, `Expected 20 contributed commands, got ${commands.length}`);
+    assert.strictEqual(
+      commands.length,
+      20,
+      `Expected 20 contributed commands, got ${commands.length}`,
+    );
 
     const findCmd = commands.find((c) => c.command === 'md-wysiwyg-editor.find');
     const replaceCmd = commands.find((c) => c.command === 'md-wysiwyg-editor.replace');
@@ -205,7 +210,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     }
 
     const keybindings = pkg.contributes?.keybindings ?? [];
-    assert.strictEqual(keybindings.length, 3, `Expected exactly 3 keybindings, got ${keybindings.length}`);
+    assert.strictEqual(
+      keybindings.length,
+      3,
+      `Expected exactly 3 keybindings, got ${keybindings.length}`,
+    );
 
     const findKb = keybindings.find((k) => k.command === 'md-wysiwyg-editor.find');
     const replaceKb = keybindings.find((k) => k.command === 'md-wysiwyg-editor.replace');
@@ -330,7 +339,10 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
     try {
       const registered = await vscode.commands.getCommands();
       assert.ok(registered.includes('md-wysiwyg-editor.find'), 'find command must be registered');
-      assert.ok(registered.includes('md-wysiwyg-editor.replace'), 'replace command must be registered');
+      assert.ok(
+        registered.includes('md-wysiwyg-editor.replace'),
+        'replace command must be registered',
+      );
       const provider = getMarkdownEditorProvider()!;
 
       // 1. No panels open
@@ -339,7 +351,8 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
         await vscode.commands.executeCommand('md-wysiwyg-editor.replace');
       });
       assert.strictEqual(
-        vscodeExt.getRecordedMessages().filter((m) => m.level === 'error' || m.level === 'warn').length,
+        vscodeExt.getRecordedMessages().filter((m) => m.level === 'error' || m.level === 'warn')
+          .length,
         0,
       );
 
@@ -375,7 +388,8 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       });
       assert.strictEqual(panel.webview.postedMessages.length, 0);
       assert.strictEqual(
-        vscodeExt.getRecordedMessages().filter((m) => m.level === 'error' || m.level === 'warn').length,
+        vscodeExt.getRecordedMessages().filter((m) => m.level === 'error' || m.level === 'warn')
+          .length,
         0,
       );
     } finally {
@@ -404,7 +418,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       tiptap.commands.setTextSelection({ from: 8, to: 18 }); // "targetWord"
       harness.sendHostMessage({ type: 'openFind', showReplace: false });
 
-      assert.strictEqual(widget.classList.contains('hidden'), false, 'Visual openFind must show #find-widget');
+      assert.strictEqual(
+        widget.classList.contains('hidden'),
+        false,
+        'Visual openFind must show #find-widget',
+      );
       assert.strictEqual(harness.document.activeElement, findInput, '#find-input must be focused');
       assert.strictEqual(findInput.value, 'targetWord');
       assert.strictEqual(countEl.textContent, '1 of 2');
@@ -425,7 +443,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       rawTextarea.setSelectionRange?.(7, 17);
 
       harness.sendHostMessage({ type: 'openFind', showReplace: false });
-      assert.strictEqual(widget.classList.contains('hidden'), false, 'Source openFind must show #find-widget');
+      assert.strictEqual(
+        widget.classList.contains('hidden'),
+        false,
+        'Source openFind must show #find-widget',
+      );
       assert.strictEqual(harness.document.activeElement, findInput);
       assert.strictEqual(findInput.value, 'targetWord');
       assert.strictEqual(countEl.textContent, '1 of 2');
@@ -516,14 +538,20 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
 
   test('TC-SBF-007: Cmd/Ctrl+F opens #find-widget from unfocused body and chrome targets across all modes', async () => {
     const uri = vscode.Uri.file('/tmp/sbf-007.md');
-    const { harness, panel } = await openProviderWithJsdom(uri, '# Heading\n\nBody text\n', 'markdown', false);
+    const { harness, panel } = await openProviderWithJsdom(
+      uri,
+      '# Heading\n\nBody text\n',
+      'markdown',
+      false,
+    );
     try {
       const widget = harness.document.getElementById('find-widget')!;
       const findInput = harness.document.getElementById('find-input')!;
 
       const visualTargets = [
         harness.document.body,
-        (harness.document as unknown as { documentElement: typeof harness.document.body }).documentElement,
+        (harness.document as unknown as { documentElement: typeof harness.document.body })
+          .documentElement,
         harness.document.getElementById('mode-toolbar')!,
         harness.document.getElementById('editor-workspace')!,
         harness.document.getElementById('outline-panel')!,
@@ -531,13 +559,21 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
 
       for (const target of visualTargets) {
         const cmdEv = harness.dispatchKeydown(target, { key: 'f', metaKey: true });
-        assert.strictEqual(cmdEv.defaultPrevented, true, `Cmd+F must be prevented on #${target.id || target.tagName}`);
+        assert.strictEqual(
+          cmdEv.defaultPrevented,
+          true,
+          `Cmd+F must be prevented on #${target.id || target.tagName}`,
+        );
         assert.strictEqual(widget.classList.contains('hidden'), false);
         assert.strictEqual(harness.document.activeElement, findInput);
         harness.dispatchKeydown(findInput, { key: 'Escape' });
 
         const ctrlEv = harness.dispatchKeydown(target, { key: 'f', ctrlKey: true });
-        assert.strictEqual(ctrlEv.defaultPrevented, true, `Ctrl+F must be prevented on #${target.id || target.tagName}`);
+        assert.strictEqual(
+          ctrlEv.defaultPrevented,
+          true,
+          `Ctrl+F must be prevented on #${target.id || target.tagName}`,
+        );
         assert.strictEqual(widget.classList.contains('hidden'), false);
         harness.dispatchKeydown(findInput, { key: 'Escape' });
       }
@@ -545,27 +581,39 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       // Raw container
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'raw' });
       const rawContainer = harness.document.getElementById('raw-editor-container')!;
-      assert.strictEqual(harness.dispatchKeydown(rawContainer, { key: 'f', ctrlKey: true }).defaultPrevented, true);
+      assert.strictEqual(
+        harness.dispatchKeydown(rawContainer, { key: 'f', ctrlKey: true }).defaultPrevented,
+        true,
+      );
       assert.strictEqual(widget.classList.contains('hidden'), false);
       harness.dispatchKeydown(findInput, { key: 'Escape' });
 
       // Preview TipTap RO & Marp root
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'preview' });
       const previewEditor = harness.document.getElementById('editor')!;
-      assert.strictEqual(harness.dispatchKeydown(previewEditor, { key: 'f', metaKey: true }).defaultPrevented, true);
+      assert.strictEqual(
+        harness.dispatchKeydown(previewEditor, { key: 'f', metaKey: true }).defaultPrevented,
+        true,
+      );
       assert.strictEqual(widget.classList.contains('hidden'), false);
       harness.dispatchKeydown(findInput, { key: 'Escape' });
 
       harness.sendHostMessage({ type: 'previewMarpHtml', html: '<section><p>Marp</p></section>' });
       const marpRoot = harness.document.getElementById('preview-marp-root')!;
-      assert.strictEqual(harness.dispatchKeydown(marpRoot, { key: 'f', ctrlKey: true }).defaultPrevented, true);
+      assert.strictEqual(
+        harness.dispatchKeydown(marpRoot, { key: 'f', ctrlKey: true }).defaultPrevented,
+        true,
+      );
       assert.strictEqual(widget.classList.contains('hidden'), false);
       harness.dispatchKeydown(findInput, { key: 'Escape' });
 
       // Readonly Visual
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'markdown' });
       harness.sendHostMessage({ type: 'readonlyChanged', readonly: true });
-      assert.strictEqual(harness.dispatchKeydown(previewEditor, { key: 'f', metaKey: true }).defaultPrevented, true);
+      assert.strictEqual(
+        harness.dispatchKeydown(previewEditor, { key: 'f', metaKey: true }).defaultPrevented,
+        true,
+      );
       assert.strictEqual(widget.classList.contains('hidden'), false);
     } finally {
       harness.dispose();
@@ -620,7 +668,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
           metaKey: true,
           altKey: true,
         });
-        assert.strictEqual(optSpecial.defaultPrevented, true, 'Opt+Cmd+F ("ƒ") must preventDefault');
+        assert.strictEqual(
+          optSpecial.defaultPrevented,
+          true,
+          'Opt+Cmd+F ("ƒ") must preventDefault',
+        );
         assert.strictEqual(widget.classList.contains('hidden'), false);
         assert.strictEqual(replaceRow.classList.contains('hidden'), false);
         harness.dispatchKeydown(findInput, { key: 'Escape' });
@@ -696,7 +748,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       linkBar.classList.remove('hidden');
       linkInput.focus();
       harness.dispatchKeydown(linkInput, { key: 'f', metaKey: true });
-      assert.notStrictEqual(harness.document.activeElement, findInput, 'Must not steal focus from #link-url-input');
+      assert.notStrictEqual(
+        harness.document.activeElement,
+        findInput,
+        'Must not steal focus from #link-url-input',
+      );
       assert.strictEqual(findWidget.classList.contains('hidden'), true);
       linkBar.classList.add('hidden');
 
@@ -705,8 +761,17 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       const imageAltInput = harness.document.getElementById('image-alt-input')!;
       imagePopover.classList.remove('hidden');
       imageAltInput.focus();
-      harness.dispatchKeydown(imageAltInput, { key: 'ƒ', code: 'KeyF', metaKey: true, altKey: true });
-      assert.notStrictEqual(harness.document.activeElement, findInput, 'Must not steal focus from #image-alt-input');
+      harness.dispatchKeydown(imageAltInput, {
+        key: 'ƒ',
+        code: 'KeyF',
+        metaKey: true,
+        altKey: true,
+      });
+      assert.notStrictEqual(
+        harness.document.activeElement,
+        findInput,
+        'Must not steal focus from #image-alt-input',
+      );
       assert.strictEqual(findWidget.classList.contains('hidden'), true);
       imagePopover.classList.add('hidden');
 
@@ -726,7 +791,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       lightbox.classList.remove('hidden');
 
       harness.dispatchKeydown(harness.document.body, { key: 'Escape' });
-      assert.strictEqual(lightbox.classList.contains('hidden'), true, '1st Escape must close #image-lightbox first');
+      assert.strictEqual(
+        lightbox.classList.contains('hidden'),
+        true,
+        '1st Escape must close #image-lightbox first',
+      );
       assert.strictEqual(
         findWidget.classList.contains('hidden'),
         false,
@@ -734,7 +803,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       );
 
       harness.dispatchKeydown(harness.document.body, { key: 'Escape' });
-      assert.strictEqual(findWidget.classList.contains('hidden'), true, '2nd Escape closes #find-widget');
+      assert.strictEqual(
+        findWidget.classList.contains('hidden'),
+        true,
+        '2nd Escape closes #find-widget',
+      );
     } finally {
       harness.dispose();
     }
@@ -750,8 +823,14 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
         harness.document.getElementById('editor-workspace')!,
         harness.document.getElementById('editor')!,
       ]) {
-        assert.strictEqual(harness.dispatchKeydown(target, { key: 'k', metaKey: true }).defaultPrevented, false);
-        assert.strictEqual(harness.dispatchKeydown(target, { key: 'k', ctrlKey: true }).defaultPrevented, false);
+        assert.strictEqual(
+          harness.dispatchKeydown(target, { key: 'k', metaKey: true }).defaultPrevented,
+          false,
+        );
+        assert.strictEqual(
+          harness.dispatchKeydown(target, { key: 'k', ctrlKey: true }).defaultPrevented,
+          false,
+        );
       }
 
       harness.sendHostMessage({ type: 'modeChanged', editorMode: 'raw' });
@@ -1242,7 +1321,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
         harness.document.querySelector('[data-action="find-prev"]')!.click();
         harness.dispatchKeydown(harness.document.getElementById('find-input')!, { key: 'Escape' });
         await flushBridge();
-        assert.strictEqual(doc.isDirty, false, `Search-only in ${mode} must keep isDirty === false`);
+        assert.strictEqual(
+          doc.isDirty,
+          false,
+          `Search-only in ${mode} must keep isDirty === false`,
+        );
       }
 
       // 2. Visual replaceAll() -> single Undo reverts all 3 occurrences
@@ -1260,7 +1343,11 @@ suite('search-broken-fix Tests (TC-SBF-001 to TC-SBF-019)', () => {
       await flushBridge();
 
       assert.strictEqual(getTipTap(harness).state.doc.textContent, initial);
-      assert.strictEqual(doc.isDirty, false, 'Single Undo after replaceAll must restore all 3 matches');
+      assert.strictEqual(
+        doc.isDirty,
+        false,
+        'Single Undo after replaceAll must restore all 3 matches',
+      );
     } finally {
       harness.dispose();
       panel.dispose();

@@ -1,8 +1,16 @@
 import * as vscode from 'vscode';
 import { escapeHtml } from '../utils/sanitize';
 import { logError } from '../utils/logger';
-import { NO_MARP_MESSAGE, buildMarpRenderOptions, renderMarpPreviewFragment } from '../utils/marp-render';
-import { createWebviewUriResolver, getAllowedImageRoots, rewriteImageUrisInHtml } from '../utils/image-uri-rewrite';
+import {
+  NO_MARP_MESSAGE,
+  buildMarpRenderOptions,
+  renderMarpPreviewFragment,
+} from '../utils/marp-render';
+import {
+  createWebviewUriResolver,
+  getAllowedImageRoots,
+  rewriteImageUrisInHtml,
+} from '../utils/image-uri-rewrite';
 import { getMarkdownEditorProvider } from '../utils/extension-hooks';
 import { getDocumentText } from './export-document';
 import type { MarkdownEditorProvider } from '../providers/markdown-editor-provider';
@@ -143,7 +151,9 @@ export function registerMarpPreviewCommand(
       await manager.show(uri, content);
     } catch (error) {
       logError('Failed to open Marp preview', error);
-      void vscode.window.showErrorMessage(`Failed to open Marp preview: ${uri.fsPath || uri.toString()}`);
+      void vscode.window.showErrorMessage(
+        `Failed to open Marp preview: ${uri.fsPath || uri.toString()}`,
+      );
     }
   };
 

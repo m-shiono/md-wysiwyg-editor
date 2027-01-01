@@ -6,10 +6,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseMarkdown, serializeMarkdown } from '../../../serializers/markdown-serializer';
-import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { mountJsdomGlobals } from '../../helpers/webview-jsdom-harness';
 
 /** flowchart 相当: foreignObject 内 XHTML ラベル */
@@ -50,7 +47,10 @@ const XSS_LABEL_SVG = [
  * build-agent should export sanitizeMermaidSvg from src/utils/mermaid-sanitize.ts (or out/utils/mermaid-sanitize.js).
  */
 function loadDirectSanitizeMermaidSvg(): (svg: string) => string {
-  const fromUtils = getUtilExport<(svg: string) => string>('mermaid-sanitize', 'sanitizeMermaidSvg');
+  const fromUtils = getUtilExport<(svg: string) => string>(
+    'mermaid-sanitize',
+    'sanitizeMermaidSvg',
+  );
   if (fromUtils) {
     return fromUtils;
   }
@@ -127,7 +127,10 @@ suite('mermaid-contrast-readable', () => {
       '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="120" height="50"><div xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel">Nested <strong>Label</strong></span></div></foreignObject></svg>';
     const sanitized = runDirectSanitize(nestedSvg);
     assert.ok(/<foreignObject/i.test(sanitized), 'foreignObject must remain');
-    assert.ok(/Nested/.test(sanitized) && /Label/.test(sanitized), 'nested XHTML label must remain');
+    assert.ok(
+      /Nested/.test(sanitized) && /Label/.test(sanitized),
+      'nested XHTML label must remain',
+    );
   });
 
   test('TC-003 / TC-I31-022: direct sanitizeMermaidSvg removes script and on* while keeping safe label', () => {
@@ -159,7 +162,10 @@ suite('mermaid-contrast-readable', () => {
         `kind ${kind}: themeVariables.fontSize must be '16px' (mermaid-display-density)`,
       );
       for (const value of Object.values(config.themeVariables ?? {})) {
-        assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+        assert.ok(
+          !value.includes('var(--vscode-'),
+          `themeVariables must not use var(--vscode-*): ${value}`,
+        );
       }
     }
   });
@@ -195,7 +201,10 @@ suite('mermaid-contrast-readable', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -204,7 +213,10 @@ suite('mermaid-contrast-readable', () => {
     assert.doesNotThrow(() => {
       sanitized = runDirectSanitize(EMPTY_FOREIGN_OBJECT_SVG);
     });
-    assert.ok(/foreignObject/i.test(sanitized) || sanitized.length >= 0, 'must complete without crash');
+    assert.ok(
+      /foreignObject/i.test(sanitized) || sanitized.length >= 0,
+      'must complete without crash',
+    );
   });
 
   test('TC-009 / TC-I31-022: TC-152 foreignObject-preserving sanitize contract holds directly', () => {
@@ -243,7 +255,10 @@ suite('mermaid-contrast-readable', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 

@@ -1,24 +1,18 @@
-import { Editor, Extension, Node as TipTapNode, type JSONContent } from "@tiptap/core";
-import StarterKit from "@tiptap/starter-kit";
-import Link from "@tiptap/extension-link";
-import { Table } from "@tiptap/extension-table";
-import TableRow from "@tiptap/extension-table-row";
-import TableCell from "@tiptap/extension-table-cell";
-import TableHeader from "@tiptap/extension-table-header";
-import TaskList from "@tiptap/extension-task-list";
-import TaskItem from "@tiptap/extension-task-item";
-import Strike from "@tiptap/extension-strike";
-import Blockquote from "@tiptap/extension-blockquote";
-import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
-import Image from "@tiptap/extension-image";
-import {
-  UndoGroupTracker,
-  type UndoInputEvent,
-} from "../src/utils/undo-grouping";
-import {
-  computeLineColumnFromOffset,
-  estimateVisualLineNumber,
-} from "../src/utils/document-stats";
+import { Editor, Extension, Node as TipTapNode, type JSONContent } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import Link from '@tiptap/extension-link';
+import { Table } from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Strike from '@tiptap/extension-strike';
+import Blockquote from '@tiptap/extension-blockquote';
+import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import Image from '@tiptap/extension-image';
+import { UndoGroupTracker, type UndoInputEvent } from '../src/utils/undo-grouping';
+import { computeLineColumnFromOffset, estimateVisualLineNumber } from '../src/utils/document-stats';
 import {
   extractOutlineHeadings,
   findLineStartOffset,
@@ -30,15 +24,19 @@ import {
   toggleFormatting,
   handleSmartUrlPaste,
   type OutlineHeadingItem,
-} from "../src/utils/editor-assist";
-import { escapeHtml, sanitizeCss } from "../src/utils/sanitize";
-import { classifyLinkHref } from "../src/utils/link-navigation";
+} from '../src/utils/editor-assist';
+import { escapeHtml, sanitizeCss } from '../src/utils/sanitize';
+import { classifyLinkHref } from '../src/utils/link-navigation';
 import {
   detectSlashTrigger,
   filterSlashCommands,
   type SlashCommandItem,
-} from "../src/utils/slash-commands";
-import type { EditorMode, EditorSelectionSnapshot, WebviewOutboundMessage } from "../src/webviews/messages";
+} from '../src/utils/slash-commands';
+import type {
+  EditorMode,
+  EditorSelectionSnapshot,
+  WebviewOutboundMessage,
+} from '../src/webviews/messages';
 import {
   applyImageSizePreset,
   toggleImageAlign,
@@ -46,13 +44,13 @@ import {
   shouldOpenLightbox,
   shouldCloseLightbox,
   type Align as ImageAlign,
-} from "../src/utils/image-operations";
-import { common, createLowlight } from "lowlight";
-import type mermaid from "mermaid";
+} from '../src/utils/image-operations';
+import { common, createLowlight } from 'lowlight';
+import type mermaid from 'mermaid';
 type MermaidApi = typeof mermaid;
-import DOMPurify from "dompurify";
-import katex from "katex";
-import { sanitizeMermaidSvg } from "../src/utils/mermaid-sanitize";
+import DOMPurify from 'dompurify';
+import katex from 'katex';
+import { sanitizeMermaidSvg } from '../src/utils/mermaid-sanitize';
 import {
   buildMermaidRenderSource,
   buildMermaidThemeConfig,
@@ -60,31 +58,28 @@ import {
   MERMAID_DENSITY_FONT_SIZE,
   registerMermaidThemeRuntime,
   type MermaidThemeConfig,
-} from "../src/utils/mermaid-theme";
+} from '../src/utils/mermaid-theme';
 import {
   buildPreviewTypographyCssText,
   PREVIEW_TYPOGRAPHY_STYLE_ID,
   resolvePreviewTypography,
   type PreviewTypographyConfig,
-} from "../src/utils/preview-typography";
-import { SearchAndReplace } from "./extensions/search-and-replace";
-import {
-  ListKeymap,
-  shouldDelegateToTextPaste,
-} from "../src/utils/list-keymap";
+} from '../src/utils/preview-typography';
+import { SearchAndReplace } from './extensions/search-and-replace';
+import { ListKeymap, shouldDelegateToTextPaste } from '../src/utils/list-keymap';
 import {
   FindWidget,
   RawSearchAdapter,
   TipTapSearchAdapter,
   MarpSearchAdapter,
-} from "./find-widget";
+} from './find-widget';
 import {
   navigateTable,
   normalizeTablePipeAlignment,
   type TablePipeAlignment,
-} from "../src/utils/table-formatter";
-import { TextSelection } from "@tiptap/pm/state";
-import { fixTables } from "@tiptap/pm/tables";
+} from '../src/utils/table-formatter';
+import { TextSelection } from '@tiptap/pm/state';
+import { fixTables } from '@tiptap/pm/tables';
 import {
   setColumnAlignment,
   moveTableRow,
@@ -93,14 +88,14 @@ import {
   inferTableFormat,
   type ColumnAlignment,
   type TipTapNodeLike,
-} from "../src/utils/table-convert";
+} from '../src/utils/table-convert';
 import {
   shouldTriggerSmartTablePaste,
   convertSmartPasteToMarkdown,
   convertSmartPasteToTipTapTable,
-} from "../src/utils/csv-converter";
+} from '../src/utils/csv-converter';
 
-const MERMAID_MEASURE_FONT_STYLE_ID = "mermaid-density-measure-font";
+const MERMAID_MEASURE_FONT_STYLE_ID = 'mermaid-density-measure-font';
 
 /** AD-004: Strike 既定 Mod-Shift-s は Save All と衝突するため無効化。 */
 const StrikeWithoutShortcut = Strike.extend({
@@ -127,32 +122,28 @@ const RichImage = Image.extend({
       width: {
         default: null,
         parseHTML: (element: HTMLElement) =>
-          element.getAttribute("width") ||
-          element.getAttribute("data-width") ||
-          null,
+          element.getAttribute('width') || element.getAttribute('data-width') || null,
         renderHTML: (attributes: Record<string, unknown>) => {
           if (!attributes.width) {
             return {};
           }
           return {
             width: attributes.width,
-            "data-width": attributes.width,
+            'data-width': attributes.width,
           };
         },
       },
       align: {
         default: null,
         parseHTML: (element: HTMLElement) =>
-          element.getAttribute("align") ||
-          element.getAttribute("data-align") ||
-          null,
+          element.getAttribute('align') || element.getAttribute('data-align') || null,
         renderHTML: (attributes: Record<string, unknown>) => {
           if (!attributes.align) {
             return {};
           }
           return {
             align: attributes.align,
-            "data-align": attributes.align,
+            'data-align': attributes.align,
           };
         },
       },
@@ -166,7 +157,7 @@ declare function acquireVsCodeApi(): {
   setState(state: unknown): void;
 };
 
-type TableFormat = "gfm" | "html";
+type TableFormat = 'gfm' | 'html';
 
 type TableContext = {
   inTable: boolean;
@@ -194,21 +185,18 @@ const mermaidRerenderCallbacks = new Set<() => void>();
 const mermaidFitCallbacks = new Set<() => void>();
 let mermaidThemeRerenderTimer: ReturnType<typeof setTimeout> | undefined;
 const plantUmlTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const plantUmlCallbacks = new Map<
-  string,
-  (svg: string, available: boolean) => void
->();
+const plantUmlCallbacks = new Map<string, (svg: string, available: boolean) => void>();
 /** ELK ローダは初回 layout:elk 要求時のみ動的 import（AD-007）。 */
 let elkLayoutRegisterPromise: Promise<void> | undefined;
 
 function getOrCreateNonceStyle(id: string): HTMLStyleElement {
   let styleEl = document.getElementById(id) as HTMLStyleElement | null;
   if (!styleEl) {
-    styleEl = document.createElement("style");
+    styleEl = document.createElement('style');
     styleEl.id = id;
-    const nonce = document.body?.getAttribute("data-csp-nonce") ?? "";
+    const nonce = document.body?.getAttribute('data-csp-nonce') ?? '';
     if (nonce) {
-      styleEl.setAttribute("nonce", nonce);
+      styleEl.setAttribute('nonce', nonce);
     }
     document.head.appendChild(styleEl);
   }
@@ -239,19 +227,16 @@ function ensureMermaidMeasureFontCss(): void {
     `  margin: 0 !important;`,
     `  padding: 0 !important;`,
     `}`,
-  ].join("\n");
+  ].join('\n');
 }
 
 function sourceRequestsElkLayout(source: string): boolean {
-  return (
-    /(?:^|[\s,{])layout\s*:\s*['"]?elk\b/i.test(source) ||
-    /flowchart-elk/i.test(source)
-  );
+  return /(?:^|[\s,{])layout\s*:\s*['"]?elk\b/i.test(source) || /flowchart-elk/i.test(source);
 }
 
 let mermaidInstance: MermaidApi | undefined;
 let mermaidLoadPromise: Promise<MermaidApi> | undefined;
-let latestMermaidThemeConfig: MermaidThemeConfig = buildMermaidThemeConfig("dark");
+let latestMermaidThemeConfig: MermaidThemeConfig = buildMermaidThemeConfig('dark');
 
 /**
  * Global sequential queue for mermaid.render calls.
@@ -277,16 +262,13 @@ function queueMermaidRender<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-function applyMermaidThemeToInstance(
-  mermaid: MermaidApi,
-  config: MermaidThemeConfig,
-): void {
+function applyMermaidThemeToInstance(mermaid: MermaidApi, config: MermaidThemeConfig): void {
   try {
     mermaid.initialize({
       startOnLoad: false,
       theme: config.theme as any,
       themeVariables: config.themeVariables,
-      securityLevel: "strict",
+      securityLevel: 'strict',
       suppressErrorRendering: true,
       // Default-like hug→wrap (stock Mermaid defaults; explicit for contract)
       flowchart: {
@@ -296,7 +278,7 @@ function applyMermaidThemeToInstance(
       },
     });
   } catch (err) {
-    console.error("Mermaid initialization failed:", err);
+    console.error('Mermaid initialization failed:', err);
   }
 }
 
@@ -307,12 +289,11 @@ async function getMermaid(): Promise<MermaidApi> {
   if (!mermaidLoadPromise) {
     mermaidLoadPromise = (async () => {
       try {
-        const chunkUri = document.body?.getAttribute("data-mermaid-chunk-uri");
+        const chunkUri = document.body?.getAttribute('data-mermaid-chunk-uri');
         const mod = chunkUri
           ? await import(/* webpackIgnore: true */ chunkUri)
-          : await import("mermaid");
-        const m =
-          (mod as { default?: MermaidApi }).default ?? (mod as MermaidApi);
+          : await import('mermaid');
+        const m = (mod as { default?: MermaidApi }).default ?? (mod as MermaidApi);
         mermaidInstance = m;
         applyMermaidThemeToInstance(m, latestMermaidThemeConfig);
         return m;
@@ -334,16 +315,13 @@ async function ensureElkLayoutRegistered(source: string): Promise<void> {
       try {
         // Host 注入 URI を優先（classic script の相対 import 解決を避ける）。
         // パッケージ名の dynamic import はソース契約（TC-014）と非 Webview フォールバック用。
-        const chunkUri = document.body?.getAttribute("data-elk-chunk-uri");
+        const chunkUri = document.body?.getAttribute('data-elk-chunk-uri');
         const elkModule = chunkUri
           ? await import(/* webpackIgnore: true */ chunkUri)
-          : await import("@mermaid-js/layout-elk");
-        const elkLayouts =
-          (elkModule as { default?: unknown }).default ?? elkModule;
+          : await import('@mermaid-js/layout-elk');
+        const elkLayouts = (elkModule as { default?: unknown }).default ?? elkModule;
         const m = await getMermaid();
-        m.registerLayoutLoaders(
-          elkLayouts as Parameters<typeof m.registerLayoutLoaders>[0],
-        );
+        m.registerLayoutLoaders(elkLayouts as Parameters<typeof m.registerLayoutLoaders>[0]);
       } catch (err) {
         // 再試行可能にするため失敗時は Promise を破棄（図単位エラーは呼び出し側）
         elkLayoutRegisterPromise = undefined;
@@ -367,7 +345,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
       if (cleaned.trim()) {
         styleChunks.push(cleaned);
       }
-      return "";
+      return '';
     },
   );
 
@@ -375,12 +353,12 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
 
   // Scope reinjected rules under .mermaid-preview; preserve @keyframes blocks verbatim
   const scopeMermaidCss = (css: string): string => {
-    let out = "";
+    let out = '';
     let i = 0;
     const len = css.length;
     let depth = 0;
     let keyframesDepth = -1;
-    let prelude = "";
+    let prelude = '';
 
     const splitCssSelectors = (selectorList: string): string[] => {
       const parts: string[] = [];
@@ -391,7 +369,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
       for (let k = 0; k < selectorList.length; k++) {
         const c = selectorList[k];
         if (quote !== null) {
-          if (c === "\\") {
+          if (c === '\\') {
             k++;
           } else if (c === quote) {
             quote = null;
@@ -400,15 +378,15 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
         }
         if (c === '"' || c === "'") {
           quote = c;
-        } else if (c === "(") {
+        } else if (c === '(') {
           parenDepth++;
-        } else if (c === ")" && parenDepth > 0) {
+        } else if (c === ')' && parenDepth > 0) {
           parenDepth--;
-        } else if (c === "[") {
+        } else if (c === '[') {
           bracketDepth++;
-        } else if (c === "]" && bracketDepth > 0) {
+        } else if (c === ']' && bracketDepth > 0) {
           bracketDepth--;
-        } else if (c === "," && parenDepth === 0 && bracketDepth === 0) {
+        } else if (c === ',' && parenDepth === 0 && bracketDepth === 0) {
           parts.push(selectorList.slice(start, k));
           start = k + 1;
         }
@@ -419,32 +397,32 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
 
     const flushPrelude = (): void => {
       const trimmed = prelude.trim();
-      if (!trimmed || trimmed.startsWith("@") || keyframesDepth >= 0) {
+      if (!trimmed || trimmed.startsWith('@') || keyframesDepth >= 0) {
         out += prelude;
       } else {
-        const leadingWs = /^\s*/.exec(prelude)?.[0] ?? "";
-        const trailingWs = /\s*$/.exec(prelude)?.[0] ?? "";
+        const leadingWs = /^\s*/.exec(prelude)?.[0] ?? '';
+        const trailingWs = /\s*$/.exec(prelude)?.[0] ?? '';
         const scoped = splitCssSelectors(trimmed)
           .map((sel) => {
             const s = sel.trim();
-            if (!s || s.startsWith(".mermaid-preview")) {
+            if (!s || s.startsWith('.mermaid-preview')) {
               return s;
             }
             return `.mermaid-preview ${s}`;
           })
-          .join(", ");
+          .join(', ');
         out += `${leadingWs}${scoped}${trailingWs}`;
       }
-      prelude = "";
+      prelude = '';
     };
 
     while (i < len) {
       const ch = css[i];
       // Preserve CSS comments verbatim
-      if (ch === "/" && css[i + 1] === "*") {
-        const end = css.indexOf("*/", i + 2);
+      if (ch === '/' && css[i + 1] === '*') {
+        const end = css.indexOf('*/', i + 2);
         const slice = end >= 0 ? css.slice(i, end + 2) : css.slice(i);
-        if (keyframesDepth >= 0 || depth > 0 && prelude.length === 0) {
+        if (keyframesDepth >= 0 || (depth > 0 && prelude.length === 0)) {
           out += slice;
         } else {
           prelude += slice;
@@ -456,7 +434,7 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
       if (ch === '"' || ch === "'") {
         let j = i + 1;
         while (j < len) {
-          if (css[j] === "\\") {
+          if (css[j] === '\\') {
             j += 2;
             continue;
           }
@@ -475,11 +453,11 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
         i = j;
         continue;
       }
-      if (ch === "{") {
+      if (ch === '{') {
         const trimmedPrelude = prelude.trim();
         const isKeyframes = /^@(?:-webkit-)?keyframes\b/i.test(trimmedPrelude);
         flushPrelude();
-        out += "{";
+        out += '{';
         if (isKeyframes && keyframesDepth < 0) {
           keyframesDepth = depth;
         }
@@ -487,9 +465,9 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
         i++;
         continue;
       }
-      if (ch === "}") {
-        out += prelude + "}";
-        prelude = "";
+      if (ch === '}') {
+        out += prelude + '}';
+        prelude = '';
         if (depth > 0) {
           depth--;
         }
@@ -499,10 +477,10 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
         i++;
         continue;
       }
-      if (ch === ";" && keyframesDepth < 0) {
+      if (ch === ';' && keyframesDepth < 0) {
         // Flush declarations (or @import/@charset) verbatim without selector scoping
-        out += prelude + ";";
-        prelude = "";
+        out += prelude + ';';
+        prelude = '';
         i++;
         continue;
       }
@@ -517,8 +495,8 @@ function applyMermaidPresentationStyle(viewId: string, svg: string): string {
   };
   const scopedChunks = styleChunks.map(scopeMermaidCss);
   const safetyNet =
-    ".mermaid-preview .edgePath .path, .mermaid-preview .edgePaths .path, .mermaid-preview .flowchart-link, .mermaid-preview path.flowchart-link { fill: none; }";
-  styleEl.textContent = [...scopedChunks, safetyNet].join("\n");
+    '.mermaid-preview .edgePath .path, .mermaid-preview .edgePaths .path, .mermaid-preview .flowchart-link, .mermaid-preview path.flowchart-link { fill: none; }';
+  styleEl.textContent = [...scopedChunks, safetyNet].join('\n');
 
   return svgWithoutStyles;
 }
@@ -556,31 +534,31 @@ interface TipTapDoc {
 }
 
 let editor: Editor | undefined;
-let insertTableFormat: TableFormat = "gfm";
+let insertTableFormat: TableFormat = 'gfm';
 let tablePipeAlignment: TablePipeAlignment = normalizeTablePipeAlignment(
   document.body?.dataset?.tablePipeAlignment,
 );
 let readonly = false;
 /** Must match Host DEFAULT_EDITOR_MODE / initial HTML body[data-mode] (AD-016). */
-let editorMode: EditorMode = "markdown";
-let previewSurface: "tiptap" | "marp" = "tiptap";
+let editorMode: EditorMode = 'markdown';
+let previewSurface: 'tiptap' | 'marp' = 'tiptap';
 let suppressUpdate = false;
 let suppressRawUpdate = false;
 /** True after the first successful initEditor — ready must not force a second full init. */
 let isEditorInitialized = false;
-let latestMarkdownText = "";
+let latestMarkdownText = '';
 let rawSyncTimer: ReturnType<typeof setTimeout> | undefined;
 let rawOutlineTimer: ReturnType<typeof setTimeout> | undefined;
 let rawUpdateTimer: ReturnType<typeof setTimeout> | undefined;
 const VISUAL_UPDATE_DEBOUNCE_MS = 120;
 let visualUpdateTimer: ReturnType<typeof setTimeout> | undefined;
-let lastSyncedDocJsonStr = "";
+let lastSyncedDocJsonStr = '';
 /** Bumped on HTML→GFM convert and Undo/Redo so Host can drop stale `update` messages. */
 let updateEpoch = 0;
 let gfmConvertPending = false;
 
-const visualUndoTracker = new UndoGroupTracker({ prefix: "vug" });
-const rawUndoTracker = new UndoGroupTracker({ prefix: "rug" });
+const visualUndoTracker = new UndoGroupTracker({ prefix: 'vug' });
+const rawUndoTracker = new UndoGroupTracker({ prefix: 'rug' });
 let isVisualComposing = false;
 let nextVisualInputMeta: UndoInputEvent | null = null;
 let pendingVisualGroupId: string | undefined;
@@ -590,58 +568,48 @@ let isRawComposing = false;
 let pendingRawGroupId: string | undefined;
 let pendingRawSelectionBefore: EditorSelectionSnapshot | undefined;
 let lastCommittedRawSelection: EditorSelectionSnapshot | undefined;
-let lastSyncedRawText = "";
-let rawLineEnding: "\r\n" | "\n" = "\n";
+let lastSyncedRawText = '';
+let rawLineEnding: '\r\n' | '\n' = '\n';
 let awaitingRawModeSync = false;
 let rawEditedSinceModeSwitch = false;
 
 function encodeRawForHost(text: string): string {
-  return rawLineEnding === "\r\n" ? text.replace(/\n/g, "\r\n") : text;
+  return rawLineEnding === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
 }
 
 const HtmlTableExtension = Extension.create({
-  name: "htmlTable",
+  name: 'htmlTable',
   addGlobalAttributes() {
     return [
       {
-        types: ["table"],
+        types: ['table'],
         attributes: {
-          tableFormat: { default: "gfm" },
+          tableFormat: { default: 'gfm' },
           html: { default: null },
           gfmSourceMarkdown: { default: null },
           gfmContentFingerprint: { default: null },
         },
       },
       {
-        types: ["tableCell", "tableHeader"],
+        types: ['tableCell', 'tableHeader'],
         attributes: {
           textAlign: {
             default: null,
             parseHTML: (element: HTMLElement) => {
-              const dataAlign =
-                element.getAttribute("data-align") ||
-                element.getAttribute("align");
-              if (
-                dataAlign === "left" ||
-                dataAlign === "center" ||
-                dataAlign === "right"
-              ) {
+              const dataAlign = element.getAttribute('data-align') || element.getAttribute('align');
+              if (dataAlign === 'left' || dataAlign === 'center' || dataAlign === 'right') {
                 return dataAlign;
               }
               const styleAlign = element.style?.textAlign;
-              if (
-                styleAlign === "left" ||
-                styleAlign === "center" ||
-                styleAlign === "right"
-              ) {
+              if (styleAlign === 'left' || styleAlign === 'center' || styleAlign === 'right') {
                 return styleAlign;
               }
               return null;
             },
             renderHTML: (attributes: Record<string, unknown>) => {
               const align = attributes.textAlign;
-              if (align === "left" || align === "center" || align === "right") {
-                return { "data-align": align, align };
+              if (align === 'left' || align === 'center' || align === 'right') {
+                return { 'data-align': align, align };
               }
               return {};
             },
@@ -652,39 +620,39 @@ const HtmlTableExtension = Extension.create({
   },
   addKeyboardShortcuts() {
     return {
-      "Alt-ArrowUp": () => {
-        if (readonly || editorMode !== "markdown" || !this.editor.isActive("table")) {
+      'Alt-ArrowUp': () => {
+        if (readonly || editorMode !== 'markdown' || !this.editor.isActive('table')) {
           return false;
         }
-        handleTableOperation("moveRowUp");
+        handleTableOperation('moveRowUp');
         return true;
       },
-      "Alt-ArrowDown": () => {
-        if (readonly || editorMode !== "markdown" || !this.editor.isActive("table")) {
+      'Alt-ArrowDown': () => {
+        if (readonly || editorMode !== 'markdown' || !this.editor.isActive('table')) {
           return false;
         }
-        handleTableOperation("moveRowDown");
+        handleTableOperation('moveRowDown');
         return true;
       },
-      "Alt-ArrowLeft": () => {
-        if (readonly || editorMode !== "markdown" || !this.editor.isActive("table")) {
+      'Alt-ArrowLeft': () => {
+        if (readonly || editorMode !== 'markdown' || !this.editor.isActive('table')) {
           return false;
         }
-        handleTableOperation("moveColumnLeft");
+        handleTableOperation('moveColumnLeft');
         return true;
       },
-      "Alt-ArrowRight": () => {
-        if (readonly || editorMode !== "markdown" || !this.editor.isActive("table")) {
+      'Alt-ArrowRight': () => {
+        if (readonly || editorMode !== 'markdown' || !this.editor.isActive('table')) {
           return false;
         }
-        handleTableOperation("moveColumnRight");
+        handleTableOperation('moveColumnRight');
         return true;
       },
-      "Shift-Alt-ArrowDown": () => {
-        if (readonly || editorMode !== "markdown" || !this.editor.isActive("table")) {
+      'Shift-Alt-ArrowDown': () => {
+        if (readonly || editorMode !== 'markdown' || !this.editor.isActive('table')) {
           return false;
         }
-        handleTableOperation("duplicateRow");
+        handleTableOperation('duplicateRow');
         return true;
       },
     };
@@ -692,17 +660,17 @@ const HtmlTableExtension = Extension.create({
 });
 
 function extractEditableText(el: HTMLElement): string {
-  let result = "";
+  let result = '';
   el.childNodes.forEach((child, idx) => {
     if (child.nodeType === Node.TEXT_NODE) {
-      result += child.textContent ?? "";
+      result += child.textContent ?? '';
     } else if (child instanceof HTMLElement) {
       const tag = child.tagName.toUpperCase();
-      if (tag === "BR") {
-        result += "\n";
-      } else if (tag === "DIV" || tag === "P") {
-        if (idx > 0 && !result.endsWith("\n")) {
-          result += "\n";
+      if (tag === 'BR') {
+        result += '\n';
+      } else if (tag === 'DIV' || tag === 'P') {
+        if (idx > 0 && !result.endsWith('\n')) {
+          result += '\n';
         }
         result += extractEditableText(child);
       } else {
@@ -714,13 +682,13 @@ function extractEditableText(el: HTMLElement): string {
 }
 
 const FrontmatterNode = TipTapNode.create({
-  name: "frontmatter",
-  group: "block",
+  name: 'frontmatter',
+  group: 'block',
   atom: true,
   selectable: true,
   addAttributes() {
     return {
-      text: { default: "" },
+      text: { default: '' },
     };
   },
   parseHTML() {
@@ -728,34 +696,34 @@ const FrontmatterNode = TipTapNode.create({
   },
   renderHTML({ HTMLAttributes }) {
     return [
-      "div",
+      'div',
       {
-        "data-frontmatter-block": "true",
-        class: "frontmatter-block",
+        'data-frontmatter-block': 'true',
+        class: 'frontmatter-block',
       },
-      ["pre", {}, ["code", { class: "frontmatter-yaml" }, HTMLAttributes.text as string]],
+      ['pre', {}, ['code', { class: 'frontmatter-yaml' }, HTMLAttributes.text as string]],
     ];
   },
   addNodeView() {
     return ({ node, getPos, editor: tiptapEditor }) => {
-      const dom = document.createElement("div");
-      dom.className = "frontmatter-block";
-      dom.setAttribute("data-frontmatter-block", "true");
+      const dom = document.createElement('div');
+      dom.className = 'frontmatter-block';
+      dom.setAttribute('data-frontmatter-block', 'true');
 
-      const pre = document.createElement("pre");
-      const code = document.createElement("code");
-      code.className = "frontmatter-yaml";
-      code.setAttribute("spellcheck", "false");
-      code.textContent = (node.attrs.text as string) ?? "";
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.className = 'frontmatter-yaml';
+      code.setAttribute('spellcheck', 'false');
+      code.textContent = (node.attrs.text as string) ?? '';
       pre.appendChild(code);
       dom.appendChild(pre);
 
       let isFmComposing = false;
       let fmInputTimer: ReturnType<typeof setTimeout> | undefined;
-      let lastNodeText = (node.attrs.text as string) ?? "";
+      let lastNodeText = (node.attrs.text as string) ?? '';
 
       const syncAttrs = () => {
-        if (readonly || editorMode !== "markdown") {
+        if (readonly || editorMode !== 'markdown') {
           return;
         }
         if (fmInputTimer) {
@@ -764,11 +732,11 @@ const FrontmatterNode = TipTapNode.create({
         }
         const next = extractEditableText(code);
         const pos = getPos();
-        if (typeof pos !== "number") {
+        if (typeof pos !== 'number') {
           return;
         }
         const currentText =
-          (tiptapEditor.state.doc.nodeAt(pos)?.attrs?.text as string | undefined) ?? "";
+          (tiptapEditor.state.doc.nodeAt(pos)?.attrs?.text as string | undefined) ?? '';
         if (next === currentText) {
           lastNodeText = next;
           return;
@@ -781,17 +749,16 @@ const FrontmatterNode = TipTapNode.create({
       };
 
       const refreshEditable = () => {
-        const editable =
-          !readonly && editorMode === "markdown";
-        code.contentEditable = editable ? "true" : "false";
+        const editable = !readonly && editorMode === 'markdown';
+        code.contentEditable = editable ? 'true' : 'false';
       };
       refreshEditable();
 
-      code.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (readonly || editorMode !== "markdown") {
+      code.addEventListener('keydown', (event: KeyboardEvent) => {
+        if (readonly || editorMode !== 'markdown') {
           return;
         }
-        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+        if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
           event.preventDefault();
           const sel = window.getSelection();
           if (sel && sel.rangeCount > 0) {
@@ -800,28 +767,28 @@ const FrontmatterNode = TipTapNode.create({
               return;
             }
             range.deleteContents();
-            const nl = document.createTextNode("\n");
+            const nl = document.createTextNode('\n');
             range.insertNode(nl);
             range.setStartAfter(nl);
             range.collapse(true);
             sel.removeAllRanges();
             sel.addRange(range);
           }
-          code.dispatchEvent(new Event("input", { bubbles: true }));
+          code.dispatchEvent(new Event('input', { bubbles: true }));
         }
       });
 
-      code.addEventListener("compositionstart", () => {
+      code.addEventListener('compositionstart', () => {
         isFmComposing = true;
-        code.dataset.composing = "1";
+        code.dataset.composing = '1';
       });
-      code.addEventListener("compositionend", () => {
+      code.addEventListener('compositionend', () => {
         isFmComposing = false;
         delete code.dataset.composing;
-        nextVisualInputMeta = { kind: "compositionConfirm", timestamp: Date.now() };
+        nextVisualInputMeta = { kind: 'compositionConfirm', timestamp: Date.now() };
         syncAttrs();
       });
-      code.addEventListener("input", () => {
+      code.addEventListener('input', () => {
         if (isFmComposing) {
           return;
         }
@@ -833,15 +800,15 @@ const FrontmatterNode = TipTapNode.create({
           syncAttrs();
         }, 250);
       });
-      code.addEventListener("blur", syncAttrs);
+      code.addEventListener('blur', syncAttrs);
 
       return {
         dom,
         update(updatedNode) {
-          if (updatedNode.type.name !== "frontmatter") {
+          if (updatedNode.type.name !== 'frontmatter') {
             return false;
           }
-          const text = (updatedNode.attrs.text as string) ?? "";
+          const text = (updatedNode.attrs.text as string) ?? '';
           if (text !== lastNodeText) {
             if (fmInputTimer) {
               clearTimeout(fmInputTimer);
@@ -875,64 +842,64 @@ const FrontmatterNode = TipTapNode.create({
 
 /** Syntax the editor cannot model, edited as text and saved exactly as written. */
 const RawMarkdownNode = TipTapNode.create({
-  name: "rawMarkdown",
-  group: "block",
-  content: "text*",
-  marks: "",
+  name: 'rawMarkdown',
+  group: 'block',
+  content: 'text*',
+  marks: '',
   code: true,
   defining: true,
   parseHTML() {
     // Above CodeBlock, which also claims <pre>.
-    return [{ tag: "pre[data-raw-markdown]", preserveWhitespace: "full", priority: 1000 }];
+    return [{ tag: 'pre[data-raw-markdown]', preserveWhitespace: 'full', priority: 1000 }];
   },
   renderHTML() {
-    return ["pre", { "data-raw-markdown": "true", class: "raw-markdown-block" }, ["code", 0]];
+    return ['pre', { 'data-raw-markdown': 'true', class: 'raw-markdown-block' }, ['code', 0]];
   },
 });
 
 const HTML_BLOCK_SANITIZE_CONFIG = {
-  FORBID_TAGS: ["form", "input", "textarea", "button", "select", "option"],
+  FORBID_TAGS: ['form', 'input', 'textarea', 'button', 'select', 'option'],
 };
 
 const HtmlBlockNode = TipTapNode.create({
-  name: "htmlBlock",
-  group: "block",
+  name: 'htmlBlock',
+  group: 'block',
   atom: true,
   selectable: true,
   addAttributes() {
     return {
       html: {
-        default: "",
-        parseHTML: (element: HTMLElement) => element.getAttribute("data-html") ?? "",
+        default: '',
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-html') ?? '',
       },
       source: {
         default: null,
         rendered: false,
-        parseHTML: (element: HTMLElement) => element.getAttribute("data-source"),
+        parseHTML: (element: HTMLElement) => element.getAttribute('data-source'),
       },
     };
   },
   parseHTML() {
-    return [{ tag: "div[data-html-block]" }];
+    return [{ tag: 'div[data-html-block]' }];
   },
   renderHTML({ node, HTMLAttributes }) {
     // data-source keeps the saved text through copy and paste inside the editor.
     const source = node.attrs.source as string | null;
     return [
-      "div",
+      'div',
       {
-        "data-html-block": "true",
-        "data-html": HTMLAttributes.html as string,
-        ...(source !== null ? { "data-source": source } : {}),
+        'data-html-block': 'true',
+        'data-html': HTMLAttributes.html as string,
+        ...(source !== null ? { 'data-source': source } : {}),
       },
     ];
   },
   addNodeView() {
     return ({ node }) => {
-      const dom = document.createElement("div");
-      dom.setAttribute("data-html-block", "true");
+      const dom = document.createElement('div');
+      dom.setAttribute('data-html-block', 'true');
       dom.innerHTML = DOMPurify.sanitize(
-        (node.attrs.html as string) ?? "",
+        (node.attrs.html as string) ?? '',
         HTML_BLOCK_SANITIZE_CONFIG,
       );
       return {
@@ -955,18 +922,18 @@ function createCodeBlockPreviewNodeView(options: {
   renderPreview: (source: string, preview: HTMLElement) => void;
   onDestroy?: () => void;
 }) {
-  const dom = document.createElement("div");
+  const dom = document.createElement('div');
   dom.classList.add(options.blockClass);
-  dom.setAttribute(options.dataAttr, "true");
+  dom.setAttribute(options.dataAttr, 'true');
 
-  const preview = document.createElement("div");
+  const preview = document.createElement('div');
   preview.classList.add(options.previewClass);
-  preview.setAttribute("contenteditable", "false");
+  preview.setAttribute('contenteditable', 'false');
   dom.appendChild(preview);
 
-  const pre = document.createElement("pre");
+  const pre = document.createElement('pre');
   pre.classList.add(options.sourceClass);
-  const code = document.createElement("code");
+  const code = document.createElement('code');
   code.classList.add(`language-${options.language}`);
   pre.appendChild(code);
   dom.appendChild(pre);
@@ -977,11 +944,15 @@ function createCodeBlockPreviewNodeView(options: {
   return {
     dom,
     contentDOM: code,
-    update: (updatedNode: { type: { name: string }; attrs: Record<string, unknown>; textContent: string }) => {
-      if (updatedNode.type.name !== "codeBlock") {
+    update: (updatedNode: {
+      type: { name: string };
+      attrs: Record<string, unknown>;
+      textContent: string;
+    }) => {
+      if (updatedNode.type.name !== 'codeBlock') {
         return false;
       }
-      const lang = ((updatedNode.attrs.language as string) ?? "").toLowerCase();
+      const lang = ((updatedNode.attrs.language as string) ?? '').toLowerCase();
       if (!options.matchesLanguage(lang)) {
         return false;
       }
@@ -991,7 +962,7 @@ function createCodeBlockPreviewNodeView(options: {
       }
       return true;
     },
-    ignoreMutation: (mutation: MutationRecord | { type: "selection"; target: Node }) => {
+    ignoreMutation: (mutation: MutationRecord | { type: 'selection'; target: Node }) => {
       return !code.contains(mutation.target);
     },
     stopEvent: (event: Event) => {
@@ -1004,10 +975,8 @@ function createCodeBlockPreviewNodeView(options: {
 
 function isSafeCssDeclarationValue(value: string): boolean {
   if (
-    value.includes("\\") ||
-    /(?:expression\s*\(|javascript\s*:|(?:-webkit-)?image-set\s*\(|src\s*\()/i.test(
-      value,
-    )
+    value.includes('\\') ||
+    /(?:expression\s*\(|javascript\s*:|(?:-webkit-)?image-set\s*\(|src\s*\()/i.test(value)
   ) {
     return false;
   }
@@ -1015,16 +984,19 @@ function isSafeCssDeclarationValue(value: string): boolean {
   let m: RegExpExecArray | null;
   while ((m = urlHeadRe.exec(value)) !== null) {
     const start = m.index + m[0].length;
-    const closeIdx = value.indexOf(")", start);
+    const closeIdx = value.indexOf(')', start);
     if (closeIdx === -1) {
       return false;
     }
     const inner = value.slice(start, closeIdx);
-    if (inner.includes("(")) {
+    if (inner.includes('(')) {
       return false;
     }
-    const cleaned = inner.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
-    if (!cleaned.startsWith("#")) {
+    const cleaned = inner
+      .trim()
+      .replace(/^(['"])(.*)\1$/, '$2')
+      .trim();
+    if (!cleaned.startsWith('#')) {
       return false;
     }
     urlHeadRe.lastIndex = closeIdx + 1;
@@ -1032,25 +1004,22 @@ function isSafeCssDeclarationValue(value: string): boolean {
   return true;
 }
 
-function renderSanitizedWithCssomStyles(
-  target: HTMLElement,
-  sanitizedHtml: string,
-): void {
-  const template = document.createElement("template");
+function renderSanitizedWithCssomStyles(target: HTMLElement, sanitizedHtml: string): void {
+  const template = document.createElement('template');
   template.innerHTML = sanitizedHtml;
   const pendingStyles: Array<{ el: HTMLElement | SVGElement; cssText: string }> = [];
-  template.content.querySelectorAll("[style]").forEach((node) => {
-    const cssText = node.getAttribute("style") ?? "";
-    node.removeAttribute("style");
+  template.content.querySelectorAll('[style]').forEach((node) => {
+    const cssText = node.getAttribute('style') ?? '';
+    node.removeAttribute('style');
     if (cssText) {
       pendingStyles.push({ el: node as HTMLElement | SVGElement, cssText });
     }
   });
-  target.textContent = "";
+  target.textContent = '';
   target.appendChild(template.content);
   for (const { el, cssText } of pendingStyles) {
-    for (const decl of cssText.split(";")) {
-      const colonIdx = decl.indexOf(":");
+    for (const decl of cssText.split(';')) {
+      const colonIdx = decl.indexOf(':');
       if (colonIdx <= 0) {
         continue;
       }
@@ -1061,16 +1030,14 @@ function renderSanitizedWithCssomStyles(
         !prop ||
         !rawVal ||
         !/^[a-z-]+$/i.test(prop) ||
-        propLower === "behavior" ||
-        propLower === "-moz-binding"
+        propLower === 'behavior' ||
+        propLower === '-moz-binding'
       ) {
         continue;
       }
       const importantMatch = /!\s*important\s*$/i.exec(rawVal);
-      const val = importantMatch
-        ? rawVal.slice(0, importantMatch.index).trim()
-        : rawVal;
-      const priority = importantMatch ? "important" : "";
+      const val = importantMatch ? rawVal.slice(0, importantMatch.index).trim() : rawVal;
+      const priority = importantMatch ? 'important' : '';
       if (val && isSafeCssDeclarationValue(val)) {
         el.style?.setProperty(prop, val, priority);
       }
@@ -1085,19 +1052,19 @@ function renderSanitizedWithCssomStyles(
 const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
   addNodeView() {
     return ({ node }) => {
-      const language = ((node.attrs.language as string) ?? "").toLowerCase();
-      if (language === "math" || language === "latex") {
+      const language = ((node.attrs.language as string) ?? '').toLowerCase();
+      if (language === 'math' || language === 'latex') {
         return createCodeBlockPreviewNodeView({
-          blockClass: "math-block",
-          dataAttr: "data-math-node",
-          previewClass: "math-preview",
-          sourceClass: "math-source",
+          blockClass: 'math-block',
+          dataAttr: 'data-math-node',
+          previewClass: 'math-preview',
+          sourceClass: 'math-source',
           language,
-          matchesLanguage: (lang) => lang === "math" || lang === "latex",
+          matchesLanguage: (lang) => lang === 'math' || lang === 'latex',
           initialSource: node.textContent,
           renderPreview: (source, preview) => {
             if (!source.trim()) {
-              preview.innerHTML = "";
+              preview.innerHTML = '';
               return;
             }
             try {
@@ -1118,10 +1085,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         });
       }
 
-      if (language === "plantuml") {
+      if (language === 'plantuml') {
         const viewId = `plantuml-nv-${Math.random().toString(36).slice(2, 10)}`;
         let plantUmlReqSeq = 0;
-        let latestPlantUmlReqId = "";
+        let latestPlantUmlReqId = '';
         let previewRef: HTMLElement | null = null;
 
         plantUmlCallbacks.set(viewId, (svg, available) => {
@@ -1129,26 +1096,25 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             return;
           }
           if (!available) {
-            previewRef.style.display = "none";
-            previewRef.innerHTML = "";
+            previewRef.style.display = 'none';
+            previewRef.innerHTML = '';
             return;
           }
-          previewRef.style.display = "";
+          previewRef.style.display = '';
           if (svg) {
             renderSanitizedWithCssomStyles(previewRef, sanitizePlantUmlSvg(svg));
           } else {
-            previewRef.innerHTML =
-              '<div class="plantuml-error">PlantUML render error</div>';
+            previewRef.innerHTML = '<div class="plantuml-error">PlantUML render error</div>';
           }
         });
 
         return createCodeBlockPreviewNodeView({
-          blockClass: "plantuml-block",
-          dataAttr: "data-plantuml-node",
-          previewClass: "plantuml-preview",
-          sourceClass: "plantuml-source",
-          language: "plantuml",
-          matchesLanguage: (lang) => lang === "plantuml",
+          blockClass: 'plantuml-block',
+          dataAttr: 'data-plantuml-node',
+          previewClass: 'plantuml-preview',
+          sourceClass: 'plantuml-source',
+          language: 'plantuml',
+          matchesLanguage: (lang) => lang === 'plantuml',
           initialSource: node.textContent,
           renderPreview: (source, preview) => {
             previewRef = preview;
@@ -1164,9 +1130,9 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                   if (latestPlantUmlReqId) {
                     plantUmlCallbacks.delete(latestPlantUmlReqId);
                   }
-                  latestPlantUmlReqId = "";
-                  preview.style.display = "none";
-                  preview.innerHTML = "";
+                  latestPlantUmlReqId = '';
+                  preview.style.display = 'none';
+                  preview.innerHTML = '';
                   return;
                 }
                 if (latestPlantUmlReqId) {
@@ -1183,7 +1149,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                   cb?.(svg, available);
                 });
                 vscode.postMessage({
-                  type: "renderPlantUml",
+                  type: 'renderPlantUml',
                   id: reqId,
                   source,
                 });
@@ -1198,16 +1164,16 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             }
             if (latestPlantUmlReqId) {
               plantUmlCallbacks.delete(latestPlantUmlReqId);
-              latestPlantUmlReqId = "";
+              latestPlantUmlReqId = '';
             }
             plantUmlCallbacks.delete(viewId);
           },
         });
       }
 
-      if (language !== "mermaid") {
-        const pre = document.createElement("pre");
-        const code = document.createElement("code");
+      if (language !== 'mermaid') {
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
         if (language) {
           code.classList.add(`language-${language}`);
         }
@@ -1215,31 +1181,30 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         return { dom: pre, contentDOM: code };
       }
 
-      const dom = document.createElement("div");
-      dom.classList.add("mermaid-block");
-      dom.setAttribute("data-mermaid-node", "true");
+      const dom = document.createElement('div');
+      dom.classList.add('mermaid-block');
+      dom.setAttribute('data-mermaid-node', 'true');
 
-      const { toolbar, zoomInBtn, zoomOutBtn, fitBtn } =
-        createMermaidViewportToolbar();
+      const { toolbar, zoomInBtn, zoomOutBtn, fitBtn } = createMermaidViewportToolbar();
       dom.appendChild(toolbar);
 
-      const viewport = document.createElement("div");
-      viewport.classList.add("mermaid-viewport");
-      viewport.setAttribute("contenteditable", "false");
+      const viewport = document.createElement('div');
+      viewport.classList.add('mermaid-viewport');
+      viewport.setAttribute('contenteditable', 'false');
 
-      const canvas = document.createElement("div");
-      canvas.classList.add("mermaid-viewport-canvas");
+      const canvas = document.createElement('div');
+      canvas.classList.add('mermaid-viewport-canvas');
 
-      const preview = document.createElement("div");
-      preview.classList.add("mermaid-preview");
+      const preview = document.createElement('div');
+      preview.classList.add('mermaid-preview');
       canvas.appendChild(preview);
       viewport.appendChild(canvas);
       dom.appendChild(viewport);
 
-      const pre = document.createElement("pre");
-      pre.classList.add("mermaid-source");
-      const code = document.createElement("code");
-      code.classList.add("language-mermaid");
+      const pre = document.createElement('pre');
+      pre.classList.add('mermaid-source');
+      const code = document.createElement('code');
+      code.classList.add('language-mermaid');
       pre.appendChild(code);
       dom.appendChild(pre);
 
@@ -1266,15 +1231,15 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
 
       const setViewportUiEnabled = (enabled: boolean): void => {
         toolbar.hidden = !enabled;
-        toolbar.setAttribute("aria-hidden", enabled ? "false" : "true");
+        toolbar.setAttribute('aria-hidden', enabled ? 'false' : 'true');
         zoomInBtn.disabled = !enabled;
         zoomOutBtn.disabled = !enabled;
         fitBtn.disabled = !enabled;
         if (!enabled) {
           // mermaid-error path — hide/disable viewport chrome (TC-017)
-          viewport.setAttribute("aria-hidden", "true");
+          viewport.setAttribute('aria-hidden', 'true');
         } else {
-          viewport.removeAttribute("aria-hidden");
+          viewport.removeAttribute('aria-hidden');
         }
       };
 
@@ -1284,7 +1249,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           return;
         }
         if (viewport.clientWidth > 16 && viewport.clientHeight > 16) {
-          const svgEl = preview.querySelector("svg");
+          const svgEl = preview.querySelector('svg');
           if (svgEl) {
             ensureTitleVisible(svgEl as SVGSVGElement);
           }
@@ -1295,13 +1260,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
       };
 
       const resizeObserver =
-        typeof ResizeObserver !== "undefined"
+        typeof ResizeObserver !== 'undefined'
           ? new ResizeObserver((entries) => {
               for (const entry of entries) {
-                if (
-                  entry.contentRect.width > 16 &&
-                  entry.contentRect.height > 16
-                ) {
+                if (entry.contentRect.width > 16 && entry.contentRect.height > 16) {
                   if (!userInteracted) {
                     fit();
                   }
@@ -1311,10 +1273,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
           : undefined;
       resizeObserver?.observe(viewport);
 
-      const applyScale = (
-        next: number,
-        isZoomAction: boolean = false,
-      ): void => {
+      const applyScale = (next: number, isZoomAction: boolean = false): void => {
         userInteracted = true;
         viewportScale = clampMermaidViewportScale(next);
         const clamped = getClampedPanOffsets(
@@ -1338,17 +1297,17 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         applyScale(viewportScale / MERMAID_VIEWPORT_ZOOM_STEP, true);
       };
 
-      zoomInBtn.addEventListener("click", (event) => {
+      zoomInBtn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         zoomIn();
       });
-      zoomOutBtn.addEventListener("click", (event) => {
+      zoomOutBtn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         zoomOut();
       });
-      fitBtn.addEventListener("click", (event) => {
+      fitBtn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
         userInteracted = false;
@@ -1372,7 +1331,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
             try {
               const renderSource = buildMermaidRenderSource(source);
               if (!renderSource.trim()) {
-                preview.innerHTML = "";
+                preview.innerHTML = '';
                 setViewportUiEnabled(false);
                 return;
               }
@@ -1387,24 +1346,22 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
               const renderId = `${viewId}-svg-${++renderSeq}`;
               const thisSeq = renderSeq;
 
-              const { svg: renderedSvg } = await queueMermaidRender(
-                async () => {
-                  if (destroyed || thisSeq !== renderSeq) {
-                    throw new Error("__MERMAID_RENDER_SUPERSEDED__");
+              const { svg: renderedSvg } = await queueMermaidRender(async () => {
+                if (destroyed || thisSeq !== renderSeq) {
+                  throw new Error('__MERMAID_RENDER_SUPERSEDED__');
+                }
+                try {
+                  // Measure at density typography before render (CSP Host-nonce CSS)
+                  ensureMermaidMeasureFontCss();
+                  return await mermaid.render(renderId, renderSource);
+                } finally {
+                  // Clean up dangling temporary DOM element if created by mermaid
+                  const tempEl = document.getElementById(`d${renderId}`);
+                  if (tempEl && tempEl.parentNode) {
+                    tempEl.parentNode.removeChild(tempEl);
                   }
-                  try {
-                    // Measure at density typography before render (CSP Host-nonce CSS)
-                    ensureMermaidMeasureFontCss();
-                    return await mermaid.render(renderId, renderSource);
-                  } finally {
-                    // Clean up dangling temporary DOM element if created by mermaid
-                    const tempEl = document.getElementById(`d${renderId}`);
-                    if (tempEl && tempEl.parentNode) {
-                      tempEl.parentNode.removeChild(tempEl);
-                    }
-                  }
-                },
-              );
+                }
+              });
 
               if (destroyed || thisSeq !== renderSeq) {
                 return;
@@ -1412,7 +1369,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
 
               const svg = applyMermaidPresentationStyle(viewId, renderedSvg);
               preview.innerHTML = sanitizeMermaidSvg(svg);
-              const svgEl = preview.querySelector("svg");
+              const svgEl = preview.querySelector('svg');
               if (svgEl) {
                 ensureTitleVisible(svgEl as SVGSVGElement);
               }
@@ -1427,7 +1384,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
                 });
               }
             } catch (err) {
-              if (destroyed || String(err).includes("__MERMAID_RENDER_SUPERSEDED__")) {
+              if (destroyed || String(err).includes('__MERMAID_RENDER_SUPERSEDED__')) {
                 return;
               }
               preview.innerHTML = `<div class="mermaid-error">${escapeHtml(String(err))}</div>`;
@@ -1437,7 +1394,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
               panY = 0;
               applyViewportZoom(canvas, 1);
               viewportScale = 1;
-              vscode.postMessage({ type: "mermaidError", error: String(err) });
+              vscode.postMessage({ type: 'mermaidError', error: String(err) });
             }
           }, MERMAID_DEBOUNCE_MS),
         );
@@ -1445,11 +1402,11 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
 
       let lastSource = node.textContent;
       const rerenderFromDom = (): void => {
-        lastSource = code.textContent ?? "";
+        lastSource = code.textContent ?? '';
         renderPreview(lastSource);
       };
       const onSourceInput = rerenderFromDom;
-      code.addEventListener("input", onSourceInput);
+      code.addEventListener('input', onSourceInput);
 
       mermaidRerenderCallbacks.add(rerenderFromDom);
       mermaidFitCallbacks.add(fit);
@@ -1459,10 +1416,10 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         dom,
         contentDOM: code,
         update: (updatedNode) => {
-          if (updatedNode.type.name !== "codeBlock") {
+          if (updatedNode.type.name !== 'codeBlock') {
             return false;
           }
-          if (((updatedNode.attrs.language as string) ?? "").toLowerCase() !== "mermaid") {
+          if (((updatedNode.attrs.language as string) ?? '').toLowerCase() !== 'mermaid') {
             return false;
           }
           if (updatedNode.textContent !== lastSource) {
@@ -1481,7 +1438,7 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
         destroy: () => {
           destroyed = true;
           renderSeq++;
-          code.removeEventListener("input", onSourceInput);
+          code.removeEventListener('input', onSourceInput);
           resizeObserver?.disconnect();
           mermaidFitCallbacks.delete(fit);
           mermaidRerenderCallbacks.delete(rerenderFromDom);
@@ -1507,27 +1464,27 @@ function prepareDocForEditor(doc: TipTapDoc): JSONContent {
   const content = (doc.content ?? []).map((raw) => {
     const node = raw as TipTapDoc;
     if (
-      node.type === "table" &&
-      typeof node.attrs?.html === "string" &&
+      node.type === 'table' &&
+      typeof node.attrs?.html === 'string' &&
       node.attrs.html.length > 0 &&
       (!node.content || node.content.length === 0)
     ) {
       return {
-        type: "htmlBlock",
+        type: 'htmlBlock',
         attrs: { html: node.attrs.html },
       };
     }
     return raw;
   });
-  return { type: "doc", content: content as JSONContent[] };
+  return { type: 'doc', content: content as JSONContent[] };
 }
 
 function sanitizePlantUmlSvg(svg: string): string {
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    ADD_TAGS: ["foreignObject"],
-    ADD_ATTR: ["xmlns"],
-    FORBID_TAGS: ["form", "input", "textarea", "button", "select", "option"],
+    ADD_TAGS: ['foreignObject'],
+    ADD_ATTR: ['xmlns'],
+    FORBID_TAGS: ['form', 'input', 'textarea', 'button', 'select', 'option'],
     HTML_INTEGRATION_POINTS: { foreignobject: true },
   });
 }
@@ -1541,7 +1498,7 @@ type SvgBounds = { minX: number; minY: number; maxX: number; maxY: number };
 function getSvgTextExtent(
   el: SVGGraphicsElement,
 ): { left: number; right: number; top: number; bottom: number } | null {
-  if (typeof el.getBBox !== "function") {
+  if (typeof el.getBBox !== 'function') {
     return null;
   }
   try {
@@ -1552,34 +1509,34 @@ function getSvgTextExtent(
     const bottom = tb.y + tb.height;
 
     const textEl = el as SVGTextContentElement;
-    if (typeof textEl.getComputedTextLength === "function") {
+    if (typeof textEl.getComputedTextLength === 'function') {
       const textLen = textEl.getComputedTextLength();
       if (Number.isFinite(textLen) && textLen > 0) {
         let anchor =
-          el.getAttribute("text-anchor") ||
-          (typeof getComputedStyle === "function"
-            ? getComputedStyle(el).getPropertyValue("text-anchor")
-            : "") ||
-          "start";
-        anchor = anchor.trim() || "start";
+          el.getAttribute('text-anchor') ||
+          (typeof getComputedStyle === 'function'
+            ? getComputedStyle(el).getPropertyValue('text-anchor')
+            : '') ||
+          'start';
+        anchor = anchor.trim() || 'start';
 
         let anchorX: number;
-        const xAttr = el.getAttribute("x");
-        const xNum = xAttr !== null && xAttr !== "" ? Number(xAttr) : NaN;
+        const xAttr = el.getAttribute('x');
+        const xNum = xAttr !== null && xAttr !== '' ? Number(xAttr) : NaN;
         if (Number.isFinite(xNum)) {
           anchorX = xNum;
-        } else if (anchor === "middle") {
+        } else if (anchor === 'middle') {
           anchorX = tb.x + tb.width / 2;
-        } else if (anchor === "end") {
+        } else if (anchor === 'end') {
           anchorX = tb.x + tb.width;
         } else {
           anchorX = tb.x;
         }
 
-        if (anchor === "middle") {
+        if (anchor === 'middle') {
           left = Math.min(left, anchorX - textLen / 2);
           right = Math.max(right, anchorX + textLen / 2);
-        } else if (anchor === "end") {
+        } else if (anchor === 'end') {
           left = Math.min(left, anchorX - textLen);
           right = Math.max(right, anchorX);
         } else {
@@ -1596,10 +1553,7 @@ function getSvgTextExtent(
   }
 }
 
-function expandBoundsForSvgText(
-  el: SVGGraphicsElement,
-  bounds: SvgBounds,
-): void {
+function expandBoundsForSvgText(el: SVGGraphicsElement, bounds: SvgBounds): void {
   const extent = getSvgTextExtent(el);
   if (extent) {
     bounds.minX = Math.min(bounds.minX, extent.left);
@@ -1607,7 +1561,7 @@ function expandBoundsForSvgText(
     bounds.maxX = Math.max(bounds.maxX, extent.right);
     bounds.maxY = Math.max(bounds.maxY, extent.bottom);
   }
-  el.querySelectorAll("tspan").forEach((tspan) => {
+  el.querySelectorAll('tspan').forEach((tspan) => {
     const tExtent = getSvgTextExtent(tspan as SVGGraphicsElement);
     if (tExtent) {
       bounds.minX = Math.min(bounds.minX, tExtent.left);
@@ -1618,11 +1572,8 @@ function expandBoundsForSvgText(
   });
 }
 
-function expandBoundsFromBBox(
-  el: SVGGraphicsElement,
-  bounds: SvgBounds,
-): boolean {
-  if (typeof el.getBBox !== "function") {
+function expandBoundsFromBBox(el: SVGGraphicsElement, bounds: SvgBounds): boolean {
+  if (typeof el.getBBox !== 'function') {
     return false;
   }
   try {
@@ -1646,12 +1597,10 @@ function expandBoundsFromBBox(
 /**
  * Prefer Mermaid `.titleText`; else title-like text above diagram content (not node labels).
  */
-function findMermaidTitleElements(
-  svgRoot: SVGSVGElement,
-): SVGGraphicsElement[] {
+function findMermaidTitleElements(svgRoot: SVGSVGElement): SVGGraphicsElement[] {
   const byClass = Array.from(
     svgRoot.querySelectorAll(
-      ".titleText, g.title > text, text.title, .diagramTitle, g.diagramTitle > text, text.diagramTitle",
+      '.titleText, g.title > text, text.title, .diagramTitle, g.diagramTitle > text, text.diagramTitle',
     ),
   ) as SVGGraphicsElement[];
   if (byClass.length > 0) {
@@ -1666,9 +1615,7 @@ function findMermaidTitleElements(
   };
   let hasShapes = false;
   svgRoot
-    .querySelectorAll(
-      "path, rect, circle, ellipse, polygon, polyline, line, foreignObject",
-    )
+    .querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, foreignObject')
     .forEach((node) => {
       if (expandBoundsFromBBox(node as SVGGraphicsElement, shapeBounds)) {
         hasShapes = true;
@@ -1679,7 +1626,7 @@ function findMermaidTitleElements(
   }
 
   const above: { el: SVGGraphicsElement; top: number }[] = [];
-  svgRoot.querySelectorAll("text").forEach((node) => {
+  svgRoot.querySelectorAll('text').forEach((node) => {
     const el = node as SVGGraphicsElement;
     const extent = getSvgTextExtent(el);
     if (!extent) {
@@ -1723,14 +1670,14 @@ function computeDiagramContentBounds(
 
   svgRoot
     .querySelectorAll(
-      "path, rect, circle, ellipse, polygon, polyline, line, foreignObject, text, .label, .node",
+      'path, rect, circle, ellipse, polygon, polyline, line, foreignObject, text, .label, .node',
     )
     .forEach((node) => {
       if (titleSet.has(node) || isUnderTitle(node)) {
         return;
       }
       const el = node as SVGGraphicsElement;
-      if (el.tagName.toLowerCase() === "text") {
+      if (el.tagName.toLowerCase() === 'text') {
         const extent = getSvgTextExtent(el);
         if (!extent) {
           return;
@@ -1755,33 +1702,31 @@ function shiftSvgTextByX(el: SVGGraphicsElement, deltaX: number): void {
   if (!(deltaX > 0) || !Number.isFinite(deltaX)) {
     return;
   }
-  if (el.getAttribute("data-title-aligned") === "true") {
+  if (el.getAttribute('data-title-aligned') === 'true') {
     return;
   }
-  el.setAttribute("data-title-aligned", "true");
+  el.setAttribute('data-title-aligned', 'true');
 
-  const xAttr = el.getAttribute("x");
-  const xNum = xAttr !== null && xAttr !== "" ? Number(xAttr) : NaN;
+  const xAttr = el.getAttribute('x');
+  const xNum = xAttr !== null && xAttr !== '' ? Number(xAttr) : NaN;
   if (Number.isFinite(xNum)) {
-    el.setAttribute("x", String(xNum + deltaX));
+    el.setAttribute('x', String(xNum + deltaX));
   } else {
-    const existing = el.getAttribute("transform")?.trim() ?? "";
+    const existing = el.getAttribute('transform')?.trim() ?? '';
     el.setAttribute(
-      "transform",
-      existing
-        ? `translate(${deltaX},0) ${existing}`
-        : `translate(${deltaX},0)`,
+      'transform',
+      existing ? `translate(${deltaX},0) ${existing}` : `translate(${deltaX},0)`,
     );
   }
 
-  el.querySelectorAll("tspan").forEach((tspan) => {
-    const tx = tspan.getAttribute("x");
-    if (tx === null || tx === "") {
+  el.querySelectorAll('tspan').forEach((tspan) => {
+    const tx = tspan.getAttribute('x');
+    if (tx === null || tx === '') {
       return;
     }
     const n = Number(tx);
     if (Number.isFinite(n)) {
-      tspan.setAttribute("x", String(n + deltaX));
+      tspan.setAttribute('x', String(n + deltaX));
     }
   });
 }
@@ -1819,19 +1764,15 @@ function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): SVGGraphicsElement[
  * Display-layer only — does not touch Document / serialize.
  */
 function ensureTitleVisible(svgRoot: SVGSVGElement): void {
-  if (svgRoot.getAttribute("data-viewbox-adjusted") === "true") {
+  if (svgRoot.getAttribute('data-viewbox-adjusted') === 'true') {
     return;
   }
   try {
-    svgRoot.style.overflow = "visible";
+    svgRoot.style.overflow = 'visible';
     const titles = alignMermaidTitleToDiagram(svgRoot);
 
     const bbox = svgRoot.getBBox();
-    if (
-      !Number.isFinite(bbox.width) ||
-      !Number.isFinite(bbox.height) ||
-      bbox.width <= 0
-    ) {
+    if (!Number.isFinite(bbox.width) || !Number.isFinite(bbox.height) || bbox.width <= 0) {
       return;
     }
     const bounds: SvgBounds = {
@@ -1844,22 +1785,21 @@ function ensureTitleVisible(svgRoot: SVGSVGElement): void {
     if (titles.length > 0) {
       titles.forEach((node) => expandBoundsForSvgText(node, bounds));
     } else {
-      svgRoot.querySelectorAll("text, .titleText").forEach((node) => {
+      svgRoot.querySelectorAll('text, .titleText').forEach((node) => {
         expandBoundsForSvgText(node as SVGGraphicsElement, bounds);
       });
     }
     // Also union transformed <g>, <foreignObject>, and shape elements into svgRoot coordinates
     // so Mermaid diagrams with translated/scaled labels or edges are never clipped.
-    const rootCtm =
-      typeof svgRoot.getScreenCTM === "function" ? svgRoot.getScreenCTM() : null;
+    const rootCtm = typeof svgRoot.getScreenCTM === 'function' ? svgRoot.getScreenCTM() : null;
     if (rootCtm) {
       try {
         const invRootCtm = rootCtm.inverse();
         svgRoot
-          .querySelectorAll("g, foreignObject, path, rect, circle, ellipse, polygon")
+          .querySelectorAll('g, foreignObject, path, rect, circle, ellipse, polygon')
           .forEach((node) => {
             const el = node as SVGGraphicsElement;
-            if (typeof el.getBBox !== "function" || typeof el.getScreenCTM !== "function") {
+            if (typeof el.getBBox !== 'function' || typeof el.getScreenCTM !== 'function') {
               return;
             }
             const elCtm = el.getScreenCTM();
@@ -1898,32 +1838,23 @@ function ensureTitleVisible(svgRoot: SVGSVGElement): void {
     const vbY = bounds.minY - padY;
     const vbW = Math.max(1, bounds.maxX - bounds.minX + padX * 2);
     const vbH = Math.max(1, bounds.maxY - bounds.minY + padY * 2);
-    svgRoot.setAttribute("viewBox", `${vbX} ${vbY} ${vbW} ${vbH}`);
-    svgRoot.setAttribute("data-viewbox-adjusted", "true");
+    svgRoot.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
+    svgRoot.setAttribute('data-viewbox-adjusted', 'true');
     // Keep width/height consistent with padded viewBox so fit math stays correct
-    if (
-      !svgRoot.getAttribute("width") ||
-      svgRoot.getAttribute("width") === "100%"
-    ) {
-      svgRoot.setAttribute("width", String(vbW));
+    if (!svgRoot.getAttribute('width') || svgRoot.getAttribute('width') === '100%') {
+      svgRoot.setAttribute('width', String(vbW));
     }
-    if (
-      !svgRoot.getAttribute("height") ||
-      svgRoot.getAttribute("height") === "100%"
-    ) {
-      svgRoot.setAttribute("height", String(vbH));
+    if (!svgRoot.getAttribute('height') || svgRoot.getAttribute('height') === '100%') {
+      svgRoot.setAttribute('height', String(vbH));
     }
   } catch {
     // SVG not in DOM yet or getBBox unavailable — overflow:visible CSS still helps
-    svgRoot.style.overflow = "visible";
+    svgRoot.style.overflow = 'visible';
   }
 }
 
 function clampMermaidViewportScale(scale: number): number {
-  return Math.min(
-    MERMAID_VIEWPORT_MAX_SCALE,
-    Math.max(MERMAID_VIEWPORT_MIN_SCALE, scale),
-  );
+  return Math.min(MERMAID_VIEWPORT_MAX_SCALE, Math.max(MERMAID_VIEWPORT_MIN_SCALE, scale));
 }
 
 function applyViewportZoom(
@@ -1943,7 +1874,7 @@ function getDiagramNaturalDimensions(preview: HTMLElement): {
   naturalW: number;
   naturalH: number;
 } {
-  const svg = preview.querySelector("svg");
+  const svg = preview.querySelector('svg');
   if (!svg) {
     return { naturalW: 1, naturalH: 1 };
   }
@@ -2024,12 +1955,8 @@ function centerOnSmallerAxes(viewport: HTMLElement): void {
  * the limiting edges. The other axis stays centered; all four edges meet only
  * when the diagram and frame share an aspect ratio.
  */
-function fitToViewport(
-  viewport: HTMLElement,
-  canvas: HTMLElement,
-  preview: HTMLElement,
-): number {
-  const svg = preview.querySelector("svg");
+function fitToViewport(viewport: HTMLElement, canvas: HTMLElement, preview: HTMLElement): number {
+  const svg = preview.querySelector('svg');
   if (!svg) {
     applyViewportZoom(canvas, 1);
     centerOnSmallerAxes(viewport);
@@ -2057,17 +1984,17 @@ function createMermaidViewportToolbar(): {
   zoomOutBtn: HTMLButtonElement;
   fitBtn: HTMLButtonElement;
 } {
-  const toolbar = document.createElement("div");
-  toolbar.classList.add("mermaid-viewport-toolbar");
-  toolbar.setAttribute("contenteditable", "false");
+  const toolbar = document.createElement('div');
+  toolbar.classList.add('mermaid-viewport-toolbar');
+  toolbar.setAttribute('contenteditable', 'false');
   // Native <button aria-label="…"> for keyboard reachability (AD-011 / TC-007)
   toolbar.innerHTML = [
     '<button type="button" aria-label="Zoom out">−</button>',
     '<button type="button" aria-label="Zoom in">+</button>',
     '<button type="button" aria-label="Fit">Fit</button>',
-  ].join("");
+  ].join('');
 
-  const buttons = toolbar.querySelectorAll("button");
+  const buttons = toolbar.querySelectorAll('button');
   const zoomOutBtn = buttons[0] as HTMLButtonElement;
   const zoomInBtn = buttons[1] as HTMLButtonElement;
   const fitBtn = buttons[2] as HTMLButtonElement;
@@ -2094,14 +2021,14 @@ function attachMermaidViewportPan(
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest("button")) {
+    if (target?.closest('button')) {
       return;
     }
     isPanning = true;
     activePointerId = event.pointerId;
     lastX = event.clientX;
     lastY = event.clientY;
-    viewport.classList.add("is-panning");
+    viewport.classList.add('is-panning');
     try {
       viewport.setPointerCapture(event.pointerId);
     } catch {
@@ -2127,7 +2054,7 @@ function attachMermaidViewportPan(
     }
     isPanning = false;
     activePointerId = null;
-    viewport.classList.remove("is-panning");
+    viewport.classList.remove('is-panning');
     try {
       viewport.releasePointerCapture(event.pointerId);
     } catch {
@@ -2135,16 +2062,16 @@ function attachMermaidViewportPan(
     }
   };
 
-  viewport.addEventListener("pointerdown", onPointerDown);
-  viewport.addEventListener("pointermove", onPointerMove);
-  viewport.addEventListener("pointerup", endPan);
-  viewport.addEventListener("pointercancel", endPan);
+  viewport.addEventListener('pointerdown', onPointerDown);
+  viewport.addEventListener('pointermove', onPointerMove);
+  viewport.addEventListener('pointerup', endPan);
+  viewport.addEventListener('pointercancel', endPan);
 
   return () => {
-    viewport.removeEventListener("pointerdown", onPointerDown);
-    viewport.removeEventListener("pointermove", onPointerMove);
-    viewport.removeEventListener("pointerup", endPan);
-    viewport.removeEventListener("pointercancel", endPan);
+    viewport.removeEventListener('pointerdown', onPointerDown);
+    viewport.removeEventListener('pointermove', onPointerMove);
+    viewport.removeEventListener('pointerup', endPan);
+    viewport.removeEventListener('pointercancel', endPan);
   };
 }
 
@@ -2180,11 +2107,11 @@ function getEditorExtensions() {
 }
 
 function getRawEditor(): HTMLTextAreaElement | null {
-  return document.getElementById("raw-editor") as HTMLTextAreaElement | null;
+  return document.getElementById('raw-editor') as HTMLTextAreaElement | null;
 }
 
 function getRawLineNumbers(): HTMLElement | null {
-  return document.getElementById("raw-line-numbers");
+  return document.getElementById('raw-line-numbers');
 }
 
 let lastRawLineCount = 0;
@@ -2200,15 +2127,14 @@ function updateRawLineNumbers(activeLine?: number): void {
   }
   const text = raw.value;
   const lineCount = text.length === 0 ? 1 : text.split(/\r?\n/).length;
-  const currentLine =
-    activeLine ?? computeLineColumnFromOffset(text, raw.selectionStart).line;
+  const currentLine = activeLine ?? computeLineColumnFromOffset(text, raw.selectionStart).line;
 
   if (lineCount !== lastRawLineCount) {
     if (lineCount > lastRawLineCount) {
       const frag = document.createDocumentFragment();
       for (let i = lastRawLineCount + 1; i <= lineCount; i++) {
-        const div = document.createElement("div");
-        div.className = "line-num";
+        const div = document.createElement('div');
+        div.className = 'line-num';
         div.textContent = String(i);
         frag.appendChild(div);
       }
@@ -2219,20 +2145,20 @@ function updateRawLineNumbers(activeLine?: number): void {
       }
     }
     if (lastRawActiveLine >= 1 && lastRawActiveLine <= gutter.children.length) {
-      gutter.children[lastRawActiveLine - 1]?.classList.remove("active-line");
+      gutter.children[lastRawActiveLine - 1]?.classList.remove('active-line');
     }
     if (currentLine >= 1 && currentLine <= gutter.children.length) {
-      gutter.children[currentLine - 1]?.classList.add("active-line");
+      gutter.children[currentLine - 1]?.classList.add('active-line');
     }
     lastRawLineCount = lineCount;
     lastRawActiveLine = currentLine;
   } else if (currentLine !== lastRawActiveLine) {
     const children = gutter.children;
     if (lastRawActiveLine >= 1 && lastRawActiveLine <= children.length) {
-      children[lastRawActiveLine - 1]?.classList.remove("active-line");
+      children[lastRawActiveLine - 1]?.classList.remove('active-line');
     }
     if (currentLine >= 1 && currentLine <= children.length) {
-      children[currentLine - 1]?.classList.add("active-line");
+      children[currentLine - 1]?.classList.add('active-line');
     }
     lastRawActiveLine = currentLine;
   }
@@ -2241,66 +2167,54 @@ function updateRawLineNumbers(activeLine?: number): void {
 
 function computeVisualCursorContext(): { line: number; selectedText: string } {
   if (!editor) {
-    return { line: 1, selectedText: "" };
+    return { line: 1, selectedText: '' };
   }
   const { from, to } = editor.state.selection;
-  const selectedText =
-    from !== to ? editor.state.doc.textBetween(from, to, "\n") : "";
+  const selectedText = from !== to ? editor.state.doc.textBetween(from, to, '\n') : '';
   const $from = editor.state.selection.$from;
   const topIndex = $from.depth >= 1 ? $from.index(0) : 0;
   const totalBlocks = editor.state.doc.childCount;
-  const topNode =
-    topIndex >= 0 && topIndex < totalBlocks
-      ? editor.state.doc.child(topIndex)
-      : null;
-  const anchorText = topNode ? topNode.textContent : "";
-  const line = estimateVisualLineNumber(
-    latestMarkdownText,
-    anchorText,
-    topIndex,
-    totalBlocks,
-  );
+  const topNode = topIndex >= 0 && topIndex < totalBlocks ? editor.state.doc.child(topIndex) : null;
+  const anchorText = topNode ? topNode.textContent : '';
+  const line = estimateVisualLineNumber(latestMarkdownText, anchorText, topIndex, totalBlocks);
   return { line, selectedText };
 }
 
 function sendCursorStatusNow(): void {
-  if (editorMode === "raw") {
+  if (editorMode === 'raw') {
     const raw = getRawEditor();
     if (!raw) {
       return;
     }
-    const { line, column } = computeLineColumnFromOffset(
-      raw.value,
-      raw.selectionStart,
-    );
+    const { line, column } = computeLineColumnFromOffset(raw.value, raw.selectionStart);
     updateRawLineNumbers(line);
     const start = Math.min(raw.selectionStart, raw.selectionEnd);
     const end = Math.max(raw.selectionStart, raw.selectionEnd);
-    const selectedText = start !== end ? raw.value.slice(start, end) : "";
+    const selectedText = start !== end ? raw.value.slice(start, end) : '';
     vscode.postMessage({
-      type: "cursorStatus",
-      mode: "raw",
+      type: 'cursorStatus',
+      mode: 'raw',
       line,
       column,
       selectedText,
     });
     return;
   }
-  if (editorMode === "markdown") {
+  if (editorMode === 'markdown') {
     const { line, selectedText } = computeVisualCursorContext();
     vscode.postMessage({
-      type: "cursorStatus",
-      mode: "markdown",
+      type: 'cursorStatus',
+      mode: 'markdown',
       line,
       selectedText,
     });
     return;
   }
   vscode.postMessage({
-    type: "cursorStatus",
-    mode: "preview",
+    type: 'cursorStatus',
+    mode: 'preview',
     line: 1,
-    selectedText: "",
+    selectedText: '',
   });
 }
 
@@ -2321,7 +2235,7 @@ function scheduleCursorStatusUpdate(immediate = false): void {
 
 let isOutlineOpen = false;
 let currentOutlineHeadings: OutlineHeadingItem[] = [];
-let lastOutlineSignature = "";
+let lastOutlineSignature = '';
 let activeOutlineIndex = -1;
 
 function setActiveOutlineItem(index: number): void {
@@ -2329,14 +2243,14 @@ function setActiveOutlineItem(index: number): void {
     return;
   }
   activeOutlineIndex = index;
-  const list = document.getElementById("outline-list");
+  const list = document.getElementById('outline-list');
   if (!list) {
     return;
   }
-  const items = list.querySelectorAll(".outline-item");
+  const items = list.querySelectorAll('.outline-item');
   items.forEach((el) => {
-    const itemIdx = Number(el.getAttribute("data-heading-index"));
-    el.classList.toggle("active", itemIdx === index);
+    const itemIdx = Number(el.getAttribute('data-heading-index'));
+    el.classList.toggle('active', itemIdx === index);
   });
 }
 
@@ -2348,12 +2262,12 @@ function renderOutline(force = false): void {
   if (!isOutlineOpen && !force) {
     return;
   }
-  const list = document.getElementById("outline-list");
+  const list = document.getElementById('outline-list');
   if (!list) {
     return;
   }
   const sourceText =
-    editorMode === "raw" ? (getRawEditor()?.value ?? latestMarkdownText) : latestMarkdownText;
+    editorMode === 'raw' ? (getRawEditor()?.value ?? latestMarkdownText) : latestMarkdownText;
   const headings = extractOutlineHeadings(sourceText);
   const sig = JSON.stringify(headings);
   if (!force && sig === lastOutlineSignature) {
@@ -2361,12 +2275,12 @@ function renderOutline(force = false): void {
   }
   lastOutlineSignature = sig;
   currentOutlineHeadings = headings;
-  list.textContent = "";
+  list.textContent = '';
 
   if (headings.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "outline-empty";
-    empty.textContent = "No headings";
+    const empty = document.createElement('div');
+    empty.className = 'outline-empty';
+    empty.textContent = 'No headings';
     list.appendChild(empty);
     activeOutlineIndex = -1;
     return;
@@ -2374,14 +2288,14 @@ function renderOutline(force = false): void {
 
   const frag = document.createDocumentFragment();
   for (const h of headings) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = h.index === activeOutlineIndex ? "outline-item active" : "outline-item";
-    btn.setAttribute("role", "listitem");
-    btn.setAttribute("data-level", String(h.level));
-    btn.setAttribute("data-heading-index", String(h.index));
-    btn.setAttribute("data-line", String(h.line));
-    btn.setAttribute("data-slug", h.slug);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = h.index === activeOutlineIndex ? 'outline-item active' : 'outline-item';
+    btn.setAttribute('role', 'listitem');
+    btn.setAttribute('data-level', String(h.level));
+    btn.setAttribute('data-heading-index', String(h.index));
+    btn.setAttribute('data-line', String(h.line));
+    btn.setAttribute('data-slug', h.slug);
     btn.title = h.text;
     btn.textContent = h.text;
     frag.appendChild(btn);
@@ -2394,7 +2308,7 @@ function updateActiveOutlineFromPosition(): void {
   if (!isOutlineOpen || currentOutlineHeadings.length === 0) {
     return;
   }
-  if (editorMode === "raw") {
+  if (editorMode === 'raw') {
     const raw = getRawEditor();
     if (!raw) {
       return;
@@ -2412,14 +2326,14 @@ function updateActiveOutlineFromPosition(): void {
     return;
   }
   const container =
-    editorMode === "preview" && previewSurface === "marp"
-      ? document.getElementById("preview-marp-root")
-      : document.getElementById("editor");
+    editorMode === 'preview' && previewSurface === 'marp'
+      ? document.getElementById('preview-marp-root')
+      : document.getElementById('editor');
   if (!container) {
     return;
   }
   const containerRect = container.getBoundingClientRect();
-  const headingEls = Array.from(container.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+  const headingEls = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
   if (headingEls.length === 0) {
     return;
   }
@@ -2436,18 +2350,18 @@ function updateActiveOutlineFromPosition(): void {
 }
 
 function toggleOutlinePanel(forceOpen?: boolean): void {
-  const panel = document.getElementById("outline-panel");
+  const panel = document.getElementById('outline-panel');
   const toggleBtn = document.querySelector(
     '#mode-toolbar button[data-action="toggle-outline"]',
   ) as HTMLElement | null;
   const nextOpen = forceOpen !== undefined ? forceOpen : !isOutlineOpen;
   isOutlineOpen = nextOpen;
   if (panel) {
-    panel.classList.toggle("hidden", !nextOpen);
+    panel.classList.toggle('hidden', !nextOpen);
   }
   if (toggleBtn) {
-    toggleBtn.setAttribute("aria-pressed", String(nextOpen));
-    toggleBtn.classList.toggle("active", nextOpen);
+    toggleBtn.setAttribute('aria-pressed', String(nextOpen));
+    toggleBtn.classList.toggle('active', nextOpen);
   }
   if (nextOpen) {
     renderOutline(true);
@@ -2455,7 +2369,7 @@ function toggleOutlinePanel(forceOpen?: boolean): void {
 }
 
 function jumpToOutlineHeading(item: OutlineHeadingItem): void {
-  if (editorMode === "raw") {
+  if (editorMode === 'raw') {
     const raw = getRawEditor();
     if (!raw) {
       return;
@@ -2464,7 +2378,7 @@ function jumpToOutlineHeading(item: OutlineHeadingItem): void {
     raw.setSelectionRange(offset, offset);
     raw.focus();
     const computedLineHeight =
-      typeof getComputedStyle === "function"
+      typeof getComputedStyle === 'function'
         ? parseFloat(getComputedStyle(raw).lineHeight) || 21
         : 21;
     raw.scrollTop = Math.max(0, (item.line - 2) * computedLineHeight);
@@ -2475,18 +2389,17 @@ function jumpToOutlineHeading(item: OutlineHeadingItem): void {
   }
 
   const container =
-    editorMode === "preview" && previewSurface === "marp"
-      ? document.getElementById("preview-marp-root")
-      : document.getElementById("editor");
+    editorMode === 'preview' && previewSurface === 'marp'
+      ? document.getElementById('preview-marp-root')
+      : document.getElementById('editor');
   if (!container) {
     return;
   }
-  const headingEls = Array.from(container.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+  const headingEls = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
   const target =
-    headingEls[item.index] ??
-    headingEls.find((el) => (el.textContent ?? "").trim() === item.text);
-  if (target && typeof target.scrollIntoView === "function") {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    headingEls[item.index] ?? headingEls.find((el) => (el.textContent ?? '').trim() === item.text);
+  if (target && typeof target.scrollIntoView === 'function') {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   setActiveOutlineItem(item.index);
 }
@@ -2495,32 +2408,32 @@ function attachOutlineHandlers(): void {
   const toggleBtn = document.querySelector(
     '#mode-toolbar button[data-action="toggle-outline"]',
   ) as HTMLElement | null;
-  if (toggleBtn && toggleBtn.dataset.bound !== "1") {
-    toggleBtn.dataset.bound = "1";
-    toggleBtn.addEventListener("click", () => {
+  if (toggleBtn && toggleBtn.dataset.bound !== '1') {
+    toggleBtn.dataset.bound = '1';
+    toggleBtn.addEventListener('click', () => {
       toggleOutlinePanel();
     });
   }
 
-  const closeBtn = document.getElementById("outline-close-btn");
-  if (closeBtn && closeBtn.dataset.bound !== "1") {
-    closeBtn.dataset.bound = "1";
-    closeBtn.addEventListener("click", () => {
+  const closeBtn = document.getElementById('outline-close-btn');
+  if (closeBtn && closeBtn.dataset.bound !== '1') {
+    closeBtn.dataset.bound = '1';
+    closeBtn.addEventListener('click', () => {
       toggleOutlinePanel(false);
     });
   }
 
-  const list = document.getElementById("outline-list");
-  if (list && list.dataset.bound !== "1") {
-    list.dataset.bound = "1";
-    list.addEventListener("click", (event) => {
+  const list = document.getElementById('outline-list');
+  if (list && list.dataset.bound !== '1') {
+    list.dataset.bound = '1';
+    list.addEventListener('click', (event) => {
       const target = (event.target as HTMLElement | null)?.closest(
-        ".outline-item",
+        '.outline-item',
       ) as HTMLElement | null;
       if (!target) {
         return;
       }
-      const idx = Number(target.getAttribute("data-heading-index"));
+      const idx = Number(target.getAttribute('data-heading-index'));
       const item = currentOutlineHeadings.find((h) => h.index === idx);
       if (item) {
         jumpToOutlineHeading(item);
@@ -2541,31 +2454,31 @@ function attachOutlineHandlers(): void {
       updateActiveOutlineFromPosition();
     }, 100);
   };
-  for (const scrollId of ["editor", "preview-marp-root"]) {
+  for (const scrollId of ['editor', 'preview-marp-root']) {
     const el = document.getElementById(scrollId);
-    if (el && el.dataset.outlineScrollBound !== "1") {
-      el.dataset.outlineScrollBound = "1";
-      el.addEventListener("scroll", onOutlineScroll);
+    if (el && el.dataset.outlineScrollBound !== '1') {
+      el.dataset.outlineScrollBound = '1';
+      el.addEventListener('scroll', onOutlineScroll);
     }
   }
 }
 
-let activeLinkHref = "";
+let activeLinkHref = '';
 let activeLinkElement: HTMLElement | null = null;
 
 function getLinkPopover(): HTMLElement | null {
-  return document.getElementById("link-popover");
+  return document.getElementById('link-popover');
 }
 
 function hideLinkPopover(): void {
-  getLinkPopover()?.classList.add("hidden");
-  activeLinkHref = "";
+  getLinkPopover()?.classList.add('hidden');
+  activeLinkHref = '';
   activeLinkElement = null;
 }
 
 function showLinkPopover(anchorEl: HTMLElement, href: string): void {
   const popover = getLinkPopover();
-  const urlEl = document.getElementById("link-popover-url");
+  const urlEl = document.getElementById('link-popover-url');
   if (!popover || !urlEl) {
     return;
   }
@@ -2573,7 +2486,7 @@ function showLinkPopover(anchorEl: HTMLElement, href: string): void {
   activeLinkElement = anchorEl;
   urlEl.textContent = href;
   urlEl.title = href;
-  popover.classList.remove("hidden");
+  popover.classList.remove('hidden');
   const rect = anchorEl.getBoundingClientRect();
   const top = Math.max(8, Math.min((window.innerHeight || 600) - 40, rect.bottom + 6));
   const left = Math.max(8, Math.min((window.innerWidth || 800) - 280, rect.left));
@@ -2587,16 +2500,13 @@ function selectActiveLinkInEditor(): boolean {
   }
   try {
     const startPos = editor.view.posAtDOM(activeLinkElement, 0);
-    const endPos = editor.view.posAtDOM(
-      activeLinkElement,
-      activeLinkElement.childNodes.length,
-    );
+    const endPos = editor.view.posAtDOM(activeLinkElement, activeLinkElement.childNodes.length);
     const maxPos = editor.state.doc.content.size;
     if (startPos >= 0 && startPos <= maxPos) {
       if (endPos > startPos && endPos <= maxPos) {
         editor.chain().focus().setTextSelection({ from: startPos, to: endPos }).run();
       } else {
-        editor.chain().focus().setTextSelection(startPos).extendMarkRange("link").run();
+        editor.chain().focus().setTextSelection(startPos).extendMarkRange('link').run();
       }
       return true;
     }
@@ -2608,7 +2518,7 @@ function selectActiveLinkInEditor(): boolean {
 
 function navigateToLinkHref(href: string): void {
   const classified = classifyLinkHref(href);
-  if (classified.kind === "anchor") {
+  if (classified.kind === 'anchor') {
     const headings = extractOutlineHeadings(latestMarkdownText);
     const targetSlug = classified.slug.toLowerCase();
     const found =
@@ -2619,31 +2529,31 @@ function navigateToLinkHref(href: string): void {
     }
     return;
   }
-  if (classified.kind === "external" || classified.kind === "relative") {
-    vscode.postMessage({ type: "openLink", href });
+  if (classified.kind === 'external' || classified.kind === 'relative') {
+    vscode.postMessage({ type: 'openLink', href });
   }
 }
 
 function attachLinkNavigationHandlers(): void {
   const handleLinkContainerClick = (event: MouseEvent): void => {
     const linkEl = (event.target as HTMLElement | null)?.closest(
-      "a[href]",
+      'a[href]',
     ) as HTMLAnchorElement | null;
     if (!linkEl) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    const href = linkEl.getAttribute("href") ?? "";
+    const href = linkEl.getAttribute('href') ?? '';
     if (!href) {
       return;
     }
-    if (editorMode === "preview" || readonly) {
+    if (editorMode === 'preview' || readonly) {
       hideLinkPopover();
       navigateToLinkHref(href);
       return;
     }
-    if (editorMode === "markdown") {
+    if (editorMode === 'markdown') {
       if (event.metaKey || event.ctrlKey) {
         hideLinkPopover();
         navigateToLinkHref(href);
@@ -2653,59 +2563,56 @@ function attachLinkNavigationHandlers(): void {
     }
   };
 
-  for (const rootId of ["editor", "preview-marp-root"]) {
+  for (const rootId of ['editor', 'preview-marp-root']) {
     const rootEl = document.getElementById(rootId);
-    if (rootEl && rootEl.dataset.linkNavBound !== "1") {
-      rootEl.dataset.linkNavBound = "1";
-      rootEl.addEventListener("click", handleLinkContainerClick, true);
+    if (rootEl && rootEl.dataset.linkNavBound !== '1') {
+      rootEl.dataset.linkNavBound = '1';
+      rootEl.addEventListener('click', handleLinkContainerClick, true);
     }
   }
 
   const popover = getLinkPopover();
-  if (popover && popover.dataset.bound !== "1") {
-    popover.dataset.bound = "1";
-    popover.addEventListener("click", (event) => {
+  if (popover && popover.dataset.bound !== '1') {
+    popover.dataset.bound = '1';
+    popover.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement | null)?.closest(
-        "button[data-link-action]",
+        'button[data-link-action]',
       ) as HTMLElement | null;
       if (!btn) {
         return;
       }
-      const action = btn.getAttribute("data-link-action");
-      if (action === "open") {
+      const action = btn.getAttribute('data-link-action');
+      if (action === 'open') {
         const href = activeLinkHref;
         hideLinkPopover();
         if (href) {
           navigateToLinkHref(href);
         }
-      } else if (action === "edit") {
+      } else if (action === 'edit') {
         selectActiveLinkInEditor();
         hideLinkPopover();
         showLinkInputBar();
-      } else if (action === "unlink") {
-        if (!readonly && editorMode === "markdown" && editor && selectActiveLinkInEditor()) {
+      } else if (action === 'unlink') {
+        if (!readonly && editorMode === 'markdown' && editor && selectActiveLinkInEditor()) {
           flushPendingVisualUpdate();
-          nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
-          editor.chain().focus().extendMarkRange("link").unsetLink().run();
+          nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
+          editor.chain().focus().extendMarkRange('link').unsetLink().run();
         }
         hideLinkPopover();
       }
     });
   }
 
-  if (document.body.dataset.linkDismissBound !== "1") {
-    document.body.dataset.linkDismissBound = "1";
-    document.addEventListener("mousedown", (event) => {
+  if (document.body.dataset.linkDismissBound !== '1') {
+    document.body.dataset.linkDismissBound = '1';
+    document.addEventListener('mousedown', (event) => {
       const target = event.target as HTMLElement | null;
-      if (
-        !target?.closest("#link-popover") &&
-        !target?.closest("a[href]")
-      ) {
+      if (!target?.closest('#link-popover') && !target?.closest('a[href]')) {
         hideLinkPopover();
       }
     });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
         hideLinkPopover();
       }
     });
@@ -2718,7 +2625,7 @@ let slashMenuSelectedIndex = 0;
 let slashTriggerRange: { from: number; to: number } | null = null;
 
 function getSlashMenuEl(): HTMLElement | null {
-  return document.getElementById("slash-menu");
+  return document.getElementById('slash-menu');
 }
 
 function hideSlashMenu(): void {
@@ -2726,7 +2633,7 @@ function hideSlashMenu(): void {
   slashMenuItems = [];
   slashMenuSelectedIndex = 0;
   slashTriggerRange = null;
-  getSlashMenuEl()?.classList.add("hidden");
+  getSlashMenuEl()?.classList.add('hidden');
 }
 
 function renderSlashMenuItems(): void {
@@ -2734,23 +2641,23 @@ function renderSlashMenuItems(): void {
   if (!menu) {
     return;
   }
-  menu.textContent = "";
+  menu.textContent = '';
   const frag = document.createDocumentFragment();
   slashMenuItems.forEach((item, idx) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = idx === slashMenuSelectedIndex ? "slash-menu-item active" : "slash-menu-item";
-    btn.setAttribute("role", "option");
-    btn.setAttribute("aria-selected", String(idx === slashMenuSelectedIndex));
-    btn.setAttribute("data-slash-index", String(idx));
-    btn.setAttribute("data-slash-id", item.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = idx === slashMenuSelectedIndex ? 'slash-menu-item active' : 'slash-menu-item';
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(idx === slashMenuSelectedIndex));
+    btn.setAttribute('data-slash-index', String(idx));
+    btn.setAttribute('data-slash-id', item.id);
 
-    const label = document.createElement("span");
-    label.className = "slash-menu-label";
+    const label = document.createElement('span');
+    label.className = 'slash-menu-label';
     label.textContent = item.label;
 
-    const desc = document.createElement("span");
-    desc.className = "slash-menu-desc";
+    const desc = document.createElement('span');
+    desc.className = 'slash-menu-desc';
     desc.textContent = item.description;
 
     btn.appendChild(label);
@@ -2758,9 +2665,9 @@ function renderSlashMenuItems(): void {
     frag.appendChild(btn);
   });
   menu.appendChild(frag);
-  const activeEl = menu.querySelector(".slash-menu-item.active") as HTMLElement | null;
-  if (activeEl && typeof activeEl.scrollIntoView === "function") {
-    activeEl.scrollIntoView({ block: "nearest" });
+  const activeEl = menu.querySelector('.slash-menu-item.active') as HTMLElement | null;
+  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+    activeEl.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -2776,7 +2683,7 @@ function positionSlashMenu(pos: number): void {
     left = Math.max(8, Math.min((window.innerWidth || 800) - 290, coords.left));
     top = Math.max(8, Math.min((window.innerHeight || 600) - 270, coords.bottom + 6));
   } catch {
-    const editorEl = document.getElementById("editor");
+    const editorEl = document.getElementById('editor');
     if (editorEl) {
       const rect = editorEl.getBoundingClientRect();
       left = rect.left + 24;
@@ -2785,11 +2692,11 @@ function positionSlashMenu(pos: number): void {
   }
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
-  menu.classList.remove("hidden");
+  menu.classList.remove('hidden');
 }
 
 function updateSlashMenuFromSelection(): void {
-  if (!editor || suppressUpdate || readonly || editorMode !== "markdown" || isVisualComposing) {
+  if (!editor || suppressUpdate || readonly || editorMode !== 'markdown' || isVisualComposing) {
     hideSlashMenu();
     return;
   }
@@ -2798,11 +2705,11 @@ function updateSlashMenuFromSelection(): void {
     hideSlashMenu();
     return;
   }
-  if ($from.parent.type.name === "codeBlock" || editor.isActive("code")) {
+  if ($from.parent.type.name === 'codeBlock' || editor.isActive('code')) {
     hideSlashMenu();
     return;
   }
-  const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
+  const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
   const match = detectSlashTrigger(textBefore);
   if (!match) {
     hideSlashMenu();
@@ -2822,83 +2729,83 @@ function updateSlashMenuFromSelection(): void {
 }
 
 function executeSlashCommand(item: SlashCommandItem): void {
-  if (!editor || readonly || editorMode !== "markdown" || !slashTriggerRange) {
+  if (!editor || readonly || editorMode !== 'markdown' || !slashTriggerRange) {
     hideSlashMenu();
     return;
   }
   const range = slashTriggerRange;
   hideSlashMenu();
   flushPendingVisualUpdate();
-  nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
+  nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
 
   switch (item.id) {
-    case "h1":
+    case 'h1':
       editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
       break;
-    case "h2":
+    case 'h2':
       editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
       break;
-    case "h3":
+    case 'h3':
       editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
       break;
-    case "bulletList":
+    case 'bulletList':
       editor.chain().focus().deleteRange(range).toggleBulletList().run();
       break;
-    case "orderedList":
+    case 'orderedList':
       editor.chain().focus().deleteRange(range).toggleOrderedList().run();
       break;
-    case "taskList":
+    case 'taskList':
       editor.chain().focus().deleteRange(range).toggleTaskList().run();
       break;
-    case "table":
+    case 'table':
       editor
         .chain()
         .focus()
         .deleteRange(range)
         .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .updateAttributes("table", { tableFormat: insertTableFormat })
+        .updateAttributes('table', { tableFormat: insertTableFormat })
         .run();
       break;
-    case "codeBlock":
+    case 'codeBlock':
       editor.chain().focus().deleteRange(range).setCodeBlock().run();
       break;
-    case "mermaid":
+    case 'mermaid':
       editor
         .chain()
         .focus()
         .deleteRange(range)
-        .setCodeBlock({ language: "mermaid" })
-        .insertContent("flowchart TD\n  A[Start] --> B[End]")
+        .setCodeBlock({ language: 'mermaid' })
+        .insertContent('flowchart TD\n  A[Start] --> B[End]')
         .run();
       break;
-    case "plantuml":
+    case 'plantuml':
       editor
         .chain()
         .focus()
         .deleteRange(range)
-        .setCodeBlock({ language: "plantuml" })
-        .insertContent("@startuml\nAlice -> Bob: Hello\n@enduml")
+        .setCodeBlock({ language: 'plantuml' })
+        .insertContent('@startuml\nAlice -> Bob: Hello\n@enduml')
         .run();
       break;
-    case "math":
+    case 'math':
       editor
         .chain()
         .focus()
         .deleteRange(range)
-        .setCodeBlock({ language: "math" })
-        .insertContent("E = mc^2")
+        .setCodeBlock({ language: 'math' })
+        .insertContent('E = mc^2')
         .run();
       break;
-    case "blockquote":
+    case 'blockquote':
       editor.chain().focus().deleteRange(range).toggleBlockquote().run();
       break;
-    case "horizontalRule":
+    case 'horizontalRule':
       editor.chain().focus().deleteRange(range).setHorizontalRule().run();
       break;
-    case "toc": {
+    case 'toc': {
       const beforeSel = getCurrentVisualSelectionSnapshot();
       const groupId = visualUndoTracker.nextGroupId({
-        kind: "command",
+        kind: 'command',
         timestamp: Date.now(),
       });
       pendingVisualGroupId = groupId;
@@ -2906,7 +2813,7 @@ function executeSlashCommand(item: SlashCommandItem): void {
       editor.chain().focus().deleteRange(range).run();
       flushPendingVisualUpdate(true);
       vscode.postMessage({
-        type: "insertToc",
+        type: 'insertToc',
         undoGroupId: groupId,
         selectionBefore: beforeSel,
       });
@@ -2918,19 +2825,19 @@ function executeSlashCommand(item: SlashCommandItem): void {
 
 function attachSlashMenuHandlers(): void {
   const menu = getSlashMenuEl();
-  if (menu && menu.dataset.bound !== "1") {
-    menu.dataset.bound = "1";
-    menu.addEventListener("mousedown", (event) => {
+  if (menu && menu.dataset.bound !== '1') {
+    menu.dataset.bound = '1';
+    menu.addEventListener('mousedown', (event) => {
       event.preventDefault();
     });
-    menu.addEventListener("click", (event) => {
+    menu.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement | null)?.closest(
-        ".slash-menu-item",
+        '.slash-menu-item',
       ) as HTMLElement | null;
       if (!btn) {
         return;
       }
-      const idx = Number(btn.getAttribute("data-slash-index"));
+      const idx = Number(btn.getAttribute('data-slash-index'));
       const item = slashMenuItems[idx];
       if (item) {
         executeSlashCommand(item);
@@ -2938,36 +2845,34 @@ function attachSlashMenuHandlers(): void {
     });
   }
 
-  const editorEl = document.getElementById("editor");
-  if (editorEl && editorEl.dataset.slashKeyBound !== "1") {
-    editorEl.dataset.slashKeyBound = "1";
+  const editorEl = document.getElementById('editor');
+  if (editorEl && editorEl.dataset.slashKeyBound !== '1') {
+    editorEl.dataset.slashKeyBound = '1';
     editorEl.addEventListener(
-      "keydown",
+      'keydown',
       (event: KeyboardEvent) => {
         if (!slashMenuOpen || isVisualComposing || event.isComposing) {
           return;
         }
-        if (event.key === "ArrowDown") {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          event.stopPropagation();
+          slashMenuSelectedIndex = (slashMenuSelectedIndex + 1) % slashMenuItems.length;
+          renderSlashMenuItems();
+        } else if (event.key === 'ArrowUp') {
           event.preventDefault();
           event.stopPropagation();
           slashMenuSelectedIndex =
-            (slashMenuSelectedIndex + 1) % slashMenuItems.length;
+            (slashMenuSelectedIndex - 1 + slashMenuItems.length) % slashMenuItems.length;
           renderSlashMenuItems();
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault();
-          event.stopPropagation();
-          slashMenuSelectedIndex =
-            (slashMenuSelectedIndex - 1 + slashMenuItems.length) %
-            slashMenuItems.length;
-          renderSlashMenuItems();
-        } else if (event.key === "Enter" || event.key === "Tab") {
+        } else if (event.key === 'Enter' || event.key === 'Tab') {
           event.preventDefault();
           event.stopPropagation();
           const item = slashMenuItems[slashMenuSelectedIndex];
           if (item) {
             executeSlashCommand(item);
           }
-        } else if (event.key === "Escape") {
+        } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
           hideSlashMenu();
@@ -2977,11 +2882,11 @@ function attachSlashMenuHandlers(): void {
     );
   }
 
-  if (document.body.dataset.slashDismissBound !== "1") {
-    document.body.dataset.slashDismissBound = "1";
-    document.addEventListener("mousedown", (event) => {
+  if (document.body.dataset.slashDismissBound !== '1') {
+    document.body.dataset.slashDismissBound = '1';
+    document.addEventListener('mousedown', (event) => {
       const target = event.target as HTMLElement | null;
-      if (!target?.closest("#slash-menu")) {
+      if (!target?.closest('#slash-menu')) {
         hideSlashMenu();
       }
     });
@@ -2989,36 +2894,36 @@ function attachSlashMenuHandlers(): void {
 }
 
 function getLinkInputBar(): HTMLElement | null {
-  return document.getElementById("link-input-bar");
+  return document.getElementById('link-input-bar');
 }
 
 function getLinkUrlInput(): HTMLInputElement | null {
-  return document.getElementById("link-url-input") as HTMLInputElement | null;
+  return document.getElementById('link-url-input') as HTMLInputElement | null;
 }
 
 function hideLinkInputBar(): void {
-  getLinkInputBar()?.classList.add("hidden");
+  getLinkInputBar()?.classList.add('hidden');
 }
 
 function showLinkInputBar(): void {
-  if (!editor || readonly || editorMode !== "markdown") {
+  if (!editor || readonly || editorMode !== 'markdown') {
     return;
   }
-  editor.chain().focus().extendMarkRange("link").run();
-  const href = (editor.getAttributes("link").href as string) ?? "";
+  editor.chain().focus().extendMarkRange('link').run();
+  const href = (editor.getAttributes('link').href as string) ?? '';
   const bar = getLinkInputBar();
   const input = getLinkUrlInput();
   if (!bar || !input) {
     return;
   }
   input.value = href;
-  bar.classList.remove("hidden");
+  bar.classList.remove('hidden');
   input.focus();
   input.select();
 }
 
 function applyLinkFromInput(): void {
-  if (!editor || readonly || editorMode !== "markdown") {
+  if (!editor || readonly || editorMode !== 'markdown') {
     hideLinkInputBar();
     return;
   }
@@ -3027,12 +2932,12 @@ function applyLinkFromInput(): void {
     return;
   }
   flushPendingVisualUpdate();
-  nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
+  nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
   const url = input.value.trim();
   if (url) {
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
   } else {
-    editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    editor.chain().focus().extendMarkRange('link').unsetLink().run();
   }
   hideLinkInputBar();
   editor.commands.focus();
@@ -3040,15 +2945,15 @@ function applyLinkFromInput(): void {
 
 function attachLinkInputHandlers(): void {
   const input = getLinkUrlInput();
-  if (!input || input.dataset.bound === "1") {
+  if (!input || input.dataset.bound === '1') {
     return;
   }
-  input.dataset.bound = "1";
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
+  input.dataset.bound = '1';
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
       event.preventDefault();
       applyLinkFromInput();
-    } else if (event.key === "Escape") {
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       hideLinkInputBar();
       editor?.commands.focus();
@@ -3067,8 +2972,8 @@ function syncRawTextFromHost(
   rawSelection?: { start: number; end: number },
 ): void {
   latestMarkdownText = text;
-  rawLineEnding = text.includes("\r\n") ? "\r\n" : "\n";
-  const normalized = text.replace(/\r\n/g, "\n");
+  rawLineEnding = text.includes('\r\n') ? '\r\n' : '\n';
+  const normalized = text.replace(/\r\n/g, '\n');
   // Host 正本の full sync（変換・undo 等）は Raw フォーカス中でも反映する。
   if (isRawFocused() && !immediate) {
     return;
@@ -3094,10 +2999,10 @@ function syncRawTextFromHost(
     lastCommittedRawSelection = {
       raw: { start: targetStart, end: targetEnd },
     };
-    if (editorMode === "raw") {
+    if (editorMode === 'raw') {
       updateRawLineNumbers();
       if (findWidget?.isOpen()) {
-        updateFindWidgetAdapter("raw");
+        updateFindWidgetAdapter('raw');
       }
     }
   };
@@ -3116,45 +3021,45 @@ function syncRawTextFromHost(
 }
 
 function getEditorRoot(): HTMLElement | null {
-  return document.getElementById("editor");
+  return document.getElementById('editor');
 }
 
 function applyPreviewMarpHtml(html: string): void {
-  const marpRoot = document.getElementById("preview-marp-root");
+  const marpRoot = document.getElementById('preview-marp-root');
   const editorEl = getEditorRoot();
-  previewSurface = "marp";
+  previewSurface = 'marp';
   if (marpRoot) {
     const styleChunks: string[] = [];
     const htmlWithoutStyles = html.replace(
       /<style\b[^>]*>([\s\S]*?)<\/style>/gi,
       (_m, css: string) => {
         styleChunks.push(css);
-        return "";
+        return '';
       },
     );
-    const marpStyleEl = getOrCreateNonceStyle("preview-marp-style");
-    marpStyleEl.textContent = styleChunks.join("\n");
+    const marpStyleEl = getOrCreateNonceStyle('preview-marp-style');
+    marpStyleEl.textContent = styleChunks.join('\n');
     marpRoot.innerHTML = htmlWithoutStyles;
-    marpRoot.classList.remove("hidden");
+    marpRoot.classList.remove('hidden');
   }
   if (editorEl) {
-    editorEl.classList.add("hidden");
+    editorEl.classList.add('hidden');
   }
   updateFindWidgetAdapter(editorMode);
   updateActiveOutlineFromPosition();
 }
 
 function applyPreviewTipTap(): void {
-  const marpRoot = document.getElementById("preview-marp-root");
+  const marpRoot = document.getElementById('preview-marp-root');
   const editorEl = getEditorRoot();
-  previewSurface = "tiptap";
-  document.getElementById("preview-marp-style")?.remove();
+  previewSurface = 'tiptap';
+  document.getElementById('preview-marp-style')?.remove();
   if (marpRoot) {
-    marpRoot.innerHTML = "";
-    marpRoot.classList.add("hidden");
+    marpRoot.innerHTML = '';
+    marpRoot.classList.add('hidden');
   }
   if (editorEl) {
-    editorEl.classList.remove("hidden");
+    editorEl.classList.remove('hidden');
   }
   updateFindWidgetAdapter(editorMode);
 }
@@ -3164,32 +3069,30 @@ function flushFrontmatterEditsBeforeModeLeave(): void {
   if (!editor?.view) {
     return;
   }
-  editor.view.dom
-    .querySelectorAll<HTMLElement>(".frontmatter-yaml")
-    .forEach((code) => {
-      if (code.dataset.composing === "1") {
-        return;
-      }
-      if (document.activeElement === code) {
-        code.blur();
-      }
-    });
+  editor.view.dom.querySelectorAll<HTMLElement>('.frontmatter-yaml').forEach((code) => {
+    if (code.dataset.composing === '1') {
+      return;
+    }
+    if (document.activeElement === code) {
+      code.blur();
+    }
+  });
   const tr = editor.state.tr;
   let dirty = false;
   editor.state.doc.descendants((node, pos) => {
-    if (node.type.name !== "frontmatter") {
+    if (node.type.name !== 'frontmatter') {
       return;
     }
     const nodeDom = editor!.view.nodeDOM(pos);
     if (!(nodeDom instanceof HTMLElement)) {
       return;
     }
-    const code = nodeDom.querySelector<HTMLElement>(".frontmatter-yaml");
-    if (!code || code.dataset.composing === "1") {
+    const code = nodeDom.querySelector<HTMLElement>('.frontmatter-yaml');
+    if (!code || code.dataset.composing === '1') {
       return;
     }
     const next = extractEditableText(code);
-    const current = (node.attrs.text as string) ?? "";
+    const current = (node.attrs.text as string) ?? '';
     if (next !== current) {
       tr.setNodeMarkup(pos, undefined, { text: next });
       dirty = true;
@@ -3212,7 +3115,7 @@ function resetUndoTrackingState(): void {
 
 function setModeUi(mode: EditorMode): void {
   const previousMode = editorMode;
-  if (previousMode === "markdown" && mode !== "markdown") {
+  if (previousMode === 'markdown' && mode !== 'markdown') {
     isVisualComposing = false;
     flushFrontmatterEditsBeforeModeLeave();
     flushPendingVisualUpdate(true);
@@ -3221,54 +3124,51 @@ function setModeUi(mode: EditorMode): void {
     resetUndoTrackingState();
   }
   editorMode = mode;
-  document.body.setAttribute("data-mode", mode);
+  document.body.setAttribute('data-mode', mode);
 
-  document
-    .querySelectorAll("#mode-toolbar button[data-mode]")
-    .forEach((btn) => {
-      const el = btn as HTMLElement;
-      el.classList.toggle("active", el.getAttribute("data-mode") === mode);
-    });
+  document.querySelectorAll('#mode-toolbar button[data-mode]').forEach((btn) => {
+    const el = btn as HTMLElement;
+    el.classList.toggle('active', el.getAttribute('data-mode') === mode);
+  });
 
   const editorEl = getEditorRoot();
   const rawEl = getRawEditor();
-  const formatToolbar = document.getElementById("toolbar");
-  const marpRoot = document.getElementById("preview-marp-root");
+  const formatToolbar = document.getElementById('toolbar');
+  const marpRoot = document.getElementById('preview-marp-root');
 
-  if (mode !== "preview") {
-    document.getElementById("preview-marp-style")?.remove();
+  if (mode !== 'preview') {
+    document.getElementById('preview-marp-style')?.remove();
     if (marpRoot) {
-      marpRoot.innerHTML = "";
-      marpRoot.classList.add("hidden");
+      marpRoot.innerHTML = '';
+      marpRoot.classList.add('hidden');
     }
-    previewSurface = "tiptap";
-  } else if (previewSurface === "marp") {
+    previewSurface = 'tiptap';
+  } else if (previewSurface === 'marp') {
     if (marpRoot) {
-      marpRoot.classList.remove("hidden");
+      marpRoot.classList.remove('hidden');
     }
   } else if (marpRoot) {
-    marpRoot.innerHTML = "";
-    marpRoot.classList.add("hidden");
+    marpRoot.innerHTML = '';
+    marpRoot.classList.add('hidden');
   }
 
   if (editorEl) {
-    const hideEditor =
-      mode === "raw" || (mode === "preview" && previewSurface === "marp");
-    editorEl.classList.toggle("hidden", hideEditor);
-    editorEl.setAttribute("aria-readonly", String(mode === "preview"));
+    const hideEditor = mode === 'raw' || (mode === 'preview' && previewSurface === 'marp');
+    editorEl.classList.toggle('hidden', hideEditor);
+    editorEl.setAttribute('aria-readonly', String(mode === 'preview'));
   }
   if (rawEl) {
-    rawEl.classList.toggle("hidden", mode !== "raw");
+    rawEl.classList.toggle('hidden', mode !== 'raw');
   }
-  const rawContainer = document.getElementById("raw-editor-container");
+  const rawContainer = document.getElementById('raw-editor-container');
   if (rawContainer) {
-    rawContainer.classList.toggle("hidden", mode !== "raw");
+    rawContainer.classList.toggle('hidden', mode !== 'raw');
   }
   if (formatToolbar) {
     // Format toolbar only for Markdown WYSIWYG (and hidden when file RO).
-    formatToolbar.classList.toggle("hidden", mode !== "markdown");
+    formatToolbar.classList.toggle('hidden', mode !== 'markdown');
   }
-  if (mode !== "markdown" || readonly) {
+  if (mode !== 'markdown' || readonly) {
     hideLinkInputBar();
     closeTableContextMenu();
     hideLinkPopover();
@@ -3278,26 +3178,20 @@ function setModeUi(mode: EditorMode): void {
     closeSelectionContextMenu();
   }
 
-  const canEdit = !readonly && (mode === "markdown" || mode === "raw");
+  const canEdit = !readonly && (mode === 'markdown' || mode === 'raw');
   // emitUpdate=false — UI-only; must not post Host update / dirty on open or mode switch.
-  editor?.setEditable(mode === "markdown" && canEdit, false);
-  if (mode === "preview") {
+  editor?.setEditable(mode === 'markdown' && canEdit, false);
+  if (mode === 'preview') {
     editor?.commands.blur();
   }
-  editor?.view?.dom
-    .querySelectorAll<HTMLElement>(".frontmatter-yaml")
-    .forEach((code) => {
-      code.contentEditable =
-        !readonly && mode === "markdown" ? "true" : "false";
-    });
+  editor?.view?.dom.querySelectorAll<HTMLElement>('.frontmatter-yaml').forEach((code) => {
+    code.contentEditable = !readonly && mode === 'markdown' ? 'true' : 'false';
+  });
   if (rawEl) {
-    rawEl.readOnly = !canEdit || mode !== "raw";
+    rawEl.readOnly = !canEdit || mode !== 'raw';
   }
 
-  if (
-    mode === "markdown" ||
-    (mode === "preview" && previewSurface === "tiptap")
-  ) {
+  if (mode === 'markdown' || (mode === 'preview' && previewSurface === 'tiptap')) {
     requestAnimationFrame(() => {
       for (const fit of mermaidFitCallbacks) {
         fit();
@@ -3318,18 +3212,18 @@ function getFindWidget(): FindWidget {
   if (!findWidget) {
     findWidget = new FindWidget();
     findWidget.onClose = () => {
-      if (editorMode === "markdown") {
+      if (editorMode === 'markdown') {
         editor?.commands.focus();
-      } else if (editorMode === "raw") {
+      } else if (editorMode === 'raw') {
         getRawEditor()?.focus();
       }
     };
     findWidget.onMutate = () => {
-      if (editorMode === "markdown") {
+      if (editorMode === 'markdown') {
         postDocUpdate();
-      } else if (editorMode === "raw") {
+      } else if (editorMode === 'raw') {
         pendingRawGroupId = rawUndoTracker.nextGroupId({
-          kind: "command",
+          kind: 'command',
           timestamp: Date.now(),
         });
         flushPendingRawUpdate(true);
@@ -3342,7 +3236,7 @@ function getFindWidget(): FindWidget {
 function updateFindWidgetAdapter(mode: EditorMode): void {
   const fw = getFindWidget();
   fw.setContext(mode, readonly);
-  if (mode === "raw") {
+  if (mode === 'raw') {
     const raw = getRawEditor();
     if (raw) {
       if (!rawSearchAdapter) {
@@ -3352,8 +3246,8 @@ function updateFindWidgetAdapter(mode: EditorMode): void {
     } else {
       fw.setAdapter(null);
     }
-  } else if (mode === "preview" && previewSurface === "marp") {
-    const marpRoot = document.getElementById("preview-marp-root");
+  } else if (mode === 'preview' && previewSurface === 'marp') {
+    const marpRoot = document.getElementById('preview-marp-root');
     if (marpRoot) {
       if (!marpSearchAdapter) {
         marpSearchAdapter = new MarpSearchAdapter(marpRoot);
@@ -3375,12 +3269,12 @@ function updateFindWidgetAdapter(mode: EditorMode): void {
 }
 
 function getSelectedText(): string {
-  if (editorMode === "markdown" && editor) {
+  if (editorMode === 'markdown' && editor) {
     const { from, to } = editor.state.selection;
     if (from !== to) {
-      return editor.state.doc.textBetween(from, to, " ");
+      return editor.state.doc.textBetween(from, to, ' ');
     }
-  } else if (editorMode === "raw") {
+  } else if (editorMode === 'raw') {
     const raw = getRawEditor();
     if (raw && raw.selectionStart !== raw.selectionEnd) {
       return raw.value.substring(raw.selectionStart, raw.selectionEnd);
@@ -3391,15 +3285,14 @@ function getSelectedText(): string {
       return sel.toString();
     }
   }
-  return "";
+  return '';
 }
 
-const FIND_SHORTCUT_EXCLUDE_SELECTOR =
-  "#link-input-bar input, #image-popover input";
+const FIND_SHORTCUT_EXCLUDE_SELECTOR = '#link-input-bar input, #image-popover input';
 
 function isImageLightboxOpen(): boolean {
   const lb = getImageLightbox();
-  return !!lb && !lb.classList.contains("hidden");
+  return !!lb && !lb.classList.contains('hidden');
 }
 
 function isShortcutInEditorScope(event: KeyboardEvent): boolean {
@@ -3418,10 +3311,7 @@ function isShortcutInEditorScope(event: KeyboardEvent): boolean {
   return true;
 }
 
-function serializePlainTextWithCompactLists(
-  root: Element,
-  startsInList = false,
-): string {
+function serializePlainTextWithCompactLists(root: Element, startsInList = false): string {
   const parts: string[] = [];
 
   const appendNewline = (count = 1): void => {
@@ -3432,7 +3322,7 @@ function serializePlainTextWithCompactLists(
     for (let i = parts.length - 1; i >= 0 && trailingCount < count; i--) {
       const part = parts[i];
       for (let j = part.length - 1; j >= 0 && trailingCount < count; j--) {
-        if (part[j] === "\n") {
+        if (part[j] === '\n') {
           trailingCount++;
         } else {
           i = -1;
@@ -3441,14 +3331,14 @@ function serializePlainTextWithCompactLists(
       }
     }
     if (trailingCount < count) {
-      parts.push("\n".repeat(count - trailingCount));
+      parts.push('\n'.repeat(count - trailingCount));
     }
   };
 
   const walk = (node: Node, inListItem: boolean): void => {
     // Use numeric constants (3=TEXT_NODE, 1=ELEMENT_NODE) so Webview/JSDOM sandboxes without global Node work reliably.
     if (node.nodeType === 3) {
-      const value = node.nodeValue ?? "";
+      const value = node.nodeValue ?? '';
       if (value.length > 0) {
         parts.push(value);
       }
@@ -3460,17 +3350,17 @@ function serializePlainTextWithCompactLists(
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
 
-    if (tag === "br") {
-      parts.push("\n");
+    if (tag === 'br') {
+      parts.push('\n');
       return;
     }
-    if (tag === "pre") {
+    if (tag === 'pre') {
       appendNewline(inListItem ? 1 : 2);
-      parts.push(el.textContent ?? "");
+      parts.push(el.textContent ?? '');
       appendNewline(inListItem ? 1 : 2);
       return;
     }
-    if (tag === "li") {
+    if (tag === 'li') {
       appendNewline(1);
       for (const child of Array.from(el.childNodes)) {
         walk(child, true);
@@ -3478,7 +3368,7 @@ function serializePlainTextWithCompactLists(
       appendNewline(1);
       return;
     }
-    if (tag === "ul" || tag === "ol") {
+    if (tag === 'ul' || tag === 'ol') {
       appendNewline(inListItem ? 1 : 2);
       for (const child of Array.from(el.childNodes)) {
         walk(child, inListItem);
@@ -3486,7 +3376,13 @@ function serializePlainTextWithCompactLists(
       appendNewline(inListItem ? 1 : 2);
       return;
     }
-    if (tag === "p" || tag === "div" || tag === "blockquote" || /^h[1-6]$/.test(tag) || tag === "tr") {
+    if (
+      tag === 'p' ||
+      tag === 'div' ||
+      tag === 'blockquote' ||
+      /^h[1-6]$/.test(tag) ||
+      tag === 'tr'
+    ) {
       appendNewline(inListItem ? 1 : 2);
       for (const child of Array.from(el.childNodes)) {
         walk(child, inListItem);
@@ -3501,47 +3397,46 @@ function serializePlainTextWithCompactLists(
 
   let inLeadingListItem = startsInList;
   for (const child of Array.from(root.childNodes)) {
-    const tag =
-      child.nodeType === 1 ? (child as HTMLElement).tagName.toLowerCase() : "";
-    if (tag === "li" || tag === "ul" || tag === "ol") {
+    const tag = child.nodeType === 1 ? (child as HTMLElement).tagName.toLowerCase() : '';
+    if (tag === 'li' || tag === 'ul' || tag === 'ol') {
       walk(child, inLeadingListItem);
       inLeadingListItem = false;
     } else {
       walk(child, inLeadingListItem);
     }
   }
-  return parts.join("").replace(/\n+$/, "");
+  return parts.join('').replace(/\n+$/, '');
 }
 
 const RICH_COPY_WRAPPER_TAGS = new Set([
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "p",
-  "blockquote",
-  "pre",
-  "ul",
-  "ol",
-  "li",
-  "strong",
-  "b",
-  "em",
-  "i",
-  "s",
-  "del",
-  "u",
-  "code",
-  "a",
-  "mark",
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'blockquote',
+  'pre',
+  'ul',
+  'ol',
+  'li',
+  'strong',
+  'b',
+  'em',
+  'i',
+  's',
+  'del',
+  'u',
+  'code',
+  'a',
+  'mark',
 ]);
 
 function buildRichClipboardHtml(container: HTMLElement, range: Range): string {
   const inner = container.innerHTML;
   if (inner.length === 0) {
-    return "";
+    return '';
   }
 
   let current: Element | null =
@@ -3552,11 +3447,11 @@ function buildRichClipboardHtml(container: HTMLElement, range: Range): string {
   const wrapperChain: Element[] = [];
   while (current) {
     if (
-      current.id === "editor" ||
-      current.id === "preview-marp-root" ||
-      current.classList?.contains("ProseMirror") ||
-      current.tagName.toLowerCase() === "body" ||
-      current.tagName.toLowerCase() === "html"
+      current.id === 'editor' ||
+      current.id === 'preview-marp-root' ||
+      current.classList?.contains('ProseMirror') ||
+      current.tagName.toLowerCase() === 'body' ||
+      current.tagName.toLowerCase() === 'html'
     ) {
       break;
     }
@@ -3573,9 +3468,7 @@ function buildRichClipboardHtml(container: HTMLElement, range: Range): string {
 
   let wrapped: HTMLElement = container.cloneNode(true) as HTMLElement;
   const firstChildTag =
-    wrapped.children.length === 1
-      ? wrapped.children[0].tagName.toLowerCase()
-      : "";
+    wrapped.children.length === 1 ? wrapped.children[0].tagName.toLowerCase() : '';
 
   for (let i = 0; i < wrapperChain.length; i++) {
     const ancestor = wrapperChain[i];
@@ -3588,7 +3481,7 @@ function buildRichClipboardHtml(container: HTMLElement, range: Range): string {
     while (wrapped.firstChild) {
       clone.appendChild(wrapped.firstChild);
     }
-    const holder = document.createElement("div");
+    const holder = document.createElement('div');
     holder.appendChild(clone);
     wrapped = holder;
   }
@@ -3598,13 +3491,10 @@ function buildRichClipboardHtml(container: HTMLElement, range: Range): string {
 
 function getSelectedClipboardPayload(): { plainText: string; html?: string } | null {
   const active = document.activeElement;
-  if (
-    active instanceof HTMLInputElement ||
-    active instanceof HTMLTextAreaElement
-  ) {
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
     const start = active.selectionStart;
     const end = active.selectionEnd;
-    if (typeof start === "number" && typeof end === "number" && start !== end) {
+    if (typeof start === 'number' && typeof end === 'number' && start !== end) {
       const selected = active.value.substring(start, end);
       if (selected.length > 0) {
         return { plainText: selected };
@@ -3613,7 +3503,7 @@ function getSelectedClipboardPayload(): { plainText: string; html?: string } | n
     return null;
   }
 
-  if (editorMode === "raw") {
+  if (editorMode === 'raw') {
     const raw = getRawEditor();
     if (raw && raw.selectionStart !== raw.selectionEnd) {
       const selected = raw.value.substring(raw.selectionStart, raw.selectionEnd);
@@ -3631,23 +3521,18 @@ function getSelectedClipboardPayload(): { plainText: string; html?: string } | n
       let html: string | undefined;
       try {
         const range = sel.getRangeAt(0);
-        const container = document.createElement("div");
+        const container = document.createElement('div');
         container.appendChild(range.cloneContents());
         const serialized = buildRichClipboardHtml(container, range);
         if (serialized.length > 0) {
           html = serialized;
         }
-        if (container.querySelector("li")) {
+        if (container.querySelector('li')) {
           const startNode = range.startContainer;
           const startEl =
-            startNode.nodeType === 1
-              ? (startNode as Element)
-              : startNode.parentElement;
-          const startsInList = !!startEl?.closest?.("li");
-          const compact = serializePlainTextWithCompactLists(
-            container,
-            startsInList,
-          );
+            startNode.nodeType === 1 ? (startNode as Element) : startNode.parentElement;
+          const startsInList = !!startEl?.closest?.('li');
+          const compact = serializePlainTextWithCompactLists(container, startsInList);
           if (compact.length > 0) {
             plainText = compact;
           }
@@ -3659,10 +3544,10 @@ function getSelectedClipboardPayload(): { plainText: string; html?: string } | n
     }
   }
 
-  if (editorMode === "markdown" && editor) {
+  if (editorMode === 'markdown' && editor) {
     const { from, to } = editor.state.selection;
     if (from !== to) {
-      const plainText = editor.state.doc.textBetween(from, to, " ");
+      const plainText = editor.state.doc.textBetween(from, to, ' ');
       if (plainText.length > 0) {
         return { plainText };
       }
@@ -3676,10 +3561,7 @@ async function copySelectionToClipboard(
   plainTextOnly: boolean,
   explicitPayload?: { plainText: string; html?: string } | null,
 ): Promise<boolean> {
-  const payload =
-    explicitPayload !== undefined
-      ? explicitPayload
-      : getSelectedClipboardPayload();
+  const payload = explicitPayload !== undefined ? explicitPayload : getSelectedClipboardPayload();
   if (!payload || payload.plainText.length === 0) {
     return false;
   }
@@ -3687,15 +3569,15 @@ async function copySelectionToClipboard(
   if (
     !plainTextOnly &&
     payload.html &&
-    typeof navigator !== "undefined" &&
+    typeof navigator !== 'undefined' &&
     navigator.clipboard &&
-    typeof navigator.clipboard.write === "function" &&
-    typeof ClipboardItem === "function"
+    typeof navigator.clipboard.write === 'function' &&
+    typeof ClipboardItem === 'function'
   ) {
     try {
       const item = new ClipboardItem({
-        "text/plain": new Blob([payload.plainText], { type: "text/plain" }),
-        "text/html": new Blob([payload.html], { type: "text/html" }),
+        'text/plain': new Blob([payload.plainText], { type: 'text/plain' }),
+        'text/html': new Blob([payload.html], { type: 'text/html' }),
       });
       await navigator.clipboard.write([item]);
       return true;
@@ -3704,14 +3586,14 @@ async function copySelectionToClipboard(
     }
   }
 
-  vscode.postMessage({ type: "copyText", text: payload.plainText });
+  vscode.postMessage({ type: 'copyText', text: payload.plainText });
   return true;
 }
 
 let pendingContextMenuPayload: { plainText: string; html?: string } | null = null;
 
 function closeSelectionContextMenu(): void {
-  document.getElementById("selection-context-menu")?.classList.add("hidden");
+  document.getElementById('selection-context-menu')?.classList.add('hidden');
   pendingContextMenuPayload = null;
 }
 
@@ -3721,7 +3603,7 @@ function positionContextMenu(
   clientY: number,
   fallbackHeight: number,
 ): void {
-  menu.classList.remove("hidden");
+  menu.classList.remove('hidden');
 
   const menuWidth = menu.offsetWidth || 180;
   const menuHeight = menu.offsetHeight || fallbackHeight;
@@ -3743,21 +3625,21 @@ function positionContextMenu(
 }
 
 function updateContextMenuCopyButtons(menu: HTMLElement, hasSelection: boolean): void {
-  menu.querySelectorAll<HTMLButtonElement>("[data-copy-op]").forEach((btn) => {
+  menu.querySelectorAll<HTMLButtonElement>('[data-copy-op]').forEach((btn) => {
     btn.disabled = !hasSelection;
   });
 }
 
 function bindCopyOpMenuItems(menuEl: HTMLElement, closeMenu: () => void): void {
-  menuEl.querySelectorAll("[data-copy-op]").forEach((item) => {
-    item.addEventListener("click", (event) => {
+  menuEl.querySelectorAll('[data-copy-op]').forEach((item) => {
+    item.addEventListener('click', (event) => {
       event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute("data-copy-op");
+      const op = (item as HTMLElement).getAttribute('data-copy-op');
       const snapshot = pendingContextMenuPayload;
       closeMenu();
-      if (op === "plain") {
+      if (op === 'plain') {
         void copySelectionToClipboard(true, snapshot);
-      } else if (op === "rich") {
+      } else if (op === 'rich') {
         void copySelectionToClipboard(false, snapshot);
       }
     });
@@ -3765,12 +3647,12 @@ function bindCopyOpMenuItems(menuEl: HTMLElement, closeMenu: () => void): void {
 }
 
 function attachClipboardShortcuts(): void {
-  if (document.body.dataset.clipboardShortcutsBound === "1") {
+  if (document.body.dataset.clipboardShortcutsBound === '1') {
     return;
   }
-  document.body.dataset.clipboardShortcutsBound = "1";
+  document.body.dataset.clipboardShortcutsBound = '1';
 
-  document.addEventListener("keydown", (event: KeyboardEvent) => {
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) {
       return;
     }
@@ -3778,7 +3660,7 @@ function attachClipboardShortcuts(): void {
       return;
     }
     const isMod = event.ctrlKey || event.metaKey;
-    const isKeyC = event.key.toLowerCase() === "c" || event.code === "KeyC";
+    const isKeyC = event.key.toLowerCase() === 'c' || event.code === 'KeyC';
     if (!isMod || event.altKey || event.shiftKey || !isKeyC) {
       return;
     }
@@ -3790,18 +3672,18 @@ function attachClipboardShortcuts(): void {
     void copySelectionToClipboard(false, payload);
   });
 
-  const selectionMenu = document.getElementById("selection-context-menu");
-  if (selectionMenu && selectionMenu.dataset.bound !== "1") {
-    selectionMenu.dataset.bound = "1";
-    selectionMenu.addEventListener("mousedown", (event) => {
+  const selectionMenu = document.getElementById('selection-context-menu');
+  if (selectionMenu && selectionMenu.dataset.bound !== '1') {
+    selectionMenu.dataset.bound = '1';
+    selectionMenu.addEventListener('mousedown', (event) => {
       event.preventDefault();
     });
     bindCopyOpMenuItems(selectionMenu, closeSelectionContextMenu);
   }
 
-  document.addEventListener("contextmenu", (event: MouseEvent) => {
+  document.addEventListener('contextmenu', (event: MouseEvent) => {
     const target = event.target as HTMLElement | null;
-    if (!readonly && editorMode === "markdown" && editor && target?.closest("td, th")) {
+    if (!readonly && editorMode === 'markdown' && editor && target?.closest('td, th')) {
       return;
     }
     const payload = getSelectedClipboardPayload();
@@ -3820,38 +3702,29 @@ function attachClipboardShortcuts(): void {
     positionContextMenu(selectionMenu, event.clientX, event.clientY, 72);
   });
 
-  document.addEventListener("click", () => closeSelectionContextMenu());
-  document.addEventListener("keydown", (event: KeyboardEvent) => {
-    if (event.key === "Escape") {
+  document.addEventListener('click', () => closeSelectionContextMenu());
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
       closeSelectionContextMenu();
     }
   });
-  window.addEventListener("resize", () => closeSelectionContextMenu());
-  window.addEventListener("scroll", () => closeSelectionContextMenu(), true);
+  window.addEventListener('resize', () => closeSelectionContextMenu());
+  window.addEventListener('scroll', () => closeSelectionContextMenu(), true);
 }
 
 function attachFindWidgetShortcuts(): void {
-  if (document.body.dataset.findShortcutsBound === "1") {
+  if (document.body.dataset.findShortcutsBound === '1') {
     return;
   }
-  document.body.dataset.findShortcutsBound = "1";
+  document.body.dataset.findShortcutsBound = '1';
 
-  document.addEventListener("keydown", (event: KeyboardEvent) => {
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
     const isMod = event.ctrlKey || event.metaKey;
-    const isKeyF = event.key.toLowerCase() === "f" || event.code === "KeyF";
-    const isOptCmdF =
-      event.metaKey &&
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.shiftKey &&
-      isKeyF;
+    const isKeyF = event.key.toLowerCase() === 'f' || event.code === 'KeyF';
+    const isOptCmdF = event.metaKey && event.altKey && !event.ctrlKey && !event.shiftKey && isKeyF;
     const isFind = isMod && !event.altKey && !event.shiftKey && isKeyF;
     const isReplace =
-      (isMod &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "h") ||
-      isOptCmdF;
+      (isMod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'h') || isOptCmdF;
 
     if (isReplace) {
       if (!isShortcutInEditorScope(event)) {
@@ -3869,16 +3742,16 @@ function attachFindWidgetShortcuts(): void {
       updateFindWidgetAdapter(editorMode);
       const initialQuery = getSelectedText();
       getFindWidget().open({ initialQuery });
-    } else if (event.key === "Escape") {
+    } else if (event.key === 'Escape') {
       if (isImageLightboxOpen()) {
         return;
       }
       if (findWidget?.isOpen()) {
         event.preventDefault();
         findWidget.close();
-        if (editorMode === "markdown") {
+        if (editorMode === 'markdown') {
           editor?.commands.focus();
-        } else if (editorMode === "raw") {
+        } else if (editorMode === 'raw') {
           getRawEditor()?.focus();
         }
       }
@@ -3886,9 +3759,8 @@ function attachFindWidgetShortcuts(): void {
   });
 }
 
-const FIND_WIDGET_FIELD_SELECTOR = "#find-widget input, #find-widget textarea";
-const OUTLINE_PANEL_FIELD_SELECTOR =
-  "#outline-panel input, #outline-panel textarea";
+const FIND_WIDGET_FIELD_SELECTOR = '#find-widget input, #find-widget textarea';
+const OUTLINE_PANEL_FIELD_SELECTOR = '#outline-panel input, #outline-panel textarea';
 const UNDO_REDO_EXCLUDE_SELECTOR = `#find-widget input, ${FIND_SHORTCUT_EXCLUDE_SELECTOR}`;
 
 function isUndoRedoInEditorScope(event: KeyboardEvent): boolean {
@@ -3896,37 +3768,32 @@ function isUndoRedoInEditorScope(event: KeyboardEvent): boolean {
   if (targetEl?.closest(UNDO_REDO_EXCLUDE_SELECTOR)) {
     return false;
   }
-  if (targetEl?.closest("#editor, #raw-editor")) {
+  if (targetEl?.closest('#editor, #raw-editor')) {
     return true;
   }
-  const activeEl =
-    document.activeElement instanceof Element ? document.activeElement : null;
+  const activeEl = document.activeElement instanceof Element ? document.activeElement : null;
   if (activeEl?.closest(UNDO_REDO_EXCLUDE_SELECTOR)) {
     return false;
   }
-  if (activeEl?.closest("#editor, #raw-editor")) {
+  if (activeEl?.closest('#editor, #raw-editor')) {
     return true;
   }
-  return (
-    !targetEl ||
-    targetEl === document.body ||
-    targetEl === document.documentElement
-  );
+  return !targetEl || targetEl === document.body || targetEl === document.documentElement;
 }
 
 function attachUndoRedoShortcuts(): void {
-  if (document.body.dataset.undoRedoShortcutsBound === "1") {
+  if (document.body.dataset.undoRedoShortcutsBound === '1') {
     return;
   }
-  document.body.dataset.undoRedoShortcutsBound = "1";
+  document.body.dataset.undoRedoShortcutsBound = '1';
 
   document.addEventListener(
-    "keydown",
+    'keydown',
     (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) {
         return;
       }
-      if (readonly || editorMode === "preview" || event.altKey) {
+      if (readonly || editorMode === 'preview' || event.altKey) {
         return;
       }
       const isMod = event.ctrlKey || event.metaKey;
@@ -3934,9 +3801,8 @@ function attachUndoRedoShortcuts(): void {
         return;
       }
       const lower = event.key.toLowerCase();
-      const isRedo =
-        (lower === "z" && event.shiftKey) || (lower === "y" && !event.shiftKey);
-      const isUndo = lower === "z" && !event.shiftKey;
+      const isRedo = (lower === 'z' && event.shiftKey) || (lower === 'y' && !event.shiftKey);
+      const isUndo = lower === 'z' && !event.shiftKey;
       if (!isUndo && !isRedo) {
         return;
       }
@@ -3945,16 +3811,16 @@ function attachUndoRedoShortcuts(): void {
       }
       event.preventDefault();
       event.stopPropagation();
-      if (editorMode === "markdown") {
+      if (editorMode === 'markdown') {
         isVisualComposing = false;
         flushFrontmatterEditsBeforeModeLeave();
         flushPendingVisualUpdate(true);
-      } else if (editorMode === "raw") {
+      } else if (editorMode === 'raw') {
         isRawComposing = false;
         flushPendingRawUpdate(true);
       }
       resetUndoTrackingState();
-      vscode.postMessage({ type: isRedo ? "requestRedo" : "requestUndo" });
+      vscode.postMessage({ type: isRedo ? 'requestRedo' : 'requestUndo' });
     },
     true,
   );
@@ -3987,8 +3853,7 @@ function flushPendingRawUpdate(forceCheckUnsynced = false): void {
     return;
   }
   const undoGroupId =
-    pendingRawGroupId ??
-    rawUndoTracker.nextGroupId({ kind: "command", timestamp: Date.now() });
+    pendingRawGroupId ?? rawUndoTracker.nextGroupId({ kind: 'command', timestamp: Date.now() });
   const selectionBefore = pendingRawSelectionBefore ?? lastCommittedRawSelection;
   const selectionAfter: EditorSelectionSnapshot = {
     raw: { start: raw.selectionStart, end: raw.selectionEnd },
@@ -3999,7 +3864,7 @@ function flushPendingRawUpdate(forceCheckUnsynced = false): void {
   pendingRawSelectionBefore = undefined;
   // Host accepts late updateRaw when !readonly (even if UI already left Raw).
   vscode.postMessage({
-    type: "updateRaw",
+    type: 'updateRaw',
     markdown: encodeRawForHost(raw.value),
     epoch: updateEpoch,
     undoGroupId,
@@ -4016,18 +3881,14 @@ function getCurrentVisualSelectionSnapshot(): EditorSelectionSnapshot | undefine
   return { visual: { anchor, head } };
 }
 
-function emitVisualUpdatePayload(
-  docJson: string,
-  forceCommandGroup = false,
-): void {
+function emitVisualUpdatePayload(docJson: string, forceCommandGroup = false): void {
   const undoGroupId = forceCommandGroup
-    ? visualUndoTracker.nextGroupId({ kind: "command", timestamp: Date.now() })
-    : pendingVisualGroupId ??
+    ? visualUndoTracker.nextGroupId({ kind: 'command', timestamp: Date.now() })
+    : (pendingVisualGroupId ??
       visualUndoTracker.nextGroupId(
-        nextVisualInputMeta ?? { kind: "command", timestamp: Date.now() },
-      );
-  const selectionBefore =
-    pendingVisualSelectionBefore ?? lastCommittedVisualSelection;
+        nextVisualInputMeta ?? { kind: 'command', timestamp: Date.now() },
+      ));
+  const selectionBefore = pendingVisualSelectionBefore ?? lastCommittedVisualSelection;
   const selectionAfter = getCurrentVisualSelectionSnapshot();
   lastSyncedDocJsonStr = docJson;
   lastCommittedVisualSelection = selectionAfter;
@@ -4035,7 +3896,7 @@ function emitVisualUpdatePayload(
   pendingVisualSelectionBefore = undefined;
   nextVisualInputMeta = null;
   vscode.postMessage({
-    type: "update",
+    type: 'update',
     docJson,
     epoch: updateEpoch,
     undoGroupId,
@@ -4046,13 +3907,7 @@ function emitVisualUpdatePayload(
 
 /** Flush pending Visual debounce before mode switch or explicit actions. */
 function sendPendingVisualUpdate(forceCommandGroup = false): void {
-  if (
-    !editor ||
-    suppressUpdate ||
-    gfmConvertPending ||
-    readonly ||
-    editorMode !== "markdown"
-  ) {
+  if (!editor || suppressUpdate || gfmConvertPending || readonly || editorMode !== 'markdown') {
     pendingVisualGroupId = undefined;
     pendingVisualSelectionBefore = undefined;
     nextVisualInputMeta = null;
@@ -4087,14 +3942,14 @@ function flushActiveEditorEdits(resetComposing = false): void {
   if (readonly) {
     return;
   }
-  if (editorMode === "raw") {
+  if (editorMode === 'raw') {
     if (resetComposing) {
       isRawComposing = false;
     }
     if (!isRawComposing) {
       flushPendingRawUpdate(true);
     }
-  } else if (editorMode === "markdown") {
+  } else if (editorMode === 'markdown') {
     if (resetComposing) {
       isVisualComposing = false;
     }
@@ -4111,38 +3966,38 @@ function resolveUndoInputMeta(
   ignoreHistory: boolean,
 ): UndoInputEvent | null {
   const timestamp = Date.now();
-  const inputType = event.inputType || "";
+  const inputType = event.inputType || '';
   if (
-    inputType === "deleteContentBackward" ||
-    inputType === "deleteWordBackward" ||
-    inputType === "deleteSoftLineBackward" ||
-    inputType === "deleteHardLineBackward"
+    inputType === 'deleteContentBackward' ||
+    inputType === 'deleteWordBackward' ||
+    inputType === 'deleteSoftLineBackward' ||
+    inputType === 'deleteHardLineBackward'
   ) {
-    return { kind: "deleteBackward", timestamp, selectionReplaced };
+    return { kind: 'deleteBackward', timestamp, selectionReplaced };
   }
   if (
-    inputType === "deleteContentForward" ||
-    inputType === "deleteWordForward" ||
-    inputType === "deleteSoftLineForward" ||
-    inputType === "deleteHardLineForward"
+    inputType === 'deleteContentForward' ||
+    inputType === 'deleteWordForward' ||
+    inputType === 'deleteSoftLineForward' ||
+    inputType === 'deleteHardLineForward'
   ) {
-    return { kind: "deleteForward", timestamp, selectionReplaced };
+    return { kind: 'deleteForward', timestamp, selectionReplaced };
   }
-  if (inputType === "insertParagraph" || inputType === "insertLineBreak") {
-    return { kind: "insertLineBreak", timestamp, selectionReplaced };
+  if (inputType === 'insertParagraph' || inputType === 'insertLineBreak') {
+    return { kind: 'insertLineBreak', timestamp, selectionReplaced };
   }
-  if (inputType === "insertText") {
+  if (inputType === 'insertText') {
     return {
-      kind: "insertText",
-      insertedText: typeof event.data === "string" ? event.data : "",
+      kind: 'insertText',
+      insertedText: typeof event.data === 'string' ? event.data : '',
       timestamp,
       selectionReplaced,
     };
   }
-  if (ignoreHistory && inputType.startsWith("history")) {
+  if (ignoreHistory && inputType.startsWith('history')) {
     return null;
   }
-  return { kind: "command", timestamp, selectionReplaced };
+  return { kind: 'command', timestamp, selectionReplaced };
 }
 
 function inferRawInputMetaFromDiff(prev: string, next: string): UndoInputEvent {
@@ -4152,12 +4007,12 @@ function inferRawInputMetaFromDiff(prev: string, next: string): UndoInputEvent {
     while (prefix < prev.length && prev[prefix] === next[prefix]) {
       prefix += 1;
     }
-    const inserted = next[prefix] ?? "";
+    const inserted = next[prefix] ?? '';
     if (prev.slice(prefix) === next.slice(prefix + 1)) {
-      if (inserted === "\n" || inserted === "\r") {
-        return { kind: "insertLineBreak", timestamp };
+      if (inserted === '\n' || inserted === '\r') {
+        return { kind: 'insertLineBreak', timestamp };
       }
-      return { kind: "insertText", insertedText: inserted, timestamp };
+      return { kind: 'insertText', insertedText: inserted, timestamp };
     }
   }
   if (next.length + 1 === prev.length) {
@@ -4166,23 +4021,23 @@ function inferRawInputMetaFromDiff(prev: string, next: string): UndoInputEvent {
       prefix += 1;
     }
     if (prev.slice(prefix + 1) === next.slice(prefix)) {
-      return { kind: "deleteBackward", timestamp };
+      return { kind: 'deleteBackward', timestamp };
     }
   }
-  return { kind: "command", timestamp };
+  return { kind: 'command', timestamp };
 }
 
 function attachVisualInputHandlers(): void {
   const editorEl = getEditorRoot();
-  if (!editorEl || editorEl.dataset.undoInputBound === "1") {
+  if (!editorEl || editorEl.dataset.undoInputBound === '1') {
     return;
   }
-  editorEl.dataset.undoInputBound = "1";
+  editorEl.dataset.undoInputBound = '1';
 
   editorEl.addEventListener(
-    "compositionstart",
+    'compositionstart',
     () => {
-      if (readonly || editorMode !== "markdown") {
+      if (readonly || editorMode !== 'markdown') {
         return;
       }
       flushPendingVisualUpdate();
@@ -4195,27 +4050,22 @@ function attachVisualInputHandlers(): void {
   );
 
   editorEl.addEventListener(
-    "compositionend",
+    'compositionend',
     () => {
-      if (readonly || editorMode !== "markdown") {
+      if (readonly || editorMode !== 'markdown') {
         isVisualComposing = false;
         return;
       }
       isVisualComposing = false;
       const meta: UndoInputEvent = {
-        kind: "compositionConfirm",
+        kind: 'compositionConfirm',
         timestamp: Date.now(),
       };
       nextVisualInputMeta = meta;
       pendingVisualGroupId = visualUndoTracker.nextGroupId(meta);
       // ProseMirror schedules endComposition after 20ms; flush after it settles.
       setTimeout(() => {
-        if (
-          !isVisualComposing &&
-          editor &&
-          !readonly &&
-          editorMode === "markdown"
-        ) {
+        if (!isVisualComposing && editor && !readonly && editorMode === 'markdown') {
           if (visualUpdateTimer) {
             clearTimeout(visualUpdateTimer);
             visualUpdateTimer = undefined;
@@ -4227,8 +4077,8 @@ function attachVisualInputHandlers(): void {
     true,
   );
 
-  editorEl.addEventListener("focusout", (event: FocusEvent) => {
-    if (readonly || editorMode !== "markdown") {
+  editorEl.addEventListener('focusout', (event: FocusEvent) => {
+    if (readonly || editorMode !== 'markdown') {
       return;
     }
     const nextTarget = event.relatedTarget as Node | null;
@@ -4241,9 +4091,9 @@ function attachVisualInputHandlers(): void {
   });
 
   editorEl.addEventListener(
-    "beforeinput",
+    'beforeinput',
     (event: Event) => {
-      if (!editor || readonly || editorMode !== "markdown" || isVisualComposing) {
+      if (!editor || readonly || editorMode !== 'markdown' || isVisualComposing) {
         return;
       }
       const ie = event as InputEvent;
@@ -4255,11 +4105,7 @@ function attachVisualInputHandlers(): void {
         return;
       }
       const nextGroupId = visualUndoTracker.nextGroupId(meta);
-      if (
-        visualUpdateTimer &&
-        pendingVisualGroupId &&
-        nextGroupId !== pendingVisualGroupId
-      ) {
+      if (visualUpdateTimer && pendingVisualGroupId && nextGroupId !== pendingVisualGroupId) {
         flushPendingVisualUpdate();
       }
       if (!pendingVisualGroupId) {
@@ -4280,11 +4126,11 @@ let imagePopoverReopenTimer: ReturnType<typeof setTimeout> | undefined;
 let imageEditingHandlersAttached = false;
 
 function getImagePopover(): HTMLElement | null {
-  return document.getElementById("image-popover");
+  return document.getElementById('image-popover');
 }
 
 function getImageLightbox(): HTMLElement | null {
-  return document.getElementById("image-lightbox");
+  return document.getElementById('image-lightbox');
 }
 
 function openLightbox(src: string, alt: string): void {
@@ -4292,16 +4138,16 @@ function openLightbox(src: string, alt: string): void {
   if (!lightbox) {
     return;
   }
-  const img = lightbox.querySelector(".lightbox-image") as HTMLImageElement | null;
-  const caption = lightbox.querySelector(".lightbox-caption") as HTMLElement | null;
+  const img = lightbox.querySelector('.lightbox-image') as HTMLImageElement | null;
+  const caption = lightbox.querySelector('.lightbox-caption') as HTMLElement | null;
   if (img) {
-    img.setAttribute("src", src);
-    img.setAttribute("alt", alt || "");
+    img.setAttribute('src', src);
+    img.setAttribute('alt', alt || '');
   }
   if (caption) {
-    caption.textContent = alt || "";
+    caption.textContent = alt || '';
   }
-  lightbox.classList.remove("hidden");
+  lightbox.classList.remove('hidden');
 }
 
 function closeLightbox(): void {
@@ -4309,7 +4155,7 @@ function closeLightbox(): void {
   if (!lightbox) {
     return;
   }
-  lightbox.classList.add("hidden");
+  lightbox.classList.add('hidden');
 }
 
 function hideImagePopover(): void {
@@ -4319,7 +4165,7 @@ function hideImagePopover(): void {
   }
   const popover = getImagePopover();
   if (popover) {
-    popover.classList.add("hidden");
+    popover.classList.add('hidden');
   }
   activeImageElement = null;
 }
@@ -4330,9 +4176,9 @@ function positionImagePopover(img: HTMLImageElement): void {
     return;
   }
   const rect = img.getBoundingClientRect();
-  popover.style.left = "";
-  popover.style.top = "";
-  popover.classList.remove("hidden");
+  popover.style.left = '';
+  popover.style.top = '';
+  popover.classList.remove('hidden');
   const popRect = popover.getBoundingClientRect();
   const margin = 8;
   let top = window.scrollY + rect.bottom + 6;
@@ -4342,14 +4188,17 @@ function positionImagePopover(img: HTMLImageElement): void {
   const clampedLeft = Math.max(margin, rect.left);
   let left = window.scrollX + clampedLeft;
   if (popRect.width > 0 && clampedLeft + popRect.width > window.innerWidth - margin) {
-    left = Math.max(window.scrollX + margin, window.scrollX + window.innerWidth - popRect.width - margin);
+    left = Math.max(
+      window.scrollX + margin,
+      window.scrollX + window.innerWidth - popRect.width - margin,
+    );
   }
   popover.style.top = `${top}px`;
   popover.style.left = `${left}px`;
 }
 
 function showImagePopover(img: HTMLImageElement): void {
-  if (readonly || editorMode !== "markdown") {
+  if (readonly || editorMode !== 'markdown') {
     hideImagePopover();
     return;
   }
@@ -4359,45 +4208,49 @@ function showImagePopover(img: HTMLImageElement): void {
     return;
   }
 
-  const altInput = popover.querySelector("#image-alt-input") as HTMLInputElement | null;
+  const altInput = popover.querySelector('#image-alt-input') as HTMLInputElement | null;
   if (altInput) {
-    altInput.value = img.getAttribute("alt") || "";
+    altInput.value = img.getAttribute('alt') || '';
   }
 
-  const currentWidth = img.getAttribute("width") || img.getAttribute("data-width") || "";
-  for (const btn of popover.querySelectorAll<HTMLButtonElement>("button[data-preset]")) {
-    const preset = btn.getAttribute("data-preset");
-    const isActive = preset === currentWidth || (preset === "100%" && !currentWidth);
-    btn.classList.toggle("active", isActive);
+  const currentWidth = img.getAttribute('width') || img.getAttribute('data-width') || '';
+  for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-preset]')) {
+    const preset = btn.getAttribute('data-preset');
+    const isActive = preset === currentWidth || (preset === '100%' && !currentWidth);
+    btn.classList.toggle('active', isActive);
   }
 
-  const currentAlign = img.getAttribute("align") || img.getAttribute("data-align") || "";
-  for (const btn of popover.querySelectorAll<HTMLButtonElement>("button[data-align]")) {
-    const a = btn.getAttribute("data-align");
-    btn.classList.toggle("active", a === currentAlign);
+  const currentAlign = img.getAttribute('align') || img.getAttribute('data-align') || '';
+  for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-align]')) {
+    const a = btn.getAttribute('data-align');
+    btn.classList.toggle('active', a === currentAlign);
   }
 
   positionImagePopover(img);
 }
 
-function updateActiveImageAttributes(attrs: { width?: string | null; align?: ImageAlign; alt?: string }): void {
+function updateActiveImageAttributes(attrs: {
+  width?: string | null;
+  align?: ImageAlign;
+  alt?: string;
+}): void {
   if (!editor || !activeImageElement) {
     return;
   }
   try {
     flushPendingVisualUpdate();
     const rawPos = editor.view.posAtDOM(activeImageElement, 0);
-    if (typeof rawPos !== "number" || rawPos < 0) {
+    if (typeof rawPos !== 'number' || rawPos < 0) {
       return;
     }
     let targetPos = rawPos;
     let node = editor.state.doc.nodeAt(targetPos);
-    if (!node || node.type.name !== "image") {
+    if (!node || node.type.name !== 'image') {
       const resolved = editor.state.doc.resolve(rawPos);
-      if (resolved.nodeBefore && resolved.nodeBefore.type.name === "image") {
+      if (resolved.nodeBefore && resolved.nodeBefore.type.name === 'image') {
         targetPos = rawPos - resolved.nodeBefore.nodeSize;
         node = resolved.nodeBefore;
-      } else if (resolved.nodeAfter && resolved.nodeAfter.type.name === "image") {
+      } else if (resolved.nodeAfter && resolved.nodeAfter.type.name === 'image') {
         node = resolved.nodeAfter;
       } else {
         return;
@@ -4430,7 +4283,7 @@ function updateActiveImageAttributes(attrs: { width?: string | null; align?: Ima
         domNode instanceof HTMLImageElement
           ? domNode
           : domNode instanceof HTMLElement
-            ? domNode.querySelector("img")
+            ? domNode.querySelector('img')
             : null;
       if (newImg) {
         showImagePopover(newImg);
@@ -4448,34 +4301,36 @@ function attachImageEditingHandlers(): void {
   imageEditingHandlersAttached = true;
   const popover = getImagePopover();
   if (popover) {
-    for (const btn of popover.querySelectorAll<HTMLButtonElement>("button[data-preset]")) {
-      btn.addEventListener("click", (e) => {
+    for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-preset]')) {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const preset = btn.getAttribute("data-preset") || "";
+        const preset = btn.getAttribute('data-preset') || '';
         const newWidth = applyImageSizePreset(preset);
         updateActiveImageAttributes({ width: newWidth });
       });
     }
 
-    for (const btn of popover.querySelectorAll<HTMLButtonElement>("button[data-align]")) {
-      btn.addEventListener("click", (e) => {
+    for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-align]')) {
+      btn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const clicked = btn.getAttribute("data-align") as "left" | "center" | "right";
-        const curAlign = (activeImageElement?.getAttribute("data-align") || activeImageElement?.getAttribute("align") || null) as ImageAlign;
+        const clicked = btn.getAttribute('data-align') as 'left' | 'center' | 'right';
+        const curAlign = (activeImageElement?.getAttribute('data-align') ||
+          activeImageElement?.getAttribute('align') ||
+          null) as ImageAlign;
         const newAlign = toggleImageAlign(curAlign, clicked);
         updateActiveImageAttributes({ align: newAlign });
       });
     }
 
-    const altInput = popover.querySelector("#image-alt-input") as HTMLInputElement | null;
+    const altInput = popover.querySelector('#image-alt-input') as HTMLInputElement | null;
     if (altInput) {
       let altCommittedByEnter = false;
-      altInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
+      altInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
           e.preventDefault();
-          const currentAlt = activeImageElement?.getAttribute("alt") ?? "";
+          const currentAlt = activeImageElement?.getAttribute('alt') ?? '';
           if (altInput.value !== currentAlt) {
             altCommittedByEnter = true;
             updateActiveImageAttributes({ alt: altInput.value });
@@ -4485,17 +4340,17 @@ function attachImageEditingHandlers(): void {
           } finally {
             altCommittedByEnter = false;
           }
-        } else if (e.key === "Escape") {
+        } else if (e.key === 'Escape') {
           e.preventDefault();
           hideImagePopover();
         }
       });
-      altInput.addEventListener("change", () => {
+      altInput.addEventListener('change', () => {
         if (altCommittedByEnter) {
           altCommittedByEnter = false;
           return;
         }
-        const currentAlt = activeImageElement?.getAttribute("alt") ?? "";
+        const currentAlt = activeImageElement?.getAttribute('alt') ?? '';
         if (altInput.value !== currentAlt) {
           updateActiveImageAttributes({ alt: altInput.value });
         }
@@ -4504,7 +4359,7 @@ function attachImageEditingHandlers(): void {
 
     const zoomBtn = popover.querySelector("button[data-action='zoom']") as HTMLButtonElement | null;
     if (zoomBtn) {
-      zoomBtn.addEventListener("click", (e) => {
+      zoomBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (activeImageElement) {
@@ -4516,25 +4371,25 @@ function attachImageEditingHandlers(): void {
 
   const lightbox = getImageLightbox();
   if (lightbox) {
-    lightbox.querySelector(".lightbox-backdrop")?.addEventListener("click", () => {
-      if (shouldCloseLightbox({ target: "backdrop" })) {
+    lightbox.querySelector('.lightbox-backdrop')?.addEventListener('click', () => {
+      if (shouldCloseLightbox({ target: 'backdrop' })) {
         closeLightbox();
       }
     });
-    lightbox.querySelector(".lightbox-close")?.addEventListener("click", () => {
+    lightbox.querySelector('.lightbox-close')?.addEventListener('click', () => {
       closeLightbox();
     });
-    lightbox.querySelector(".lightbox-image")?.addEventListener("click", (e) => {
+    lightbox.querySelector('.lightbox-image')?.addEventListener('click', (e) => {
       e.stopPropagation();
     });
   }
 
   window.addEventListener(
-    "keydown",
+    'keydown',
     (e) => {
-      if (e.key === "Escape") {
+      if (e.key === 'Escape') {
         if (isImageLightboxOpen()) {
-          if (shouldCloseLightbox({ key: "Escape", target: "none" })) {
+          if (shouldCloseLightbox({ key: 'Escape', target: 'none' })) {
             e.preventDefault();
             e.stopPropagation();
             closeLightbox();
@@ -4547,14 +4402,14 @@ function attachImageEditingHandlers(): void {
     true,
   );
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
-    if (target && target.tagName === "IMG" && !target.classList.contains("lightbox-image")) {
+    if (target && target.tagName === 'IMG' && !target.classList.contains('lightbox-image')) {
       const img = target as HTMLImageElement;
-      const mode = editorMode === "preview" ? "preview" : "visual";
-      if (shouldOpenLightbox({ mode, readonly, trigger: "click" })) {
+      const mode = editorMode === 'preview' ? 'preview' : 'visual';
+      if (shouldOpenLightbox({ mode, readonly, trigger: 'click' })) {
         openLightbox(img.src, img.alt);
-      } else if (!readonly && editorMode === "markdown") {
+      } else if (!readonly && editorMode === 'markdown') {
         showImagePopover(img);
       }
       return;
@@ -4564,12 +4419,12 @@ function attachImageEditingHandlers(): void {
     }
   });
 
-  document.addEventListener("dblclick", (e) => {
+  document.addEventListener('dblclick', (e) => {
     const target = e.target as HTMLElement | null;
-    if (target && target.tagName === "IMG" && !target.classList.contains("lightbox-image")) {
+    if (target && target.tagName === 'IMG' && !target.classList.contains('lightbox-image')) {
       const img = target as HTMLImageElement;
-      const mode = editorMode === "preview" ? "preview" : "visual";
-      if (shouldOpenLightbox({ mode, readonly, trigger: "dblclick" })) {
+      const mode = editorMode === 'preview' ? 'preview' : 'visual';
+      if (shouldOpenLightbox({ mode, readonly, trigger: 'dblclick' })) {
         openLightbox(img.src, img.alt);
       }
     }
@@ -4578,37 +4433,35 @@ function attachImageEditingHandlers(): void {
 
 function inferImageMimeFromName(fileName: string): string {
   const lower = fileName.toLowerCase();
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".gif")) return "image/gif";
-  if (lower.endsWith(".svg")) return "image/svg+xml";
-  if (lower.endsWith(".webp")) return "image/webp";
-  return "image/png";
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/png';
 }
 
 function attachImageDragDropHandlers(): void {
-  if (document.body.dataset.imageDropBound === "1") {
+  if (document.body.dataset.imageDropBound === '1') {
     return;
   }
-  document.body.dataset.imageDropBound = "1";
+  document.body.dataset.imageDropBound = '1';
 
-  window.addEventListener("dragover", (event) => {
+  window.addEventListener('dragover', (event) => {
     const types = Array.from(event.dataTransfer?.types ?? []);
     if (isImageFileDrag(types)) {
       event.preventDefault();
     }
   });
 
-  window.addEventListener("drop", (event) => {
+  window.addEventListener('drop', (event) => {
     const types = Array.from(event.dataTransfer?.types ?? []);
     if (isImageFileDrag(types)) {
       event.preventDefault();
-      if (readonly || editorMode === "preview") {
+      if (readonly || editorMode === 'preview') {
         return;
       }
       const files = Array.from(event.dataTransfer?.files ?? []).filter(
-        (file) =>
-          file.type.startsWith("image/") ||
-          /\.(png|jpe?g|gif|svg|webp)$/i.test(file.name),
+        (file) => file.type.startsWith('image/') || /\.(png|jpe?g|gif|svg|webp)$/i.test(file.name),
       );
       if (files.length === 0) {
         return;
@@ -4618,15 +4471,15 @@ function attachImageDragDropHandlers(): void {
           const base64 = await new Promise<string>((resolve) => {
             const reader = new FileReader();
             reader.onload = () => {
-              const result = typeof reader.result === "string" ? reader.result : "";
-              resolve(result.split(",")[1] ?? "");
+              const result = typeof reader.result === 'string' ? reader.result : '';
+              resolve(result.split(',')[1] ?? '');
             };
-            reader.onerror = () => resolve("");
+            reader.onerror = () => resolve('');
             reader.readAsDataURL(file);
           });
           if (base64) {
             vscode.postMessage({
-              type: "pasteImage",
+              type: 'pasteImage',
               mime: file.type || inferImageMimeFromName(file.name),
               dataBase64: base64,
               fileName: file.name,
@@ -4653,34 +4506,30 @@ function attachCommonHandlers(): void {
   attachImageEditingHandlers();
   attachImageDragDropHandlers();
   document.addEventListener(
-    "keydown",
+    'keydown',
     (event: KeyboardEvent) => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        event.key.toLowerCase() === "s"
-      ) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 's') {
         // Do not preventDefault — VS Code must still perform Save.
         flushActiveEditorEdits(true);
       }
     },
     true,
   );
-  window.addEventListener("blur", () => {
+  window.addEventListener('blur', () => {
     flushActiveEditorEdits(true);
   });
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       flushActiveEditorEdits(true);
     }
   });
-  window.addEventListener("resize", () => {
+  window.addEventListener('resize', () => {
     hideImagePopover();
     hideLinkPopover();
     hideSlashMenu();
   });
-  document.getElementById("editor")?.addEventListener(
-    "scroll",
+  document.getElementById('editor')?.addEventListener(
+    'scroll',
     () => {
       hideImagePopover();
       hideLinkPopover();
@@ -4703,33 +4552,29 @@ function ensureTipTapInitialized(): void {
 
 function applyMode(mode: EditorMode, notifyHost: boolean): void {
   const previousMode = editorMode;
-  if (previousMode === "raw" && mode !== "raw") {
+  if (previousMode === 'raw' && mode !== 'raw') {
     isRawComposing = false;
     awaitingRawModeSync = false;
     rawEditedSinceModeSwitch = false;
     flushPendingRawUpdate(true);
   }
-  if (
-    (mode === "markdown" || mode === "preview") &&
-    (!isEditorInitialized || !editor)
-  ) {
+  if ((mode === 'markdown' || mode === 'preview') && (!isEditorInitialized || !editor)) {
     ensureTipTapInitialized();
   }
   setModeUi(mode);
-  if (mode === "raw") {
-    const enteringRawFromOtherMode = notifyHost && previousMode !== "raw";
+  if (mode === 'raw') {
+    const enteringRawFromOtherMode = notifyHost && previousMode !== 'raw';
     if (enteringRawFromOtherMode) {
       awaitingRawModeSync = true;
       rawEditedSinceModeSwitch = false;
     }
-    const skipOverwrite =
-      !notifyHost && previousMode === "raw" && rawEditedSinceModeSwitch;
+    const skipOverwrite = !notifyHost && previousMode === 'raw' && rawEditedSinceModeSwitch;
     if (!skipOverwrite) {
       syncRawTextFromHost(latestMarkdownText, true);
     }
   }
   if (notifyHost) {
-    vscode.postMessage({ type: "setMode", editorMode: mode });
+    vscode.postMessage({ type: 'setMode', editorMode: mode });
   }
   scheduleCursorStatusUpdate(true);
   renderOutline();
@@ -4749,16 +4594,16 @@ function initEditor(initialDoc: TipTapDoc): void {
     const content = prepareDocForEditor(initialDoc);
 
     editor = new Editor({
-      element: document.getElementById("editor")!,
+      element: document.getElementById('editor')!,
       extensions: getEditorExtensions(),
       content,
-      editable: !readonly && editorMode === "markdown",
+      editable: !readonly && editorMode === 'markdown',
       onUpdate: ({ editor: ed }) => {
         if (
           suppressUpdate ||
           gfmConvertPending ||
           readonly ||
-          editorMode !== "markdown" ||
+          editorMode !== 'markdown' ||
           isVisualComposing
         ) {
           return;
@@ -4766,7 +4611,7 @@ function initEditor(initialDoc: TipTapDoc): void {
         updateSlashMenuFromSelection();
         if (!pendingVisualGroupId) {
           const meta = nextVisualInputMeta ?? {
-            kind: "command",
+            kind: 'command',
             timestamp: Date.now(),
           };
           nextVisualInputMeta = null;
@@ -4778,12 +4623,7 @@ function initEditor(initialDoc: TipTapDoc): void {
         }
         visualUpdateTimer = setTimeout(() => {
           visualUpdateTimer = undefined;
-          if (
-            suppressUpdate ||
-            gfmConvertPending ||
-            readonly ||
-            editorMode !== "markdown"
-          ) {
+          if (suppressUpdate || gfmConvertPending || readonly || editorMode !== 'markdown') {
             pendingVisualGroupId = undefined;
             pendingVisualSelectionBefore = undefined;
             nextVisualInputMeta = null;
@@ -4818,11 +4658,11 @@ function initEditor(initialDoc: TipTapDoc): void {
     attachTableMenuHandlers();
     attachTableContextMenuHandlers();
     updateFormatToolbarPressedState();
-    editor.on("selectionUpdate", ({ transaction }) => {
+    editor.on('selectionUpdate', ({ transaction }) => {
       scheduleCursorStatusUpdate();
       updateSlashMenuFromSelection();
-      const tablePanel = document.getElementById("table-menu-panel");
-      if (tablePanel && !tablePanel.classList.contains("hidden")) {
+      const tablePanel = document.getElementById('table-menu-panel');
+      if (tablePanel && !tablePanel.classList.contains('hidden')) {
         updateTableMenuState();
       }
       if (
@@ -4830,7 +4670,7 @@ function initEditor(initialDoc: TipTapDoc): void {
         !suppressUpdate &&
         !isVisualComposing &&
         !pendingVisualGroupId &&
-        editorMode === "markdown"
+        editorMode === 'markdown'
       ) {
         const cur = getCurrentVisualSelectionSnapshot();
         if (
@@ -4844,12 +4684,8 @@ function initEditor(initialDoc: TipTapDoc): void {
         }
       }
     });
-    editor.on("transaction", ({ transaction }) => {
-      if (
-        transaction.selectionSet ||
-        transaction.docChanged ||
-        transaction.storedMarksSet
-      ) {
+    editor.on('transaction', ({ transaction }) => {
+      if (transaction.selectionSet || transaction.docChanged || transaction.storedMarksSet) {
         updateFormatToolbarPressedState();
       }
     });
@@ -4873,7 +4709,7 @@ function applyExternalDoc(
     return;
   }
   // TC-067: skip re-apply during active Markdown typing unless Host pushes full docJson.
-  if (editorMode === "markdown" && editor.isFocused && !options?.force) {
+  if (editorMode === 'markdown' && editor.isFocused && !options?.force) {
     return;
   }
   if (visualUpdateTimer) {
@@ -4891,9 +4727,9 @@ function applyExternalDoc(
     const prepared = prepareDocForEditor(doc);
     let appliedDiff = false;
     const applyClampedSelection = (
-      tr: NonNullable<typeof editor>["state"]["tr"],
+      tr: NonNullable<typeof editor>['state']['tr'],
       visSel: { anchor: number; head: number },
-    ): NonNullable<typeof editor>["state"]["tr"] => {
+    ): NonNullable<typeof editor>['state']['tr'] => {
       const maxPos = tr.doc.content.size;
       const anchor = Math.max(0, Math.min(visSel.anchor, maxPos));
       const head = Math.max(0, Math.min(visSel.head, maxPos));
@@ -4954,7 +4790,7 @@ function applyExternalDoc(
     lastSyncedDocJsonStr = serializeDocForHost(editor.getJSON());
     lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
     updateTableMenuState();
-    if (options?.isUndoRedo && editorMode === "markdown") {
+    if (options?.isUndoRedo && editorMode === 'markdown') {
       try {
         editor.view.focus();
       } catch {
@@ -4965,10 +4801,7 @@ function applyExternalDoc(
     suppressUpdate = false;
   }
 
-  if (
-    editorMode === "markdown" ||
-    (editorMode === "preview" && previewSurface === "tiptap")
-  ) {
+  if (editorMode === 'markdown' || (editorMode === 'preview' && previewSurface === 'tiptap')) {
     requestAnimationFrame(() => {
       for (const fit of mermaidFitCallbacks) {
         fit();
@@ -4978,32 +4811,32 @@ function applyExternalDoc(
 }
 
 const NON_MUTATING_PREVIEW_KEYS = new Set([
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "PageUp",
-  "PageDown",
-  "Home",
-  "End",
-  "Tab",
-  "Escape",
-  "Shift",
-  "Control",
-  "Alt",
-  "Meta",
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  'Tab',
+  'Escape',
+  'Shift',
+  'Control',
+  'Alt',
+  'Meta',
 ]);
 
 /** Block keyboard/paste/drop edits while Preview is active (strict RO). Scroll, selection copy, and navigation are allowed. */
 function attachPreviewGuard(): void {
   const editorEl = getEditorRoot();
-  if (!editorEl || editorEl.dataset.previewGuard === "1") {
+  if (!editorEl || editorEl.dataset.previewGuard === '1') {
     return;
   }
-  editorEl.dataset.previewGuard = "1";
+  editorEl.dataset.previewGuard = '1';
 
   const blockWhenPreview = (event: Event): void => {
-    if (editorMode !== "preview") {
+    if (editorMode !== 'preview') {
       return;
     }
     event.preventDefault();
@@ -5011,9 +4844,9 @@ function attachPreviewGuard(): void {
   };
 
   editorEl.addEventListener(
-    "keydown",
+    'keydown',
     (event) => {
-      if (editorMode !== "preview") {
+      if (editorMode !== 'preview') {
         return;
       }
       if (NON_MUTATING_PREVIEW_KEYS.has(event.key)) {
@@ -5022,12 +4855,12 @@ function attachPreviewGuard(): void {
       if ((event.metaKey || event.ctrlKey) && !event.altKey) {
         const lower = event.key.toLowerCase();
         if (
-          lower === "c" ||
-          event.code === "KeyC" ||
-          lower === "a" ||
-          event.code === "KeyA" ||
-          lower === "f" ||
-          event.code === "KeyF"
+          lower === 'c' ||
+          event.code === 'KeyC' ||
+          lower === 'a' ||
+          event.code === 'KeyA' ||
+          lower === 'f' ||
+          event.code === 'KeyF'
         ) {
           return;
         }
@@ -5037,24 +4870,22 @@ function attachPreviewGuard(): void {
     },
     true,
   );
-  editorEl.addEventListener("beforeinput", blockWhenPreview, true);
-  editorEl.addEventListener("paste", blockWhenPreview, true);
-  editorEl.addEventListener("drop", blockWhenPreview, true);
+  editorEl.addEventListener('beforeinput', blockWhenPreview, true);
+  editorEl.addEventListener('paste', blockWhenPreview, true);
+  editorEl.addEventListener('drop', blockWhenPreview, true);
 }
 
 function attachModeToolbarHandlers(): void {
-  document
-    .querySelectorAll("#mode-toolbar button[data-mode]")
-    .forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const mode = btn.getAttribute("data-mode") as EditorMode | null;
-        if (!mode || mode === editorMode) {
-          return;
-        }
-        // Mode switch alone — no content mutation; Host does not write disk.
-        applyMode(mode, true);
-      });
+  document.querySelectorAll('#mode-toolbar button[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-mode') as EditorMode | null;
+      if (!mode || mode === editorMode) {
+        return;
+      }
+      // Mode switch alone — no content mutation; Host does not write disk.
+      applyMode(mode, true);
     });
+  });
   attachNativePreviewHandler();
   attachOutlineHandlers();
   attachTablePipeAlignmentToggleHandler();
@@ -5071,10 +4902,9 @@ function updateTablePipeAlignmentUi(): void {
   ) as HTMLButtonElement | null;
   if (btn) {
     btn.dataset.alignment = tablePipeAlignment;
-    btn.textContent =
-      tablePipeAlignment === "compact" ? "Table: Compact" : "Table: Aligned";
-    btn.setAttribute("aria-pressed", String(tablePipeAlignment === "aligned"));
-    btn.classList.toggle("hidden", editorMode !== "raw");
+    btn.textContent = tablePipeAlignment === 'compact' ? 'Table: Compact' : 'Table: Aligned';
+    btn.setAttribute('aria-pressed', String(tablePipeAlignment === 'aligned'));
+    btn.classList.toggle('hidden', editorMode !== 'raw');
     btn.disabled = readonly;
   }
   updateTableMenuState();
@@ -5088,7 +4918,7 @@ function setLocalTablePipeAlignment(
   updateTablePipeAlignmentUi();
   if (options?.notifyHost) {
     vscode.postMessage({
-      type: "setTablePipeAlignment",
+      type: 'setTablePipeAlignment',
       alignment,
       persist: options.persist ?? false,
     });
@@ -5099,8 +4929,7 @@ function toggleSessionTablePipeAlignment(): void {
   if (readonly) {
     return;
   }
-  const next: TablePipeAlignment =
-    tablePipeAlignment === "aligned" ? "compact" : "aligned";
+  const next: TablePipeAlignment = tablePipeAlignment === 'aligned' ? 'compact' : 'aligned';
   setLocalTablePipeAlignment(next, { notifyHost: true, persist: false });
 }
 
@@ -5108,12 +4937,12 @@ function attachTablePipeAlignmentToggleHandler(): void {
   const btn = document.querySelector(
     '#mode-toolbar button[data-action="toggle-table-pipe-alignment"]',
   ) as HTMLButtonElement | null;
-  if (!btn || btn.dataset.bound === "1") {
+  if (!btn || btn.dataset.bound === '1') {
     return;
   }
-  btn.dataset.bound = "1";
-  btn.addEventListener("click", () => {
-    if (readonly || editorMode !== "raw") {
+  btn.dataset.bound = '1';
+  btn.addEventListener('click', () => {
+    if (readonly || editorMode !== 'raw') {
       return;
     }
     toggleSessionTablePipeAlignment();
@@ -5122,30 +4951,23 @@ function attachTablePipeAlignmentToggleHandler(): void {
 }
 
 function attachTablePipeAlignmentShortcut(): void {
-  if (document.body.dataset.tablePipeAlignmentShortcutBound === "1") {
+  if (document.body.dataset.tablePipeAlignmentShortcutBound === '1') {
     return;
   }
-  document.body.dataset.tablePipeAlignmentShortcutBound = "1";
+  document.body.dataset.tablePipeAlignmentShortcutBound = '1';
 
-  document.addEventListener("keydown", (event: KeyboardEvent) => {
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat) {
       return;
     }
     if (event.isComposing || event.keyCode === 229) {
       return;
     }
-    if (readonly || editorMode !== "raw") {
+    if (readonly || editorMode !== 'raw') {
       return;
     }
-    const isKeyT =
-      event.code === "KeyT" || event.key === "t" || event.key === "T";
-    if (
-      !event.altKey ||
-      !event.shiftKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      !isKeyT
-    ) {
+    const isKeyT = event.code === 'KeyT' || event.key === 't' || event.key === 'T';
+    if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || !isKeyT) {
       return;
     }
     if (!isShortcutInEditorScope(event)) {
@@ -5166,7 +4988,7 @@ function attachTablePipeAlignmentShortcut(): void {
 }
 
 function shiftVisualHeadings(delta: -1 | 1): void {
-  if (!editor || readonly || editorMode !== "markdown") {
+  if (!editor || readonly || editorMode !== 'markdown') {
     return;
   }
   const { state } = editor;
@@ -5174,7 +4996,7 @@ function shiftVisualHeadings(delta: -1 | 1): void {
   const tr = state.tr;
   let changed = false;
   state.doc.nodesBetween(from, to, (node, pos) => {
-    if (node.type.name === "heading") {
+    if (node.type.name === 'heading') {
       const current = Number(node.attrs.level ?? 1);
       const next = Math.min(6, Math.max(1, current + delta));
       if (next !== current) {
@@ -5187,29 +5009,29 @@ function shiftVisualHeadings(delta: -1 | 1): void {
   });
   if (changed) {
     flushPendingVisualUpdate();
-    nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
+    nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
     editor.view.dispatch(tr);
     updateFormatToolbarPressedState();
   }
 }
 
 function attachHeadingShiftShortcuts(): void {
-  if (document.body.dataset.headingShiftShortcutBound === "1") {
+  if (document.body.dataset.headingShiftShortcutBound === '1') {
     return;
   }
-  document.body.dataset.headingShiftShortcutBound = "1";
+  document.body.dataset.headingShiftShortcutBound = '1';
 
-  document.addEventListener("keydown", (event: KeyboardEvent) => {
+  document.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.repeat || event.isComposing || event.keyCode === 229) {
       return;
     }
-    if (readonly || editorMode === "preview") {
+    if (readonly || editorMode === 'preview') {
       return;
     }
     if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) {
       return;
     }
-    if (event.code !== "BracketLeft" && event.code !== "BracketRight") {
+    if (event.code !== 'BracketLeft' && event.code !== 'BracketRight') {
       return;
     }
     if (!isShortcutInEditorScope(event)) {
@@ -5221,16 +5043,12 @@ function attachHeadingShiftShortcuts(): void {
         : event.target instanceof Node
           ? event.target.parentElement
           : null;
-    if (
-      targetEl?.closest(
-        `${FIND_WIDGET_FIELD_SELECTOR}, ${OUTLINE_PANEL_FIELD_SELECTOR}`,
-      )
-    ) {
+    if (targetEl?.closest(`${FIND_WIDGET_FIELD_SELECTOR}, ${OUTLINE_PANEL_FIELD_SELECTOR}`)) {
       return;
     }
-    const delta: -1 | 1 = event.code === "BracketLeft" ? -1 : 1;
+    const delta: -1 | 1 = event.code === 'BracketLeft' ? -1 : 1;
     event.preventDefault();
-    if (editorMode === "raw") {
+    if (editorMode === 'raw') {
       const raw = getRawEditor();
       if (!raw) {
         return;
@@ -5250,12 +5068,12 @@ function attachNativePreviewHandler(): void {
   const btn = document.querySelector(
     '#mode-toolbar button[data-action="native-preview"]',
   ) as HTMLElement | null;
-  if (!btn || btn.dataset.bound === "1") {
+  if (!btn || btn.dataset.bound === '1') {
     return;
   }
-  btn.dataset.bound = "1";
-  btn.addEventListener("click", () => {
-    vscode.postMessage({ type: "openNativePreview" });
+  btn.dataset.bound = '1';
+  btn.addEventListener('click', () => {
+    vscode.postMessage({ type: 'openNativePreview' });
   });
 }
 
@@ -5276,14 +5094,14 @@ function applyRawTextChange(
     raw: { start: newCursorStart, end: newCursorEnd },
   };
   const undoGroupId = rawUndoTracker.nextGroupId({
-    kind: "command",
+    kind: 'command',
     timestamp: Date.now(),
   });
   suppressRawUpdate = true;
   raw.value = updatedText;
   raw.setSelectionRange(newCursorStart, newCursorEnd);
   // Notify RawSearchAdapter listener without triggering another updateRaw echo.
-  raw.dispatchEvent(new Event("input"));
+  raw.dispatchEvent(new Event('input'));
   suppressRawUpdate = false;
   rawEditedSinceModeSwitch = true;
   awaitingRawModeSync = false;
@@ -5292,7 +5110,7 @@ function applyRawTextChange(
   pendingRawGroupId = undefined;
   pendingRawSelectionBefore = undefined;
   vscode.postMessage({
-    type: "updateRaw",
+    type: 'updateRaw',
     markdown: encodeRawForHost(updatedText),
     epoch: updateEpoch,
     undoGroupId,
@@ -5306,20 +5124,20 @@ function applyRawTextChange(
 
 function attachRawEditorHandlers(): void {
   const raw = getRawEditor();
-  if (!raw || raw.dataset.bound === "1") {
+  if (!raw || raw.dataset.bound === '1') {
     return;
   }
-  raw.dataset.bound = "1";
+  raw.dataset.bound = '1';
 
   const sendRawUpdateNow = (): void => {
-    if (suppressRawUpdate || readonly || editorMode !== "raw" || isRawComposing) {
+    if (suppressRawUpdate || readonly || editorMode !== 'raw' || isRawComposing) {
       return;
     }
     flushPendingRawUpdate(true);
   };
 
   const triggerRawUpdate = (immediate = false): void => {
-    if (suppressRawUpdate || readonly || editorMode !== "raw" || isRawComposing) {
+    if (suppressRawUpdate || readonly || editorMode !== 'raw' || isRawComposing) {
       return;
     }
     if (rawUpdateTimer) {
@@ -5337,7 +5155,7 @@ function attachRawEditorHandlers(): void {
   };
 
   const trackRawCursorMove = (): void => {
-    if (readonly || editorMode !== "raw" || isRawComposing || rawUpdateTimer) {
+    if (readonly || editorMode !== 'raw' || isRawComposing || rawUpdateTimer) {
       return;
     }
     const curStart = raw.selectionStart;
@@ -5349,32 +5167,32 @@ function attachRawEditorHandlers(): void {
     }
   };
 
-  raw.addEventListener("mouseup", trackRawCursorMove);
-  raw.addEventListener("select", trackRawCursorMove);
-  raw.addEventListener("focus", () => {
+  raw.addEventListener('mouseup', trackRawCursorMove);
+  raw.addEventListener('select', trackRawCursorMove);
+  raw.addEventListener('focus', () => {
     if (!rawUpdateTimer) {
       lastCommittedRawSelection = {
         raw: { start: raw.selectionStart, end: raw.selectionEnd },
       };
     }
   });
-  raw.addEventListener("keyup", (e: KeyboardEvent) => {
+  raw.addEventListener('keyup', (e: KeyboardEvent) => {
     if (
-      e.key === "ArrowLeft" ||
-      e.key === "ArrowRight" ||
-      e.key === "ArrowUp" ||
-      e.key === "ArrowDown" ||
-      e.key === "Home" ||
-      e.key === "End" ||
-      e.key === "PageUp" ||
-      e.key === "PageDown"
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown' ||
+      e.key === 'Home' ||
+      e.key === 'End' ||
+      e.key === 'PageUp' ||
+      e.key === 'PageDown'
     ) {
       trackRawCursorMove();
     }
   });
 
-  raw.addEventListener("blur", () => {
-    if (readonly || editorMode !== "raw") {
+  raw.addEventListener('blur', () => {
+    if (readonly || editorMode !== 'raw') {
       isRawComposing = false;
       return;
     }
@@ -5382,8 +5200,8 @@ function attachRawEditorHandlers(): void {
     flushPendingRawUpdate(true);
   });
 
-  raw.addEventListener("compositionstart", () => {
-    if (readonly || editorMode !== "raw") {
+  raw.addEventListener('compositionstart', () => {
+    if (readonly || editorMode !== 'raw') {
       return;
     }
     flushPendingRawUpdate();
@@ -5393,52 +5211,43 @@ function attachRawEditorHandlers(): void {
     };
   });
 
-  raw.addEventListener("compositionend", () => {
-    if (readonly || editorMode !== "raw") {
+  raw.addEventListener('compositionend', () => {
+    if (readonly || editorMode !== 'raw') {
       isRawComposing = false;
       return;
     }
     isRawComposing = false;
     pendingRawGroupId = rawUndoTracker.nextGroupId({
-      kind: "compositionConfirm",
+      kind: 'compositionConfirm',
       timestamp: Date.now(),
     });
     setTimeout(() => {
-      if (
-        !isRawComposing &&
-        !readonly &&
-        editorMode === "raw" &&
-        raw.value !== lastSyncedRawText
-      ) {
+      if (!isRawComposing && !readonly && editorMode === 'raw' && raw.value !== lastSyncedRawText) {
         triggerRawUpdate(true);
       }
     }, 0);
   });
 
-  raw.addEventListener("beforeinput", (e: Event) => {
-    if (readonly || editorMode !== "raw" || isRawComposing) {
+  raw.addEventListener('beforeinput', (e: Event) => {
+    if (readonly || editorMode !== 'raw' || isRawComposing) {
       return;
     }
     const ie = e as InputEvent;
     if (ie.isComposing) {
       return;
     }
-    if (ie.inputType === "historyUndo" || ie.inputType === "historyRedo") {
+    if (ie.inputType === 'historyUndo' || ie.inputType === 'historyRedo') {
       ie.preventDefault();
       flushPendingRawUpdate(true);
       resetUndoTrackingState();
       vscode.postMessage({
-        type: ie.inputType === "historyRedo" ? "requestRedo" : "requestUndo",
+        type: ie.inputType === 'historyRedo' ? 'requestRedo' : 'requestUndo',
       });
       return;
     }
     const meta = resolveUndoInputMeta(ie, raw.selectionStart !== raw.selectionEnd, false)!;
     const nextGroupId = rawUndoTracker.nextGroupId(meta);
-    if (
-      rawUpdateTimer &&
-      pendingRawGroupId &&
-      nextGroupId !== pendingRawGroupId
-    ) {
+    if (rawUpdateTimer && pendingRawGroupId && nextGroupId !== pendingRawGroupId) {
       flushPendingRawUpdate();
     }
     if (!pendingRawGroupId) {
@@ -5449,13 +5258,8 @@ function attachRawEditorHandlers(): void {
     pendingRawGroupId = nextGroupId;
   });
 
-  raw.addEventListener("input", () => {
-    if (
-      suppressRawUpdate ||
-      readonly ||
-      editorMode !== "raw" ||
-      isRawComposing
-    ) {
+  raw.addEventListener('input', () => {
+    if (suppressRawUpdate || readonly || editorMode !== 'raw' || isRawComposing) {
       return;
     }
     rawEditedSinceModeSwitch = true;
@@ -5481,7 +5285,7 @@ function attachRawEditorHandlers(): void {
     }, 150);
   });
 
-  raw.addEventListener("scroll", () => {
+  raw.addEventListener('scroll', () => {
     const gutter = getRawLineNumbers();
     if (gutter) {
       gutter.scrollTop = raw.scrollTop;
@@ -5489,26 +5293,26 @@ function attachRawEditorHandlers(): void {
   });
 
   const syncRawCursorAndStatus = (event?: Event): void => {
-    if (editorMode === "raw") {
+    if (editorMode === 'raw') {
       const isNavKey =
-        event?.type === "keyup" &&
+        event?.type === 'keyup' &&
         /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(
           (event as KeyboardEvent).key,
         );
-      if (event?.type !== "keyup" || isNavKey) {
+      if (event?.type !== 'keyup' || isNavKey) {
         updateRawLineNumbers();
       }
       scheduleCursorStatusUpdate();
       updateActiveOutlineFromPosition();
     }
   };
-  raw.addEventListener("keyup", syncRawCursorAndStatus);
-  raw.addEventListener("click", syncRawCursorAndStatus);
-  raw.addEventListener("select", syncRawCursorAndStatus);
-  raw.addEventListener("focus", syncRawCursorAndStatus);
+  raw.addEventListener('keyup', syncRawCursorAndStatus);
+  raw.addEventListener('click', syncRawCursorAndStatus);
+  raw.addEventListener('select', syncRawCursorAndStatus);
+  raw.addEventListener('focus', syncRawCursorAndStatus);
 
-  raw.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (readonly || editorMode !== "raw") {
+  raw.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (readonly || editorMode !== 'raw') {
       return;
     }
     if (e.isComposing || e.keyCode === 229) {
@@ -5518,21 +5322,13 @@ function attachRawEditorHandlers(): void {
     const isMod = e.metaKey || e.ctrlKey;
 
     // 1. Tab / Shift+Tab: Table alignment (cursor stays in place) or List indent
-    if (e.key === "Tab") {
+    if (e.key === 'Tab') {
       // Table formatting (cursor position change is forbidden: direction 'stay')
-      const navResult = navigateTable(
-        raw.value,
-        raw.selectionStart,
-        "stay",
-        tablePipeAlignment,
-      );
+      const navResult = navigateTable(raw.value, raw.selectionStart, 'stay', tablePipeAlignment);
       if (navResult) {
         e.preventDefault();
         if (navResult.updatedText === raw.value) {
-          raw.setSelectionRange(
-            navResult.newCursorOffset,
-            navResult.newCursorOffset,
-          );
+          raw.setSelectionRange(navResult.newCursorOffset, navResult.newCursorOffset);
           scheduleCursorStatusUpdate();
           return;
         }
@@ -5548,7 +5344,7 @@ function attachRawEditorHandlers(): void {
       const listIndentResult = handleListIndent(
         raw.value,
         raw.selectionStart,
-        e.shiftKey ? "outdent" : "indent",
+        e.shiftKey ? 'outdent' : 'indent',
       );
       if (listIndentResult) {
         e.preventDefault();
@@ -5565,7 +5361,7 @@ function attachRawEditorHandlers(): void {
         e.preventDefault();
         const start = raw.selectionStart;
         applyRawTextChange(
-          raw.value.slice(0, start) + "  " + raw.value.slice(start),
+          raw.value.slice(0, start) + '  ' + raw.value.slice(start),
           start + 2,
           start + 2,
         );
@@ -5575,17 +5371,14 @@ function attachRawEditorHandlers(): void {
 
     // 2. Enter: List auto-continue
     if (
-      e.key === "Enter" &&
+      e.key === 'Enter' &&
       !e.shiftKey &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&
       raw.selectionStart === raw.selectionEnd
     ) {
-      const continueResult = handleListAutoContinue(
-        raw.value,
-        raw.selectionStart,
-      );
+      const continueResult = handleListAutoContinue(raw.value, raw.selectionStart);
       if (continueResult) {
         e.preventDefault();
         applyRawTextChange(
@@ -5598,7 +5391,7 @@ function attachRawEditorHandlers(): void {
     }
 
     // 3. Alt+C: Toggle task list
-    if (e.altKey && !isMod && !e.shiftKey && (e.key === "c" || e.key === "C")) {
+    if (e.altKey && !isMod && !e.shiftKey && (e.key === 'c' || e.key === 'C')) {
       const taskResult = toggleTaskList(raw.value, raw.selectionStart);
       if (taskResult) {
         e.preventDefault();
@@ -5614,33 +5407,24 @@ function attachRawEditorHandlers(): void {
     // 4. Formatting shortcuts (guard modifiers so VS Code system shortcuts pass through)
     if (!e.shiftKey) {
       const lowerKey = e.key.toLowerCase();
-      const rawWrapper: "**" | "*" | "~~" | "$" | null =
-        isMod && !e.altKey && lowerKey === "b"
-          ? "**"
-          : isMod && !e.altKey && lowerKey === "i"
-            ? "*"
-            : e.altKey && !isMod && lowerKey === "s"
-              ? "~~"
-              : isMod && !e.altKey && lowerKey === "m"
-                ? "$"
+      const rawWrapper: '**' | '*' | '~~' | '$' | null =
+        isMod && !e.altKey && lowerKey === 'b'
+          ? '**'
+          : isMod && !e.altKey && lowerKey === 'i'
+            ? '*'
+            : e.altKey && !isMod && lowerKey === 's'
+              ? '~~'
+              : isMod && !e.altKey && lowerKey === 'm'
+                ? '$'
                 : null;
       if (rawWrapper) {
         e.preventDefault();
-        const res = toggleFormatting(
-          raw.value,
-          raw.selectionStart,
-          raw.selectionEnd,
-          rawWrapper,
-        );
-        applyRawTextChange(
-          res.updatedText,
-          res.newSelectionStart,
-          res.newSelectionEnd,
-        );
+        const res = toggleFormatting(raw.value, raw.selectionStart, raw.selectionEnd, rawWrapper);
+        applyRawTextChange(res.updatedText, res.newSelectionStart, res.newSelectionEnd);
         return;
       }
     }
-    if (isMod && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
+    if (isMod && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
       e.preventDefault();
       const start = raw.selectionStart;
       const end = raw.selectionEnd;
@@ -5656,12 +5440,12 @@ function attachRawEditorHandlers(): void {
     }
   });
 
-  raw.addEventListener("paste", (e: ClipboardEvent) => {
-    if (readonly || editorMode !== "raw") {
+  raw.addEventListener('paste', (e: ClipboardEvent) => {
+    if (readonly || editorMode !== 'raw') {
       return;
     }
-    const pasted = e.clipboardData?.getData("text/plain") ?? "";
-    const htmlPasted = e.clipboardData?.getData("text/html") ?? "";
+    const pasted = e.clipboardData?.getData('text/plain') ?? '';
+    const htmlPasted = e.clipboardData?.getData('text/html') ?? '';
     if (!pasted && !htmlPasted) {
       return;
     }
@@ -5672,9 +5456,7 @@ function attachRawEditorHandlers(): void {
         e.preventDefault();
         const start = raw.selectionStart;
         applyRawTextChange(
-          raw.value.slice(0, start) +
-            smartLink +
-            raw.value.slice(raw.selectionEnd),
+          raw.value.slice(0, start) + smartLink + raw.value.slice(raw.selectionEnd),
           start + smartLink.length,
           start + smartLink.length,
         );
@@ -5682,10 +5464,7 @@ function attachRawEditorHandlers(): void {
       }
     }
 
-    const inCodeBlock = isOffsetInsideCodeFence(
-      raw.value,
-      raw.selectionStart,
-    );
+    const inCodeBlock = isOffsetInsideCodeFence(raw.value, raw.selectionStart);
     if (
       shouldTriggerSmartTablePaste({
         plainText: pasted,
@@ -5726,11 +5505,11 @@ function getActiveTableCellPosition(ed: Editor): {
   let cellDepth = -1;
   for (let d = $from.depth; d > 0; d--) {
     const name = $from.node(d).type.name;
-    if (cellDepth < 0 && (name === "tableCell" || name === "tableHeader")) {
+    if (cellDepth < 0 && (name === 'tableCell' || name === 'tableHeader')) {
       cellDepth = d;
-    } else if (rowDepth < 0 && name === "tableRow") {
+    } else if (rowDepth < 0 && name === 'tableRow') {
       rowDepth = d;
-    } else if (tableDepth < 0 && name === "table") {
+    } else if (tableDepth < 0 && name === 'table') {
       tableDepth = d;
       break;
     }
@@ -5761,18 +5540,11 @@ function applyModifiedTableNode(
   if (newTablePmNode.childCount === 0) {
     return;
   }
-  const tr = state.tr.replaceWith(
-    tablePos,
-    tablePos + oldTableNode.nodeSize,
-    newTablePmNode,
-  );
+  const tr = state.tr.replaceWith(tablePos, tablePos + oldTableNode.nodeSize, newTablePmNode);
 
   // Compute position inside target cell to keep caret following the moved/duplicated cell
   let offsetInTable = 1; // inside table
-  const safeRow = Math.max(
-    0,
-    Math.min(targetRowIndex, newTablePmNode.childCount - 1),
-  );
+  const safeRow = Math.max(0, Math.min(targetRowIndex, newTablePmNode.childCount - 1));
   for (let r = 0; r < safeRow; r++) {
     offsetInTable += newTablePmNode.child(r).nodeSize;
   }
@@ -5782,10 +5554,7 @@ function applyModifiedTableNode(
   for (let c = 0; c < safeCol; c++) {
     offsetInTable += rowNode.child(c).nodeSize;
   }
-  const targetPos = Math.min(
-    tr.doc.content.size,
-    tablePos + offsetInTable + 2,
-  );
+  const targetPos = Math.min(tr.doc.content.size, tablePos + offsetInTable + 2);
   try {
     tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
   } catch {
@@ -5796,69 +5565,67 @@ function applyModifiedTableNode(
 }
 
 function attachToolbarHandlers(): void {
-  const toolbar = document.getElementById("toolbar");
-  if (!toolbar || toolbar.dataset.bound === "1") {
+  const toolbar = document.getElementById('toolbar');
+  if (!toolbar || toolbar.dataset.bound === '1') {
     return;
   }
-  toolbar.dataset.bound = "1";
-  toolbar.querySelectorAll("button[data-cmd]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (!editor || readonly || editorMode !== "markdown") {
+  toolbar.dataset.bound = '1';
+  toolbar.querySelectorAll('button[data-cmd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!editor || readonly || editorMode !== 'markdown') {
         return;
       }
-      const cmd = btn.getAttribute("data-cmd");
-      if (cmd !== "insertToc") {
+      const cmd = btn.getAttribute('data-cmd');
+      if (cmd !== 'insertToc') {
         flushPendingVisualUpdate();
-        nextVisualInputMeta = { kind: "command", timestamp: Date.now() };
+        nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
       }
       switch (cmd) {
-        case "bold":
+        case 'bold':
           editor.chain().focus().toggleBold().run();
           break;
-        case "italic":
+        case 'italic':
           editor.chain().focus().toggleItalic().run();
           break;
-        case "strike":
+        case 'strike':
           editor.chain().focus().toggleStrike().run();
           break;
-        case "inlineCode":
+        case 'inlineCode':
           editor.chain().focus().toggleCode().run();
           break;
-        case "heading": {
-          const level = parseInt(
-            btn.getAttribute("data-level") ?? "1",
-            10,
-          ) as 1 | 2 | 3 | 4 | 5 | 6;
+        case 'heading': {
+          const level = parseInt(btn.getAttribute('data-level') ?? '1', 10) as
+            1 | 2 | 3 | 4 | 5 | 6;
           editor.chain().focus().toggleHeading({ level }).run();
           break;
         }
-        case "bulletList":
+        case 'bulletList':
           editor.chain().focus().toggleBulletList().run();
           break;
-        case "orderedList":
+        case 'orderedList':
           editor.chain().focus().toggleOrderedList().run();
           break;
-        case "taskList":
+        case 'taskList':
           editor.chain().focus().toggleTaskList().run();
           break;
-        case "blockquote":
+        case 'blockquote':
           editor.chain().focus().toggleBlockquote().run();
           break;
-        case "link":
+        case 'link':
           showLinkInputBar();
           break;
-        case "codeBlock":
+        case 'codeBlock':
           editor.chain().focus().toggleCodeBlock().run();
           break;
-        case "horizontalRule":
+        case 'horizontalRule':
           editor.chain().focus().setHorizontalRule().run();
           break;
-        case "insertToc": {
+        case 'insertToc': {
           flushPendingVisualUpdate(true);
           vscode.postMessage({
-            type: "insertToc",
+            type: 'insertToc',
             undoGroupId: visualUndoTracker.nextGroupId({
-              kind: "command",
+              kind: 'command',
               timestamp: Date.now(),
             }),
             selectionBefore: getCurrentVisualSelectionSnapshot(),
@@ -5872,36 +5639,36 @@ function attachToolbarHandlers(): void {
 }
 
 function setToolbarPressed(btn: Element, pressed: boolean): void {
-  btn.setAttribute("aria-pressed", pressed ? "true" : "false");
-  btn.classList.toggle("pressed", pressed);
+  btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+  btn.classList.toggle('pressed', pressed);
 }
 
 /** Sync aria-pressed / pressed class with TipTap selection (AD-012). HR is insert-only. */
 function updateFormatToolbarPressedState(): void {
   const currentEditor = editor;
-  if (!currentEditor || editorMode !== "markdown") {
+  if (!currentEditor || editorMode !== 'markdown') {
     return;
   }
   const activeMap: Record<string, boolean> = {
-    bold: currentEditor.isActive("bold"),
-    italic: currentEditor.isActive("italic"),
-    strike: currentEditor.isActive("strike"),
-    inlineCode: currentEditor.isActive("code"),
-    bulletList: currentEditor.isActive("bulletList"),
-    orderedList: currentEditor.isActive("orderedList"),
-    taskList: currentEditor.isActive("taskList"),
-    blockquote: currentEditor.isActive("blockquote"),
-    link: currentEditor.isActive("link"),
-    codeBlock: currentEditor.isActive("codeBlock"),
+    bold: currentEditor.isActive('bold'),
+    italic: currentEditor.isActive('italic'),
+    strike: currentEditor.isActive('strike'),
+    inlineCode: currentEditor.isActive('code'),
+    bulletList: currentEditor.isActive('bulletList'),
+    orderedList: currentEditor.isActive('orderedList'),
+    taskList: currentEditor.isActive('taskList'),
+    blockquote: currentEditor.isActive('blockquote'),
+    link: currentEditor.isActive('link'),
+    codeBlock: currentEditor.isActive('codeBlock'),
   };
-  document.querySelectorAll("#toolbar button[data-cmd]").forEach((btn) => {
-    const cmd = btn.getAttribute("data-cmd");
+  document.querySelectorAll('#toolbar button[data-cmd]').forEach((btn) => {
+    const cmd = btn.getAttribute('data-cmd');
     if (!cmd) {
       return;
     }
-    if (cmd === "heading") {
-      const level = parseInt(btn.getAttribute("data-level") ?? "0", 10);
-      setToolbarPressed(btn, currentEditor.isActive("heading", { level }));
+    if (cmd === 'heading') {
+      const level = parseInt(btn.getAttribute('data-level') ?? '0', 10);
+      setToolbarPressed(btn, currentEditor.isActive('heading', { level }));
       return;
     }
     if (cmd in activeMap) {
@@ -5911,14 +5678,14 @@ function updateFormatToolbarPressedState(): void {
 }
 
 function getTableContext(ed: Editor): TableContext {
-  if (!ed.isActive("table")) {
+  if (!ed.isActive('table')) {
     return { inTable: false, tableIndex: -1, tableFormat: null };
   }
 
   const $from = ed.state.selection.$from;
   let tableDepth = -1;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === "table") {
+    if ($from.node(depth).type.name === 'table') {
       tableDepth = depth;
       break;
     }
@@ -5927,7 +5694,7 @@ function getTableContext(ed: Editor): TableContext {
     return { inTable: false, tableIndex: -1, tableFormat: null };
   }
 
-  const tableAttrs = ed.getAttributes("table") as Record<string, unknown>;
+  const tableAttrs = ed.getAttributes('table') as Record<string, unknown>;
   const tableFormat = inferTableFormat(tableAttrs);
 
   // Index among top-level doc blocks only — must match convertTableToGfmAtIndex(doc.content).
@@ -5935,7 +5702,7 @@ function getTableContext(ed: Editor): TableContext {
   let tableIndex = 0;
   let matched = false;
   ed.state.doc.forEach((node, offset) => {
-    if (matched || node.type.name !== "table") {
+    if (matched || node.type.name !== 'table') {
       return;
     }
     if (offset === currentPos) {
@@ -5953,24 +5720,24 @@ function getTableContext(ed: Editor): TableContext {
 }
 
 function updateTableMenuButtonStyle(): void {
-  const btn = document.getElementById("table-menu-btn");
+  const btn = document.getElementById('table-menu-btn');
   if (!btn) {
     return;
   }
-  btn.classList.toggle("table-format-html", insertTableFormat === "html");
+  btn.classList.toggle('table-format-html', insertTableFormat === 'html');
 }
 
 function closeTableMenuPanel(): void {
-  document.getElementById("table-menu-panel")?.classList.add("hidden");
+  document.getElementById('table-menu-panel')?.classList.add('hidden');
 }
 
 function openTableMenuPanel(): void {
   updateTableMenuState();
-  document.getElementById("table-menu-panel")?.classList.remove("hidden");
+  document.getElementById('table-menu-panel')?.classList.remove('hidden');
 }
 
 function closeTableContextMenu(): void {
-  document.getElementById("table-context-menu")?.classList.add("hidden");
+  document.getElementById('table-context-menu')?.classList.add('hidden');
   pendingContextMenuPayload = null;
 }
 
@@ -5979,85 +5746,83 @@ function openTableContextMenu(
   clientY: number,
   precomputedPayload?: { plainText: string; html?: string } | null,
 ): void {
-  const menu = document.getElementById("table-context-menu");
+  const menu = document.getElementById('table-context-menu');
   if (!menu) {
     return;
   }
   closeSelectionContextMenu();
   const payload =
-    precomputedPayload !== undefined
-      ? precomputedPayload
-      : getSelectedClipboardPayload();
+    precomputedPayload !== undefined ? precomputedPayload : getSelectedClipboardPayload();
   pendingContextMenuPayload = payload;
   updateContextMenuCopyButtons(menu, !!payload);
   positionContextMenu(menu, clientX, clientY, 220);
 }
 
 function updateTableMenuState(): void {
-  const panel = document.getElementById("table-menu-panel");
+  const panel = document.getElementById('table-menu-panel');
   if (!panel) {
     return;
   }
 
-  const disabled = readonly || editorMode !== "markdown";
+  const disabled = readonly || editorMode !== 'markdown';
   const ctx = editor
     ? getTableContext(editor)
     : { inTable: false, tableIndex: -1, tableFormat: null };
 
-  panel.querySelectorAll("[data-table-op]").forEach((item) => {
+  panel.querySelectorAll('[data-table-op]').forEach((item) => {
     const el = item as HTMLButtonElement;
-    const op = el.getAttribute("data-table-op");
+    const op = el.getAttribute('data-table-op');
     let isDisabled = disabled;
 
     if (
-      op === "addRowBefore" ||
-      op === "addRowAfter" ||
-      op === "moveRowUp" ||
-      op === "moveRowDown" ||
-      op === "duplicateRow" ||
-      op === "deleteRow" ||
-      op === "addColumnBefore" ||
-      op === "addColumnAfter" ||
-      op === "moveColumnLeft" ||
-      op === "moveColumnRight" ||
-      op === "deleteColumn" ||
-      op === "alignLeft" ||
-      op === "alignCenter" ||
-      op === "alignRight" ||
-      op === "deleteTable" ||
-      op === "convertToGfm" ||
-      op === "convertToHtml" ||
-      op === "formatTable"
+      op === 'addRowBefore' ||
+      op === 'addRowAfter' ||
+      op === 'moveRowUp' ||
+      op === 'moveRowDown' ||
+      op === 'duplicateRow' ||
+      op === 'deleteRow' ||
+      op === 'addColumnBefore' ||
+      op === 'addColumnAfter' ||
+      op === 'moveColumnLeft' ||
+      op === 'moveColumnRight' ||
+      op === 'deleteColumn' ||
+      op === 'alignLeft' ||
+      op === 'alignCenter' ||
+      op === 'alignRight' ||
+      op === 'deleteTable' ||
+      op === 'convertToGfm' ||
+      op === 'convertToHtml' ||
+      op === 'formatTable'
     ) {
       isDisabled = disabled || !ctx.inTable;
-      if (!isDisabled && op === "convertToGfm" && ctx.tableFormat === "gfm") {
+      if (!isDisabled && op === 'convertToGfm' && ctx.tableFormat === 'gfm') {
         isDisabled = true;
       }
-      if (!isDisabled && op === "convertToHtml" && ctx.tableFormat === "html") {
+      if (!isDisabled && op === 'convertToHtml' && ctx.tableFormat === 'html') {
         isDisabled = true;
       }
     }
 
     el.disabled = isDisabled;
-    el.classList.toggle("menu-checked", false);
+    el.classList.toggle('menu-checked', false);
 
-    if (op === "convertToGfm" && ctx.inTable && ctx.tableFormat === "gfm") {
-      el.classList.add("menu-checked");
+    if (op === 'convertToGfm' && ctx.inTable && ctx.tableFormat === 'gfm') {
+      el.classList.add('menu-checked');
     }
-    if (op === "convertToHtml" && ctx.inTable && ctx.tableFormat === "html") {
-      el.classList.add("menu-checked");
+    if (op === 'convertToHtml' && ctx.inTable && ctx.tableFormat === 'html') {
+      el.classList.add('menu-checked');
     }
-    if (op === "setDefaultGfm" && insertTableFormat === "gfm") {
-      el.classList.add("menu-checked");
+    if (op === 'setDefaultGfm' && insertTableFormat === 'gfm') {
+      el.classList.add('menu-checked');
     }
-    if (op === "setDefaultHtml" && insertTableFormat === "html") {
-      el.classList.add("menu-checked");
+    if (op === 'setDefaultHtml' && insertTableFormat === 'html') {
+      el.classList.add('menu-checked');
     }
-    if (op === "setPipeAligned" && tablePipeAlignment === "aligned") {
-      el.classList.add("menu-checked");
+    if (op === 'setPipeAligned' && tablePipeAlignment === 'aligned') {
+      el.classList.add('menu-checked');
     }
-    if (op === "setPipeCompact" && tablePipeAlignment === "compact") {
-      el.classList.add("menu-checked");
+    if (op === 'setPipeCompact' && tablePipeAlignment === 'compact') {
+      el.classList.add('menu-checked');
     }
   });
 }
@@ -6065,9 +5830,9 @@ function updateTableMenuState(): void {
 function restoreOriginalImageSrcs(node: JSONContent): JSONContent {
   let nextAttrs = node.attrs;
   if (
-    node.type === "image" &&
+    node.type === 'image' &&
     node.attrs &&
-    typeof node.attrs.originalSrc === "string" &&
+    typeof node.attrs.originalSrc === 'string' &&
     node.attrs.originalSrc.length > 0 &&
     node.attrs.src !== node.attrs.originalSrc
   ) {
@@ -6094,7 +5859,7 @@ function serializeDocForHost(json: JSONContent): string {
 }
 
 function postDocUpdate(): void {
-  if (!editor || readonly || editorMode !== "markdown" || gfmConvertPending) {
+  if (!editor || readonly || editorMode !== 'markdown' || gfmConvertPending) {
     return;
   }
   if (visualUpdateTimer) {
@@ -6112,30 +5877,26 @@ function handleTableOperation(op: string): void {
     return;
   }
 
-  if (op === "setPipeAligned") {
-    setLocalTablePipeAlignment("aligned", { notifyHost: true, persist: true });
+  if (op === 'setPipeAligned') {
+    setLocalTablePipeAlignment('aligned', { notifyHost: true, persist: true });
     return;
   }
-  if (op === "setPipeCompact") {
-    setLocalTablePipeAlignment("compact", { notifyHost: true, persist: true });
+  if (op === 'setPipeCompact') {
+    setLocalTablePipeAlignment('compact', { notifyHost: true, persist: true });
     return;
   }
-  if (op === "formatTable") {
-    if (editorMode === "markdown" && editor && !gfmConvertPending) {
+  if (op === 'formatTable') {
+    if (editorMode === 'markdown' && editor && !gfmConvertPending) {
       flushPendingVisualUpdate();
       const cellPos = getActiveTableCellPosition(editor);
       if (cellPos) {
         const oldTableNode = editor.state.doc.nodeAt(cellPos.tablePos);
         if (oldTableNode) {
-          const tr = editor.state.tr.setNodeMarkup(
-            cellPos.tablePos,
-            undefined,
-            {
-              ...oldTableNode.attrs,
-              gfmSourceMarkdown: null,
-              gfmContentFingerprint: null,
-            },
-          );
+          const tr = editor.state.tr.setNodeMarkup(cellPos.tablePos, undefined, {
+            ...oldTableNode.attrs,
+            gfmSourceMarkdown: null,
+            gfmContentFingerprint: null,
+          });
           editor.view.dispatch(tr);
         }
       }
@@ -6148,50 +5909,50 @@ function handleTableOperation(op: string): void {
     return;
   }
 
-  if (!editor || editorMode !== "markdown") {
+  if (!editor || editorMode !== 'markdown') {
     return;
   }
 
-  if (op !== "convertToGfm" && op !== "setDefaultGfm" && op !== "setDefaultHtml") {
+  if (op !== 'convertToGfm' && op !== 'setDefaultGfm' && op !== 'setDefaultHtml') {
     flushPendingVisualUpdate();
   }
 
   switch (op) {
-    case "insert":
+    case 'insert':
       editor
         .chain()
         .focus()
         .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .updateAttributes("table", { tableFormat: insertTableFormat })
+        .updateAttributes('table', { tableFormat: insertTableFormat })
         .run();
       postDocUpdate();
       break;
-    case "addRowBefore":
+    case 'addRowBefore':
       editor.chain().focus().addRowBefore().run();
       postDocUpdate();
       break;
-    case "addRowAfter":
+    case 'addRowAfter':
       editor.chain().focus().addRowAfter().run();
       postDocUpdate();
       break;
-    case "deleteRow":
+    case 'deleteRow':
       editor.chain().focus().deleteRow().run();
       postDocUpdate();
       break;
-    case "addColumnBefore":
+    case 'addColumnBefore':
       editor.chain().focus().addColumnBefore().run();
       postDocUpdate();
       break;
-    case "addColumnAfter":
+    case 'addColumnAfter':
       editor.chain().focus().addColumnAfter().run();
       postDocUpdate();
       break;
-    case "deleteColumn":
+    case 'deleteColumn':
       editor.chain().focus().deleteColumn().run();
       postDocUpdate();
       break;
-    case "moveRowUp":
-    case "moveRowDown": {
+    case 'moveRowUp':
+    case 'moveRowDown': {
       const cellPos = getActiveTableCellPosition(editor);
       if (!cellPos) {
         return;
@@ -6199,7 +5960,7 @@ function handleTableOperation(op: string): void {
       const res = moveTableRow(
         cellPos.tableNode,
         cellPos.rowIndex,
-        op === "moveRowUp" ? "up" : "down",
+        op === 'moveRowUp' ? 'up' : 'down',
       );
       if (!res.moved) {
         return;
@@ -6214,7 +5975,7 @@ function handleTableOperation(op: string): void {
       postDocUpdate();
       break;
     }
-    case "duplicateRow": {
+    case 'duplicateRow': {
       const cellPos = getActiveTableCellPosition(editor);
       if (!cellPos) {
         return;
@@ -6230,8 +5991,8 @@ function handleTableOperation(op: string): void {
       postDocUpdate();
       break;
     }
-    case "moveColumnLeft":
-    case "moveColumnRight": {
+    case 'moveColumnLeft':
+    case 'moveColumnRight': {
       const cellPos = getActiveTableCellPosition(editor);
       if (!cellPos) {
         return;
@@ -6239,7 +6000,7 @@ function handleTableOperation(op: string): void {
       const res = moveTableColumn(
         cellPos.tableNode,
         cellPos.colIndex,
-        op === "moveColumnLeft" ? "left" : "right",
+        op === 'moveColumnLeft' ? 'left' : 'right',
       );
       if (!res.moved) {
         return;
@@ -6254,17 +6015,17 @@ function handleTableOperation(op: string): void {
       postDocUpdate();
       break;
     }
-    case "alignLeft":
-    case "alignCenter":
-    case "alignRight": {
+    case 'alignLeft':
+    case 'alignCenter':
+    case 'alignRight': {
       const cellPos = getActiveTableCellPosition(editor);
       if (!cellPos) {
         return;
       }
       const alignMap: Record<string, ColumnAlignment> = {
-        alignLeft: "left",
-        alignCenter: "center",
-        alignRight: "right",
+        alignLeft: 'left',
+        alignCenter: 'center',
+        alignRight: 'right',
       };
       const updatedTable = setColumnAlignment(
         cellPos.tableNode,
@@ -6281,26 +6042,22 @@ function handleTableOperation(op: string): void {
       postDocUpdate();
       break;
     }
-    case "deleteTable":
+    case 'deleteTable':
       editor.chain().focus().deleteTable().run();
       postDocUpdate();
       break;
-    case "convertToHtml": {
+    case 'convertToHtml': {
       const ctx = getTableContext(editor);
-      if (!ctx.inTable || ctx.tableFormat === "html") {
+      if (!ctx.inTable || ctx.tableFormat === 'html') {
         return;
       }
-      editor
-        .chain()
-        .focus()
-        .updateAttributes("table", { tableFormat: "html" })
-        .run();
+      editor.chain().focus().updateAttributes('table', { tableFormat: 'html' }).run();
       postDocUpdate();
       break;
     }
-    case "convertToGfm": {
+    case 'convertToGfm': {
       const ctx = getTableContext(editor);
-      if (!ctx.inTable || ctx.tableFormat === "gfm") {
+      if (!ctx.inTable || ctx.tableFormat === 'gfm') {
         return;
       }
       // Confirm on Host. Do not postDocUpdate first — that HTML snapshot races the convert.
@@ -6312,20 +6069,20 @@ function handleTableOperation(op: string): void {
       updateEpoch += 1;
       editor.setEditable(false, false);
       vscode.postMessage({
-        type: "requestConvertToGfm",
+        type: 'requestConvertToGfm',
         tableIndex: ctx.tableIndex,
         docJson: serializeDocForHost(editor.getJSON()),
         epoch: updateEpoch,
       });
       break;
     }
-    case "setDefaultGfm":
-      insertTableFormat = "gfm";
+    case 'setDefaultGfm':
+      insertTableFormat = 'gfm';
       updateTableMenuButtonStyle();
       updateTableMenuState();
       break;
-    case "setDefaultHtml":
-      insertTableFormat = "html";
+    case 'setDefaultHtml':
+      insertTableFormat = 'html';
       updateTableMenuButtonStyle();
       updateTableMenuState();
       break;
@@ -6335,29 +6092,29 @@ function handleTableOperation(op: string): void {
 }
 
 function attachTableMenuHandlers(): void {
-  const btn = document.getElementById("table-menu-btn");
-  const panel = document.getElementById("table-menu-panel");
-  if (!btn || !panel || btn.dataset.bound === "1") {
+  const btn = document.getElementById('table-menu-btn');
+  const panel = document.getElementById('table-menu-panel');
+  if (!btn || !panel || btn.dataset.bound === '1') {
     return;
   }
-  btn.dataset.bound = "1";
+  btn.dataset.bound = '1';
 
-  btn.addEventListener("click", (event) => {
+  btn.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (readonly || editorMode !== "markdown") {
+    if (readonly || editorMode !== 'markdown') {
       return;
     }
-    if (panel.classList.contains("hidden")) {
+    if (panel.classList.contains('hidden')) {
       openTableMenuPanel();
     } else {
       closeTableMenuPanel();
     }
   });
 
-  panel.querySelectorAll("[data-table-op]").forEach((item) => {
-    item.addEventListener("click", (event) => {
+  panel.querySelectorAll('[data-table-op]').forEach((item) => {
+    item.addEventListener('click', (event) => {
       event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute("data-table-op");
+      const op = (item as HTMLElement).getAttribute('data-table-op');
       if (op) {
         handleTableOperation(op);
       }
@@ -6365,28 +6122,28 @@ function attachTableMenuHandlers(): void {
   });
 
   if (!document.body.dataset.tableMenuBound) {
-    document.body.dataset.tableMenuBound = "1";
-    document.addEventListener("click", () => closeTableMenuPanel());
+    document.body.dataset.tableMenuBound = '1';
+    document.addEventListener('click', () => closeTableMenuPanel());
   }
 }
 
 function attachTableContextMenuHandlers(): void {
-  const menu = document.getElementById("table-context-menu");
-  if (!menu || menu.dataset.bound === "1") {
+  const menu = document.getElementById('table-context-menu');
+  if (!menu || menu.dataset.bound === '1') {
     return;
   }
-  menu.dataset.bound = "1";
+  menu.dataset.bound = '1';
 
-  menu.addEventListener("mousedown", (event) => {
+  menu.addEventListener('mousedown', (event) => {
     event.preventDefault();
   });
 
   bindCopyOpMenuItems(menu, closeTableContextMenu);
 
-  menu.querySelectorAll("[data-table-op]").forEach((item) => {
-    item.addEventListener("click", (event) => {
+  menu.querySelectorAll('[data-table-op]').forEach((item) => {
+    item.addEventListener('click', (event) => {
       event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute("data-table-op");
+      const op = (item as HTMLElement).getAttribute('data-table-op');
       closeTableContextMenu();
       if (op) {
         handleTableOperation(op);
@@ -6394,16 +6151,16 @@ function attachTableContextMenuHandlers(): void {
     });
   });
 
-  document.addEventListener("contextmenu", (event: MouseEvent) => {
-    if (readonly || editorMode !== "markdown" || !editor) {
+  document.addEventListener('contextmenu', (event: MouseEvent) => {
+    if (readonly || editorMode !== 'markdown' || !editor) {
       return;
     }
     const target = event.target as HTMLElement | null;
-    const cell = target?.closest("td, th");
+    const cell = target?.closest('td, th');
     const isEditableTableCell =
       !!cell &&
-      !!cell.closest("#editor .ProseMirror table") &&
-      !cell.closest("[data-html-block], .mermaid-preview, .plantuml-preview");
+      !!cell.closest('#editor .ProseMirror table') &&
+      !cell.closest('[data-html-block], .mermaid-preview, .plantuml-preview');
     if (!isEditableTableCell) {
       closeTableContextMenu();
       return;
@@ -6423,7 +6180,7 @@ function attachTableContextMenuHandlers(): void {
       } else {
         editor.chain().focus().run();
       }
-    } else if (!editor.isActive("table")) {
+    } else if (!editor.isActive('table')) {
       const pos = editor.view.posAtCoords({
         left: event.clientX,
         top: event.clientY,
@@ -6438,15 +6195,15 @@ function attachTableContextMenuHandlers(): void {
   });
 
   if (!document.body.dataset.tableContextMenuBound) {
-    document.body.dataset.tableContextMenuBound = "1";
-    document.addEventListener("click", () => closeTableContextMenu());
-    document.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+    document.body.dataset.tableContextMenuBound = '1';
+    document.addEventListener('click', () => closeTableContextMenu());
+    document.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
         closeTableContextMenu();
       }
     });
-    window.addEventListener("resize", () => closeTableContextMenu());
-    window.addEventListener("scroll", () => closeTableContextMenu(), true);
+    window.addEventListener('resize', () => closeTableContextMenu());
+    window.addEventListener('scroll', () => closeTableContextMenu(), true);
   }
 }
 
@@ -6456,11 +6213,11 @@ function attachPasteHandler(): void {
     return;
   }
   pasteHandlerAttached = true;
-  document.addEventListener("paste", (event) => {
+  document.addEventListener('paste', (event) => {
     if (
       event.defaultPrevented ||
       readonly ||
-      (editorMode !== "markdown" && editorMode !== "raw") ||
+      (editorMode !== 'markdown' && editorMode !== 'raw') ||
       !event.clipboardData
     ) {
       return;
@@ -6475,11 +6232,11 @@ function attachPasteHandler(): void {
     // 同時にプレビュー用 image/png が含まれることがあるが、テキストがある場合は通常ペーストへ委譲する。
     const clipboardData = event.clipboardData;
     if (shouldDelegateToTextPaste(clipboardData)) {
-      if (editorMode === "markdown" && editor) {
-        const plainText = clipboardData.getData("text/plain") ?? "";
-        const htmlText = clipboardData.getData("text/html") ?? "";
-        const inCodeBlock = editor.isActive("codeBlock");
-        const inInlineCode = editor.isActive("code");
+      if (editorMode === 'markdown' && editor) {
+        const plainText = clipboardData.getData('text/plain') ?? '';
+        const htmlText = clipboardData.getData('text/html') ?? '';
+        const inCodeBlock = editor.isActive('codeBlock');
+        const inInlineCode = editor.isActive('code');
         if (
           shouldTriggerSmartTablePaste({
             plainText,
@@ -6497,7 +6254,11 @@ function attachPasteHandler(): void {
           if (tableNode) {
             event.preventDefault();
             flushPendingVisualUpdate();
-            editor.chain().focus().insertContent(tableNode as JSONContent).run();
+            editor
+              .chain()
+              .focus()
+              .insertContent(tableNode as JSONContent)
+              .run();
             postDocUpdate();
             return;
           }
@@ -6508,7 +6269,7 @@ function attachPasteHandler(): void {
 
     const items = clipboardData.items;
     for (const item of items) {
-      if (item.type.startsWith("image/")) {
+      if (item.type.startsWith('image/')) {
         const file = item.getAsFile();
         if (!file) {
           continue;
@@ -6517,9 +6278,9 @@ function attachPasteHandler(): void {
         const reader = new FileReader();
         reader.onload = () => {
           const result = reader.result as string;
-          const base64 = result.split(",")[1] ?? "";
+          const base64 = result.split(',')[1] ?? '';
           vscode.postMessage({
-            type: "pasteImage",
+            type: 'pasteImage',
             mime: item.type,
             dataBase64: base64,
           });
@@ -6531,20 +6292,20 @@ function attachPasteHandler(): void {
   });
 }
 
-function checkTableLimitsFromEditor(
-  ed: Editor,
-  precomputedJson?: JSONContent,
-): void {
+function checkTableLimitsFromEditor(ed: Editor, precomputedJson?: JSONContent): void {
   const json = precomputedJson ?? ed.getJSON();
   let maxRows = 0;
   let maxCols = 0;
   const visit = (nodes: JSONContent[] | undefined): void => {
     for (const node of nodes ?? []) {
-      if (node.type === "table") {
+      if (node.type === 'table') {
         const rows = node.content?.length ?? 0;
         const firstRow = node.content?.[0];
         const cols =
-          firstRow && typeof firstRow === "object" && "content" in firstRow && Array.isArray(firstRow.content)
+          firstRow &&
+          typeof firstRow === 'object' &&
+          'content' in firstRow &&
+          Array.isArray(firstRow.content)
             ? firstRow.content.length
             : 0;
         maxRows = Math.max(maxRows, rows);
@@ -6557,57 +6318,53 @@ function checkTableLimitsFromEditor(
   visit(json.content);
   if (maxRows > 0 || maxCols > 0) {
     vscode.postMessage({
-      type: "checkTableLimits",
+      type: 'checkTableLimits',
       rows: maxRows,
       cols: maxCols,
     });
   } else {
-    const warningEl = document.getElementById("table-warning");
-    if (warningEl && !warningEl.classList.contains("hidden")) {
-      warningEl.textContent = "";
-      warningEl.classList.add("hidden");
+    const warningEl = document.getElementById('table-warning');
+    if (warningEl && !warningEl.classList.contains('hidden')) {
+      warningEl.textContent = '';
+      warningEl.classList.add('hidden');
     }
   }
 }
 
 function setRawParseBanner(failed: boolean, message?: string): void {
-  const el = document.getElementById("raw-parse-banner");
+  const el = document.getElementById('raw-parse-banner');
   if (!el) {
     return;
   }
   if (failed) {
-    el.textContent =
-      message ?? "Raw Markdown parse failed. Save is blocked until fixed.";
-    el.classList.remove("hidden");
+    el.textContent = message ?? 'Raw Markdown parse failed. Save is blocked until fixed.';
+    el.classList.remove('hidden');
   } else {
-    el.classList.add("hidden");
-    el.textContent = "";
+    el.classList.add('hidden');
+    el.textContent = '';
   }
 }
 
-window.addEventListener("message", (event) => {
+window.addEventListener('message', (event) => {
   const raw = event.data as unknown;
-  if (!raw || typeof raw !== "object" || typeof (raw as { type?: unknown }).type !== "string") {
+  if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
     return;
   }
   const message = raw as WebviewOutboundMessage;
   switch (message.type) {
-    case "init": {
+    case 'init': {
       readonly = message.readonly;
       gfmConvertPending = false;
-      document.body.setAttribute("data-readonly", String(readonly));
-      if (
-        message.tablePipeAlignment === "aligned" ||
-        message.tablePipeAlignment === "compact"
-      ) {
+      document.body.setAttribute('data-readonly', String(readonly));
+      if (message.tablePipeAlignment === 'aligned' || message.tablePipeAlignment === 'compact') {
         tablePipeAlignment = message.tablePipeAlignment;
       }
-      latestMarkdownText = message.markdownText ?? "";
-      editorMode = message.editorMode ?? "markdown";
-      if (typeof message.updateEpoch === "number") {
+      latestMarkdownText = message.markdownText ?? '';
+      editorMode = message.editorMode ?? 'markdown';
+      if (typeof message.updateEpoch === 'number') {
         updateEpoch = Math.max(updateEpoch, message.updateEpoch);
       }
-      if (typeof message.docJson !== "string") {
+      if (typeof message.docJson !== 'string') {
         break;
       }
       let parsedDoc: TipTapDoc;
@@ -6626,30 +6383,26 @@ window.addEventListener("message", (event) => {
         setModeUi(editorMode);
         break;
       }
-      if (editorMode === "markdown" || editorMode === "preview") {
+      if (editorMode === 'markdown' || editorMode === 'preview') {
         initEditor(parsedDoc);
       }
       syncRawTextFromHost(latestMarkdownText, true);
       // Ensure UI matches Host mode after init (DEFAULT may be raw before first paint).
-      if (!isEditorInitialized || editorMode === "raw") {
+      if (!isEditorInitialized || editorMode === 'raw') {
         setModeUi(editorMode);
       }
       scheduleCursorStatusUpdate(true);
       renderOutline(true);
       break;
     }
-    case "docUpdated": {
+    case 'docUpdated': {
       latestMarkdownText = message.markdownText ?? latestMarkdownText;
-      if (typeof message.updateEpoch === "number") {
+      if (typeof message.updateEpoch === 'number') {
         updateEpoch = Math.max(updateEpoch, message.updateEpoch);
       }
-      if (typeof message.docJson !== "string") {
+      if (typeof message.docJson !== 'string') {
         // Markdown-originated sync (TC-067): markdownText only.
-        if (
-          editorMode === "raw" &&
-          awaitingRawModeSync &&
-          !rawEditedSinceModeSwitch
-        ) {
+        if (editorMode === 'raw' && awaitingRawModeSync && !rawEditedSinceModeSwitch) {
           syncRawTextFromHost(latestMarkdownText, true);
           awaitingRawModeSync = false;
         } else {
@@ -6670,10 +6423,9 @@ window.addEventListener("message", (event) => {
       if (message.isUndoRedo) {
         resetUndoTrackingState();
       }
-      const skipRawEcho =
-        message.origin === "raw" && editorMode === "raw" && !message.isUndoRedo;
+      const skipRawEcho = message.origin === 'raw' && editorMode === 'raw' && !message.isUndoRedo;
       if (isEditorInitialized && editor) {
-        if (editorMode === "preview") {
+        if (editorMode === 'preview') {
           applyPreviewTipTap();
         }
         // Host-initiated full doc (table convert, Raw parse, revert, undo/redo).
@@ -6691,7 +6443,7 @@ window.addEventListener("message", (event) => {
         if (!skipRawEcho) {
           syncRawTextFromHost(latestMarkdownText, true, message.selection?.raw);
         }
-        if (editorMode === "preview") {
+        if (editorMode === 'preview') {
           ensureTipTapInitialized();
           applyPreviewTipTap();
         }
@@ -6700,81 +6452,81 @@ window.addEventListener("message", (event) => {
       renderOutline();
       break;
     }
-    case "previewMarpHtml":
-      if (editorMode === "preview" && typeof message.html === "string") {
+    case 'previewMarpHtml':
+      if (editorMode === 'preview' && typeof message.html === 'string') {
         applyPreviewMarpHtml(message.html);
       }
       break;
-    case "convertToGfmCancelled":
+    case 'convertToGfmCancelled':
       gfmConvertPending = false;
       if (editor) {
-        editor.setEditable(!readonly && editorMode === "markdown", false);
+        editor.setEditable(!readonly && editorMode === 'markdown', false);
       }
       break;
-    case "modeChanged":
-      if (typeof message.updateEpoch === "number") {
+    case 'modeChanged':
+      if (typeof message.updateEpoch === 'number') {
         updateEpoch = Math.max(updateEpoch, message.updateEpoch);
       }
       if (
-        message.editorMode === "preview" ||
-        message.editorMode === "markdown" ||
-        message.editorMode === "raw"
+        message.editorMode === 'preview' ||
+        message.editorMode === 'markdown' ||
+        message.editorMode === 'raw'
       ) {
         applyMode(message.editorMode, false);
       }
       break;
-    case "rawParseFailed":
+    case 'rawParseFailed':
       if (message.failed) {
-        lastSyncedRawText = "";
+        lastSyncedRawText = '';
       }
       setRawParseBanner(!!message.failed, message.message);
       break;
-    case "readonlyChanged":
+    case 'readonlyChanged':
       readonly = message.readonly;
       if (readonly) {
         gfmConvertPending = false;
       }
-      document.body.setAttribute("data-readonly", String(readonly));
+      document.body.setAttribute('data-readonly', String(readonly));
       setModeUi(editorMode);
       break;
-    case "openFind":
+    case 'openFind':
       updateFindWidgetAdapter(editorMode);
       getFindWidget().open({
         showReplace: !!message.showReplace,
         initialQuery: getSelectedText(),
       });
       break;
-    case "requestCopy":
+    case 'requestCopy':
       void copySelectionToClipboard(!!message.plainTextOnly);
       break;
-    case "flushBeforeSave":
+    case 'flushBeforeSave':
       flushActiveEditorEdits(true);
-      if (typeof message.requestId === "string") {
+      if (typeof message.requestId === 'string') {
         vscode.postMessage({
-          type: "flushComplete",
+          type: 'flushComplete',
           requestId: message.requestId,
         });
       }
       break;
-    case "tableLimitWarning": {
-      const el = document.getElementById("table-warning");
+    case 'tableLimitWarning': {
+      const el = document.getElementById('table-warning');
       if (el) {
         if (message.exceeded) {
-          el.textContent = message.message ?? "Table size warning";
-          el.classList.remove("hidden");
+          el.textContent = message.message ?? 'Table size warning';
+          el.classList.remove('hidden');
         } else {
-          el.classList.add("hidden");
+          el.classList.add('hidden');
         }
       }
       break;
     }
-    case "imageInserted":
-      if (!readonly && editorMode === "markdown") {
+    case 'imageInserted':
+      if (!readonly && editorMode === 'markdown') {
         ensureTipTapInitialized();
         if (editor) {
           flushPendingVisualUpdate();
           const displaySrc =
-            typeof message.displaySrc === "string" && message.displaySrc.length > 0
+            typeof message.displaySrc === 'string' && message.displaySrc.length > 0
               ? message.displaySrc
               : message.relativePath;
           editor
@@ -6790,18 +6542,12 @@ window.addEventListener("message", (event) => {
             .run();
           postDocUpdate();
         }
-      } else if (!readonly && editorMode === "raw") {
+      } else if (!readonly && editorMode === 'raw') {
         const raw = getRawEditor();
-        if (
-          raw &&
-          typeof message.relativePath === "string" &&
-          message.relativePath.length > 0
-        ) {
+        if (raw && typeof message.relativePath === 'string' && message.relativePath.length > 0) {
           const val = raw.value;
-          const start =
-            typeof raw.selectionStart === "number" ? raw.selectionStart : val.length;
-          const end =
-            typeof raw.selectionEnd === "number" ? raw.selectionEnd : start;
+          const start = typeof raw.selectionStart === 'number' ? raw.selectionStart : val.length;
+          const end = typeof raw.selectionEnd === 'number' ? raw.selectionEnd : start;
           const snippet = `![](${message.relativePath})`;
           const updatedText = val.slice(0, start) + snippet + val.slice(end);
           const nextCursor = start + snippet.length;
@@ -6810,48 +6556,44 @@ window.addEventListener("message", (event) => {
         }
       }
       break;
-    case "themeUpdated":
-      if (
-        message.kind === "light" ||
-        message.kind === "dark" ||
-        message.kind === "highContrast"
-      ) {
+    case 'themeUpdated':
+      if (message.kind === 'light' || message.kind === 'dark' || message.kind === 'highContrast') {
         handleThemeUpdated(message.kind);
       }
       break;
-    case "previewTypographyUpdated":
+    case 'previewTypographyUpdated':
       applyPreviewTypography({
         fontFamily: message.fontFamily,
         fontSize: message.fontSize,
         lineHeight: message.lineHeight,
       });
       break;
-    case "tablePipeAlignmentUpdated":
-      if (message.alignment === "aligned" || message.alignment === "compact") {
+    case 'tablePipeAlignmentUpdated':
+      if (message.alignment === 'aligned' || message.alignment === 'compact') {
         setLocalTablePipeAlignment(message.alignment, { notifyHost: false });
       }
       break;
-    case "plantUmlRendered": {
-      if (typeof message.id === "string") {
+    case 'plantUmlRendered': {
+      if (typeof message.id === 'string') {
         const cb = plantUmlCallbacks.get(message.id);
         if (cb) {
-          cb(message.svg ?? "", !!message.available);
+          cb(message.svg ?? '', !!message.available);
         }
       }
       break;
     }
-    case "testDiagnosticRequest": {
-      const requestId = typeof message.requestId === "string" ? message.requestId : "";
+    case 'testDiagnosticRequest': {
+      const requestId = typeof message.requestId === 'string' ? message.requestId : '';
       const deadline = Date.now() + 6000;
       const sendSnapshot = (): void => {
-        const blocks = Array.from(document.querySelectorAll("#editor .mermaid-block"));
+        const blocks = Array.from(document.querySelectorAll('#editor .mermaid-block'));
         const allBlocksSettled = blocks.every(
           (block) =>
-            !!block.querySelector(".mermaid-preview svg") ||
-            !!block.querySelector(".mermaid-error"),
+            !!block.querySelector('.mermaid-preview svg') ||
+            !!block.querySelector('.mermaid-error'),
         );
         const readyToReply =
-          (isEditorInitialized || editorMode === "raw") &&
+          (isEditorInitialized || editorMode === 'raw') &&
           (blocks.length === 0 || allBlocksSettled);
         if (!readyToReply && Date.now() < deadline) {
           setTimeout(sendSnapshot, 50);
@@ -6859,16 +6601,16 @@ window.addEventListener("message", (event) => {
         }
         const cspMeta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
         vscode.postMessage({
-          type: "testDiagnosticResponse",
+          type: 'testDiagnosticResponse',
           requestId,
           readyReceived: true,
-          hasProseMirror: !!document.querySelector("#editor .ProseMirror"),
-          editorText: document.getElementById("editor")?.textContent ?? "",
-          mermaidSvgCount: document.querySelectorAll(".mermaid-preview svg").length,
-          mermaidErrors: Array.from(document.querySelectorAll(".mermaid-error")).map(
-            (el) => el.textContent ?? "",
+          hasProseMirror: !!document.querySelector('#editor .ProseMirror'),
+          editorText: document.getElementById('editor')?.textContent ?? '',
+          mermaidSvgCount: document.querySelectorAll('.mermaid-preview svg').length,
+          mermaidErrors: Array.from(document.querySelectorAll('.mermaid-error')).map(
+            (el) => el.textContent ?? '',
           ),
-          csp: cspMeta?.getAttribute("content") ?? "",
+          csp: cspMeta?.getAttribute('content') ?? '',
         });
       };
       sendSnapshot();
@@ -6884,4 +6626,4 @@ attachTablePipeAlignmentShortcut();
 attachHeadingShiftShortcuts();
 attachUndoRedoShortcuts();
 
-vscode.postMessage({ type: "ready" });
+vscode.postMessage({ type: 'ready' });

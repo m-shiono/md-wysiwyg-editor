@@ -23,7 +23,16 @@ const UNSUPPORTED_NODES = new Set([
 ]);
 const MODELLED_INLINE_HTML_RE = /^(?:<br\s*\/?>|<\/?(?:del|s|strike)\s*>)$/i;
 const IMG_TAG_RE = /^<img\b((?:"[^"]*"|'[^']*'|[^'">])*?)\/?>$/i;
-const IMG_ATTRS = new Set(['src', 'alt', 'title', 'width', 'data-width', 'align', 'data-align', 'style']);
+const IMG_ATTRS = new Set([
+  'src',
+  'alt',
+  'title',
+  'width',
+  'data-width',
+  'align',
+  'data-align',
+  'style',
+]);
 /** `[^note]` and `> [!NOTE]` parse as plain text and would be saved escaped. */
 const ESCAPABLE_MARKER_RE = /(?<!\\)\[(?:\^|![A-Za-z]+\])/;
 

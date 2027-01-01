@@ -5,10 +5,7 @@
  */
 import * as assert from 'assert';
 import { sanitizeMermaidSvg } from '../../../utils/mermaid-sanitize';
-import {
-  getUtilExport,
-  readRepoFile,
-} from '../../helpers/test-utils';
+import { getUtilExport, readRepoFile } from '../../helpers/test-utils';
 import { mountJsdomGlobals } from '../../helpers/webview-jsdom-harness';
 
 type MermaidThemeConfig = {
@@ -52,9 +49,9 @@ function mermaidPreviewAppendedBeforeSource(editorSrc: string): boolean {
   );
   const slice = nodeViewMatch?.[0] ?? editorSrc;
   const previewIdx = slice.indexOf("classList.add('mermaid-preview')");
-  const previewIdxAlt = slice.indexOf('classList.add("mermaid-preview")');
+  const previewIdxAlt = slice.indexOf("classList.add('mermaid-preview')");
   const sourceIdx = slice.indexOf("classList.add('mermaid-source')");
-  const sourceIdxAlt = slice.indexOf('classList.add("mermaid-source")');
+  const sourceIdxAlt = slice.indexOf("classList.add('mermaid-source')");
   const p = previewIdx >= 0 ? previewIdx : previewIdxAlt;
   const s = sourceIdx >= 0 ? sourceIdx : sourceIdxAlt;
   return p >= 0 && s >= 0 && p < s;
@@ -78,8 +75,7 @@ function hasPresentationNonceReinject(editorSrc: string): boolean {
   const hasStyleInject =
     /createElement\(\s*['"]style['"]\s*\)/.test(editorSrc) ||
     /reinject.*[Ss]tyle|injectMermaid.*[Ss]tyle|applyMermaidPresentation/i.test(editorSrc);
-  const scopesPreview =
-    /\.mermaid-preview/.test(editorSrc) || /mermaid-preview/.test(editorSrc);
+  const scopesPreview = /\.mermaid-preview/.test(editorSrc) || /mermaid-preview/.test(editorSrc);
   return hasNonceAttr && hasStyleInject && scopesPreview;
 }
 
@@ -99,10 +95,7 @@ function hostCssEdgeFallbackIsShrunkOrAbsent(css: string): boolean {
 
 function hasElkRegistration(sources: string[]): boolean {
   const joined = sources.join('\n');
-  return (
-    /@mermaid-js\/layout-elk/.test(joined) ||
-    /registerLayoutLoaders/.test(joined)
-  );
+  return /@mermaid-js\/layout-elk/.test(joined) || /registerLayoutLoaders/.test(joined);
 }
 
 function hasElkLazyImport(sources: string[]): boolean {
@@ -123,7 +116,11 @@ suite('mermaid-redux-elk-fidelity', () => {
     );
     assert.ok(buildMermaidThemeConfig, 'buildMermaidThemeConfig export required');
     const config = buildMermaidThemeConfig!('light');
-    assert.strictEqual(config.theme, 'redux', "light kind must map to theme 'redux' (not classic 'default')");
+    assert.strictEqual(
+      config.theme,
+      'redux',
+      "light kind must map to theme 'redux' (not classic 'default')",
+    );
     assert.strictEqual(config.securityLevel, 'strict');
     assert.strictEqual(
       config.themeVariables?.fontSize,
@@ -131,7 +128,10 @@ suite('mermaid-redux-elk-fidelity', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -154,7 +154,10 @@ suite('mermaid-redux-elk-fidelity', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -177,7 +180,10 @@ suite('mermaid-redux-elk-fidelity', () => {
       "themeVariables.fontSize must be '16px' (mermaid-display-density)",
     );
     for (const value of Object.values(config.themeVariables ?? {})) {
-      assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+      assert.ok(
+        !value.includes('var(--vscode-'),
+        `themeVariables must not use var(--vscode-*): ${value}`,
+      );
     }
   });
 
@@ -203,7 +209,7 @@ suite('mermaid-redux-elk-fidelity', () => {
     assert.ok(
       /style-src[^;]*nonce-/.test(providerSrc) ||
         /style-src\s+\$\{webview\.cspSource\}\s+'nonce-\$\{nonce\}'/.test(providerSrc),
-      "style-src must allow nonce- (Host nonce)",
+      'style-src must allow nonce- (Host nonce)',
     );
     const styleSrcLines = providerSrc
       .split('\n')
@@ -288,10 +294,7 @@ suite('mermaid-redux-elk-fidelity', () => {
       hostCssEdgeFallbackIsShrunkOrAbsent(css),
       'persistent stroke: var(--vscode-foreground) must be absent or marked as safety-net-only (AD-003)',
     );
-    assert.ok(
-      !islandSelectorHasLightSurface(css),
-      'island light surface must remain absent',
-    );
+    assert.ok(!islandSelectorHasLightSurface(css), 'island light surface must remain absent');
   });
 
   test('TC-010: HIP foreignobject remains enabled', () => {
@@ -312,14 +315,21 @@ suite('mermaid-redux-elk-fidelity', () => {
     assert.ok(buildMermaidThemeConfig, 'buildMermaidThemeConfig export required');
     for (const kind of ['light', 'dark', 'highContrast'] as const) {
       const config = buildMermaidThemeConfig!(kind);
-      assert.strictEqual(config.securityLevel, 'strict', `kind ${kind} must keep securityLevel strict`);
+      assert.strictEqual(
+        config.securityLevel,
+        'strict',
+        `kind ${kind} must keep securityLevel strict`,
+      );
       assert.strictEqual(
         config.themeVariables?.fontSize,
         '16px',
         `kind ${kind}: themeVariables.fontSize must be '16px' (mermaid-display-density)`,
       );
       for (const value of Object.values(config.themeVariables ?? {})) {
-        assert.ok(!value.includes('var(--vscode-'), `themeVariables must not use var(--vscode-*): ${value}`);
+        assert.ok(
+          !value.includes('var(--vscode-'),
+          `themeVariables must not use var(--vscode-*): ${value}`,
+        );
       }
     }
   });
@@ -415,7 +425,10 @@ suite('mermaid-redux-elk-fidelity', () => {
       'markdown-document must not own Mermaid display/ELK',
     );
     const themeSrc = readRepoFile('src/utils/mermaid-theme.ts');
-    assert.ok(/buildMermaidThemeConfig/.test(themeSrc), 'theme helper stays in display-layer utils');
+    assert.ok(
+      /buildMermaidThemeConfig/.test(themeSrc),
+      'theme helper stays in display-layer utils',
+    );
   });
 
   test('TC-018: related suites Expected align with redux map and no mandatory vscode-foreground stroke', () => {
