@@ -267,7 +267,10 @@ export function decodeBasicHtmlEntities(text: string): string {
  * Strip HTML tags and decode common HTML entities into plain text.
  */
 export function stripHtmlTagsToText(html: string): string {
-  return decodeBasicHtmlEntities(html.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '));
+  // No tag can end after the last `>`; leaving the tail out keeps `<<<<…` linear.
+  const end = html.lastIndexOf('>') + 1;
+  const text = html.slice(0, end).replace(/<[^>]+>/g, '') + html.slice(end);
+  return decodeBasicHtmlEntities(text.replace(/&nbsp;/g, ' '));
 }
 
 const SAFE_FONT_SUFFIX_RE = /^\/?[A-Za-z0-9._-]+\.(?:woff2?|ttf|otf)$/i;
@@ -652,6 +655,14 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
   let inUnclosedTag = false;
   let i = 0;
   const len = stripped.length;
+  // Next comment closer at or after the scan position (len = none). Cached so that
+  // many `<!--` openers cannot rescan the rest of the document each time.
+  let nextStd = -1;
+  let nextBang = -1;
+  const findFrom = (needle: string, from: number): number => {
+    const at = stripped.indexOf(needle, from);
+    return at < 0 ? len : at;
+  };
 
   const pushText = (segment: string): void => {
     if (!segment) {
@@ -689,18 +700,15 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
         i = lt + 6;
         continue;
       }
-      const endStd = stripped.indexOf('-->', lt + 4);
-      const endBang = stripped.indexOf('--!>', lt + 4);
-      let commentEnd = -1;
-      let endLen = 0;
-      if (endStd >= 0 && (endBang < 0 || endStd <= endBang)) {
-        commentEnd = endStd;
-        endLen = 3;
-      } else if (endBang >= 0) {
-        commentEnd = endBang;
-        endLen = 4;
+      if (nextStd < lt + 4) {
+        nextStd = findFrom('-->', lt + 4);
       }
-      if (commentEnd < 0) {
+      if (nextBang < lt + 4) {
+        nextBang = findFrom('--!>', lt + 4);
+      }
+      const commentEnd = Math.min(nextStd, nextBang);
+      const endLen = commentEnd === nextStd ? 3 : 4;
+      if (commentEnd === len) {
         pushText('&lt;!--');
         i = lt + 4;
         continue;
@@ -714,7 +722,9 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     const headMatch = TAG_HEAD_RE.exec(stripped);
     if (!headMatch) {
       const nextCh = stripped[lt + 1];
-      pushText(nextCh === '!' || nextCh === '?' || nextCh === '/' ? '&lt;' : '<');
+      // A browser opens a tag on `<` + ASCII letter even when the name has characters
+      // TAG_HEAD_RE rejects (`<a.x onclick=…>`), so such a `<` must not stay literal.
+      pushText(nextCh !== undefined && /[A-Za-z!?/]/.test(nextCh) ? '&lt;' : '<');
       i = lt + 1;
       continue;
     }

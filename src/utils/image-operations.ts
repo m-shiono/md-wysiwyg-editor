@@ -1,5 +1,3 @@
-import { getNextImageSequence, formatImageFilename, mimeToExtension } from './image-numbering';
-
 export type Align = 'left' | 'center' | 'right' | null;
 type Mode = 'visual' | 'source' | 'preview';
 
@@ -18,16 +16,6 @@ export function applyImageSizePreset(preset: string): string | null {
 }
 
 /**
- * Normalize image drag width clamped to [32, parentWidth] as an integer px string.
- */
-export function normalizeImageDragWidth(px: number, parentWidth: number): string {
-  const maxW = Math.max(32, Number.isFinite(parentWidth) ? Math.round(parentWidth) : 32);
-  const rounded = Number.isFinite(px) ? Math.round(px) : 32;
-  const clamped = Math.min(maxW, Math.max(32, rounded));
-  return String(clamped);
-}
-
-/**
  * Toggle image alignment:
  * null -> clicked
  * clicked === cur -> null
@@ -38,81 +26,6 @@ export function toggleImageAlign(cur: Align, clicked: Exclude<Align, null>): Ali
     return null;
   }
   return clicked;
-}
-
-/**
- * Update alt attribute without mutating the input object.
- */
-export function updateImageAlt<T extends Record<string, unknown>>(attrs: T, alt: string): T {
-  return {
-    ...attrs,
-    alt,
-  };
-}
-
-interface DroppedFileItem {
-  name: string;
-  type: string;
-}
-
-interface PlannedImageFile {
-  filename: string;
-}
-
-/**
- * Filter image files (by mime or extension) and assign sequential filenames image-NNNN.ext.
- */
-export function planDroppedImageFiles(
-  files: DroppedFileItem[],
-  existing: string[],
-): PlannedImageFile[] {
-  const imageFiles: { file: DroppedFileItem; ext: string }[] = [];
-
-  for (const f of files) {
-    let ext = mimeToExtension(f.type);
-    if (!ext) {
-      const match = /\.(png|jpe?g|gif|svg|webp)$/i.exec(f.name);
-      if (match) {
-        ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-      }
-    }
-    if (ext) {
-      imageFiles.push({ file: f, ext });
-    }
-  }
-
-  let nextSeq = getNextImageSequence(existing);
-  const result: PlannedImageFile[] = [];
-
-  for (const item of imageFiles) {
-    result.push({
-      filename: formatImageFilename(nextSeq, item.ext),
-    });
-    nextSeq += 1;
-  }
-
-  return result;
-}
-
-/**
- * Determine if dropped images can be inserted.
- * Rejects untitled, readonly, or preview mode.
- */
-export function canInsertDroppedImage(ctx: {
-  mode: Mode;
-  readonly: boolean;
-  untitled: boolean;
-}): { ok: boolean; reason?: string } {
-  if (ctx.untitled) {
-    return { ok: false, reason: 'Save document first' };
-  }
-  if (ctx.readonly) {
-    return { ok: false, reason: 'Readonly mode' };
-  }
-  if (ctx.mode === 'preview') {
-    return { ok: false, reason: 'Preview mode' };
-  }
-  return { ok: true };
 }
 
 /**

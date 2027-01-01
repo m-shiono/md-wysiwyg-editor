@@ -114,7 +114,8 @@ function parseDelimitedRows(
 }
 
 function escapePipeCell(cell: string): string {
-  return cell.replace(/(\\*)(\|)/g, (_m, slashes: string) => `${slashes}${slashes}\\|`);
+  // The lookbehind starts each match at the head of a backslash run (linear scan).
+  return cell.replace(/(?<!\\)(\\*)(\|)/g, (_m, slashes: string) => `${slashes}${slashes}\\|`);
 }
 
 /**

@@ -470,11 +470,6 @@ export function resolveImageFileNameTemplate(rawTemplate: unknown): ImageTemplat
   return { template: trimmed, fellBack: false };
 }
 
-/** Check whether a template contains a `${seq}` / `${seq:N}` token. */
-export function templateHasSequenceToken(template: string): boolean {
-  return SEQ_TOKEN_RE.test(template);
-}
-
 /** Validate user input for `image.promptForFilename` rename dialog. */
 export function validateImageRenameInput(input: string): string | undefined {
   if (typeof input !== 'string' || input.trim().length === 0) {
