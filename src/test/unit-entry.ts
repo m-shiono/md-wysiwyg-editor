@@ -57,3 +57,4 @@ import './suite/unit/clipboard-copy.test';
 import './suite/unit/save-and-mode-sync-regression.test';
 import './suite/unit/slop-cleanup-regressions.test';
 import './suite/unit/phase-a-regressions.test';
+import './suite/unit/properties.test';

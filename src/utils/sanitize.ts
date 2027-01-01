@@ -732,8 +732,16 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
     }
 
     if (!policy.allowedTags.has(name)) {
-      // Break fusion like `<scr<foo>ipt>` -> `<scr ipt>` when dropping a disallowed tag inside `<...`.
+      // Break fusion like `<scr<foo>ipt>` -> `&lt;scr ipt>` and keep sanitizer idempotent.
       if (inUnclosedTag) {
+        for (let idx = out.length - 1; idx >= 0; idx--) {
+          const ltIdx = out[idx].lastIndexOf('<');
+          if (ltIdx >= 0) {
+            out[idx] = `${out[idx].slice(0, ltIdx)}&lt;${out[idx].slice(ltIdx + 1)}`;
+            break;
+          }
+        }
+        inUnclosedTag = false;
         out.push(' ');
       }
       i = gt + 1;
