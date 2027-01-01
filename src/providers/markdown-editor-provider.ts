@@ -41,6 +41,7 @@ import {
   createWebviewUriResolver,
   getAllowedImageRoots,
 } from '../utils/image-uri-rewrite';
+import { isMarpDocument } from '../utils/is-marp-document';
 import { buildMarpRenderOptions } from '../utils/marp-render';
 import { buildThemeUpdatedMessage, mapColorThemeKind } from '../utils/mermaid-theme';
 import {
@@ -1164,7 +1165,8 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
             : {}),
         });
         this.postThemeUpdated(panel.webview);
-        if (modeState.mode === 'preview') {
+        // init already projected docJson for non-Marp Preview; only Marp needs previewMarpHtml.
+        if (modeState.mode === 'preview' && isMarpDocument(document.markdownText)) {
           this.postPreviewProjection(document, panel.webview, modeState.mode);
         }
         break;
@@ -1289,19 +1291,22 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
           ) {
             return;
           }
+          const wasRawParseFailed = document.isRawParseFailed;
           const ok = document.applyRawSource(message.markdown, 'Raw edit', {
             syncWebview: false,
             undoGroupId: typeof message.undoGroupId === 'string' ? message.undoGroupId : undefined,
             selectionBefore: message.selectionBefore,
             selectionAfter: message.selectionAfter,
           });
-          this.postMessage(panel.webview, {
-            type: 'rawParseFailed',
-            failed: document.isRawParseFailed,
-            message: ok
-              ? undefined
-              : 'Raw Markdown parse failed. Document was not modified.',
-          });
+          if (!ok || wasRawParseFailed) {
+            this.postMessage(panel.webview, {
+              type: 'rawParseFailed',
+              failed: document.isRawParseFailed,
+              message: ok
+                ? undefined
+                : 'Raw Markdown parse failed. Document was not modified.',
+            });
+          }
           if (ok) {
             this.postDisplayMessage(document, panel.webview, {
               type: 'docUpdated',

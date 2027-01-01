@@ -11,6 +11,7 @@ export class MarpPreviewManager {
   private panel: vscode.WebviewPanel | undefined;
   private currentUri: vscode.Uri | undefined;
   private lastRenderedContent: string | undefined;
+  private pendingContent: string | undefined;
 
   constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -33,6 +34,20 @@ export class MarpPreviewManager {
         this.panel = undefined;
         this.currentUri = undefined;
         this.lastRenderedContent = undefined;
+        this.pendingContent = undefined;
+      });
+      this.panel.onDidChangeViewState?.(() => {
+        if (
+          this.panel &&
+          this.panel.visible !== false &&
+          this.currentUri &&
+          this.pendingContent !== undefined
+        ) {
+          const contentToRender = this.pendingContent;
+          this.pendingContent = undefined;
+          this.lastRenderedContent = contentToRender;
+          this.panel.webview.html = this.renderHtml(this.currentUri, contentToRender);
+        }
       });
     } else {
       this.panel.webview.options = {
@@ -42,6 +57,7 @@ export class MarpPreviewManager {
       this.panel.reveal?.(vscode.ViewColumn.Beside);
     }
     this.currentUri = uri;
+    this.pendingContent = undefined;
     this.lastRenderedContent = content;
     this.panel.title = `Marp Preview — ${uri.path.split('/').pop() || 'document'}`;
     this.panel.webview.html = this.renderHtml(uri, content);
@@ -52,6 +68,11 @@ export class MarpPreviewManager {
       return;
     }
     if (this.currentUri?.toString() === uri.toString() && this.lastRenderedContent !== content) {
+      if (this.panel.visible === false) {
+        this.pendingContent = content;
+        return;
+      }
+      this.pendingContent = undefined;
       this.lastRenderedContent = content;
       this.panel.webview.html = this.renderHtml(uri, content);
     }
@@ -87,6 +108,7 @@ export class MarpPreviewManager {
     this.panel = undefined;
     this.currentUri = undefined;
     this.lastRenderedContent = undefined;
+    this.pendingContent = undefined;
   }
 }
 

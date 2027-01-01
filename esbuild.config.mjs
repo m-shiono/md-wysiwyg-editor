@@ -60,6 +60,28 @@ const mermaidElkChunkConfig = {
   logLevel: 'info',
 };
 
+/**
+ * Strip mermaid's internally bundled ELK chunk from mermaid-chunk.js.
+ * ELK is loaded lazily from ./mermaid-layout-elk.js via ensureElkLayoutRegistered() (AD-007),
+ * so bundling elkjs inside mermaid-chunk.js duplicates ~1.49 MB unnecessarily.
+ */
+const mermaidStripDuplicateElkPlugin = {
+  name: 'mermaid-strip-duplicate-elk',
+  setup(build) {
+    build.onResolve({ filter: /^\.\/elk-[A-Z0-9]+\.mjs$/ }, (args) => {
+      if (args.importer.includes('mermaid')) {
+        return { path: 'mermaid-elk-stub', namespace: 'mermaid-elk-stub' };
+      }
+      return undefined;
+    });
+    build.onLoad({ filter: /.*/, namespace: 'mermaid-elk-stub' }, () => ({
+      contents:
+        'export const render = () => { throw new Error("ELK layout chunk must be loaded via mermaid-layout-elk.js"); }; export default { render };',
+      loader: 'js',
+    }));
+  },
+};
+
 /** Lazy-loaded Mermaid core chunk — kept out of initial editor.js. */
 const mermaidChunkConfig = {
   entryPoints: ['media/mermaid-entry.ts'],
@@ -71,6 +93,7 @@ const mermaidChunkConfig = {
   minify: true,
   target: 'es2020',
   logLevel: 'info',
+  plugins: [mermaidStripDuplicateElkPlugin],
 };
 
 const unitTestConfig = {

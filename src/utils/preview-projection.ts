@@ -65,7 +65,7 @@ export function buildPreviewProjectionMessages(
     return [];
   }
   if (resolvePreviewSurface(editorMode, markdownText) === 'marp') {
-    const html = renderMarpPreviewFragment(markdownText, marpOptions) ?? '';
+    const html = renderMarpPreviewFragment(markdownText, { ...marpOptions, skipDetection: true }) ?? '';
     return [{ type: 'previewMarpHtml', html }];
   }
   return [{ type: 'docUpdated', docJson, markdownText }];

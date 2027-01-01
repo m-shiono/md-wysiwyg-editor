@@ -1392,9 +1392,11 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
               panY = 0;
               // Contain into the frame, including scale > 1 so a small diagram fills the viewport.
               viewportScale = fitToViewport(viewport, canvas, preview);
-              requestAnimationFrame(() => {
-                fit();
-              });
+              if (viewport.clientWidth === 0 || viewport.clientHeight === 0) {
+                requestAnimationFrame(() => {
+                  fit();
+                });
+              }
             } catch (err) {
               if (destroyed || String(err).includes("__MERMAID_RENDER_SUPERSEDED__")) {
                 return;
@@ -5791,7 +5793,7 @@ function setToolbarPressed(btn: Element, pressed: boolean): void {
 /** Sync aria-pressed / pressed class with TipTap selection (AD-012). HR is insert-only. */
 function updateFormatToolbarPressedState(): void {
   const currentEditor = editor;
-  if (!currentEditor) {
+  if (!currentEditor || editorMode !== "markdown") {
     return;
   }
   const activeMap: Record<string, boolean> = {

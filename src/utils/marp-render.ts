@@ -13,6 +13,8 @@ export interface MarpRenderOptions {
    * is made (webview CSP only allows local fonts).
    */
   katexFontPath?: string;
+  /** Skip redundant isMarpDocument() check when caller already verified it. */
+  skipDetection?: boolean;
 }
 
 /**
@@ -48,15 +50,33 @@ function highlightCode(code: string, lang: string): string {
   return ''; // markdown-it escapes the code itself
 }
 
+const MAX_MARP_INSTANCE_CACHE = 4;
+const marpInstanceCache = new Map<string, Marp>();
+
 /**
  * marp-core v5 no longer bundles math or syntax highlighting; opt in explicitly
  * to keep v4 behaviour. KaTeX fonts are served from the extension (not the
  * jsDelivr CDN) because the webview CSP only allows local fonts.
  */
-function createMarp(options: MarpRenderOptions): Marp {
-  return new Marp({ script: false, markdown: { highlight: highlightCode } }).use(
+function getOrCreateMarp(options: MarpRenderOptions): Marp {
+  const key = options.katexFontPath ?? '';
+  const cached = marpInstanceCache.get(key);
+  if (cached) {
+    marpInstanceCache.delete(key);
+    marpInstanceCache.set(key, cached);
+    return cached;
+  }
+  const instance = new Marp({ script: false, markdown: { highlight: highlightCode } }).use(
     katexPlugin({ fontPath: options.katexFontPath ?? false }),
   );
+  if (marpInstanceCache.size >= MAX_MARP_INSTANCE_CACHE) {
+    const oldestKey = marpInstanceCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      marpInstanceCache.delete(oldestKey);
+    }
+  }
+  marpInstanceCache.set(key, instance);
+  return instance;
 }
 
 /** Build Marp render options pointing KaTeX fonts at the extension's media/fonts URI. */
@@ -75,10 +95,10 @@ export function renderMarpPreviewFragment(
   markdownText: string,
   options: MarpRenderOptions = {},
 ): string | undefined {
-  if (!isMarpDocument(markdownText)) {
+  if (!options.skipDetection && !isMarpDocument(markdownText)) {
     return undefined;
   }
-  const marp = createMarp(options);
+  const marp = getOrCreateMarp(options);
   const { html, css } = marp.render(markdownText);
   const sanitized = sanitizeMarpHtml(html);
   const safeCss =

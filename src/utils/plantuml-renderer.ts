@@ -14,12 +14,16 @@ interface PlantUmlExecutionOptions {
 }
 
 const MAX_CACHE_ENTRIES = 100;
-
+const MAX_CACHE_BYTES = 20 * 1024 * 1024;
 const MAX_PLANTUML_SVG_BYTES = 5 * 1024 * 1024;
 
 export class PlantUmlRenderer {
   private cache = new Map<string, string>();
+  private cacheBytes = 0;
   private availabilityCache: boolean | null = null;
+  private availabilityInFlight: Promise<boolean> | null = null;
+  private renderInFlight = new Map<string, Promise<string>>();
+  private cacheGeneration = 0;
 
   constructor(private configGetter: () => PlantUmlConfig = () => ({})) {}
 
@@ -27,8 +31,12 @@ export class PlantUmlRenderer {
    * Resets internal caches (useful for testing or config updates).
    */
   public resetCache(): void {
+    this.cacheGeneration += 1;
     this.cache.clear();
+    this.cacheBytes = 0;
     this.availabilityCache = null;
+    this.availabilityInFlight = null;
+    this.renderInFlight.clear();
   }
 
   /**
@@ -82,11 +90,15 @@ export class PlantUmlRenderer {
     if (this.availabilityCache !== null) {
       return this.availabilityCache;
     }
+    if (this.availabilityInFlight) {
+      return this.availabilityInFlight;
+    }
 
+    const gen = this.cacheGeneration;
     const execInfo = this.resolveExecution();
 
-    // Test run with -version
-    return new Promise<boolean>((resolve) => {
+    // Test run with -version (coalesced across concurrent callers)
+    const probe = new Promise<boolean>((resolve) => {
       try {
         const testArgs = execInfo.command === 'java'
           ? [execInfo.args[0], execInfo.args[1], execInfo.args[2], '-version']
@@ -98,20 +110,32 @@ export class PlantUmlRenderer {
         });
 
         proc.on('error', () => {
-          this.availabilityCache = false;
+          if (this.cacheGeneration === gen) {
+            this.availabilityCache = false;
+          }
           resolve(false);
         });
 
         proc.on('close', (code) => {
           const available = code === 0;
-          this.availabilityCache = available;
+          if (this.cacheGeneration === gen) {
+            this.availabilityCache = available;
+          }
           resolve(available);
         });
       } catch {
-        this.availabilityCache = false;
+        if (this.cacheGeneration === gen) {
+          this.availabilityCache = false;
+        }
         resolve(false);
       }
+    }).finally(() => {
+      if (this.cacheGeneration === gen) {
+        this.availabilityInFlight = null;
+      }
     });
+    this.availabilityInFlight = probe;
+    return probe;
   }
 
   /**
@@ -140,8 +164,29 @@ export class PlantUmlRenderer {
       this.cache.set(hash, cached);
       return cached;
     }
+    const existingInFlight = this.renderInFlight.get(hash);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
 
+    const gen = this.cacheGeneration;
     const timeoutMs = options?.timeoutMs ?? 5000;
+    const task = this.spawnAndRender(execInfo, normalizedSource, hash, timeoutMs, gen).finally(() => {
+      if (this.cacheGeneration === gen && this.renderInFlight.get(hash) === task) {
+        this.renderInFlight.delete(hash);
+      }
+    });
+    this.renderInFlight.set(hash, task);
+    return task;
+  }
+
+  private spawnAndRender(
+    execInfo: { command: string; args: string[] },
+    normalizedSource: string,
+    hash: string,
+    timeoutMs: number,
+    gen: number,
+  ): Promise<string> {
 
     return new Promise<string>((resolve, reject) => {
       let stdout = '';
@@ -229,13 +274,27 @@ export class PlantUmlRenderer {
             ? stdout.substring(svgStart, svgEnd + 6)
             : stdout;
 
-          if (this.cache.size >= MAX_CACHE_ENTRIES) {
-            const oldestKey = this.cache.keys().next().value;
-            if (oldestKey !== undefined) {
-              this.cache.delete(oldestKey);
+          if (this.cacheGeneration === gen) {
+            const entryBytes = Buffer.byteLength(finalSvg, 'utf8');
+            if (entryBytes <= MAX_CACHE_BYTES) {
+              while (
+                this.cache.size >= MAX_CACHE_ENTRIES ||
+                this.cacheBytes + entryBytes > MAX_CACHE_BYTES
+              ) {
+                const oldestKey = this.cache.keys().next().value;
+                if (oldestKey === undefined) {
+                  break;
+                }
+                const oldestVal = this.cache.get(oldestKey);
+                this.cache.delete(oldestKey);
+                if (oldestVal !== undefined) {
+                  this.cacheBytes = Math.max(0, this.cacheBytes - Buffer.byteLength(oldestVal, 'utf8'));
+                }
+              }
+              this.cache.set(hash, finalSvg);
+              this.cacheBytes += entryBytes;
             }
           }
-          this.cache.set(hash, finalSvg);
           finish('resolve', finalSvg);
         } else {
           // Process exited with non-zero or invalid SVG

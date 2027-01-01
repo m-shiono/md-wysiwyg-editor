@@ -120,6 +120,7 @@ export async function convertMarkdownToStandaloneHtml(
   const MAX_TOTAL_INLINE_IMAGE_BYTES = 50 * 1024 * 1024;
   const imageDataUriCache = new Map<string, string>();
   let totalInlinedBytes = 0;
+  let cachedRealBase: string | null = null;
   const imgRegex = /<img\s+(?:[^>]*?\s)?src=(["'])([^"']+)\1[^>]*>/gi;
   htmlBody = htmlBody.replace(imgRegex, (originalTag: string, quote: string, src: string) => {
     const lowerSrc = src.trim().toLowerCase();
@@ -150,9 +151,11 @@ export async function convertMarkdownToStandaloneHtml(
           !path.isAbsolute(rel) &&
           fs.existsSync(fullPath)
         ) {
-          const realBase = fs.realpathSync(baseDir);
+          if (cachedRealBase === null) {
+            cachedRealBase = fs.realpathSync(baseDir);
+          }
           const realFull = fs.realpathSync(fullPath);
-          const realRel = path.relative(realBase, realFull);
+          const realRel = path.relative(cachedRealBase, realFull);
           if (
             realRel === '..' ||
             realRel.startsWith(`..${path.sep}`) ||
@@ -184,10 +187,16 @@ export async function convertMarkdownToStandaloneHtml(
             imageDataUriCache.set(realFull, dataUri);
             totalInlinedBytes += stat.size;
           }
-          return originalTag.replace(
-            new RegExp(`(\\s)src=(${quote})${src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\2`, 'i'),
-            (_m, ws: string) => `${ws}src=${quote}${dataUri}${quote}`,
-          );
+          const targetToken = `src=${quote}${src}${quote}`;
+          const lowerTag = originalTag.toLowerCase();
+          const idx = lowerTag.indexOf(targetToken.toLowerCase());
+          if (idx > 0 && /\s/.test(originalTag[idx - 1])) {
+            return (
+              originalTag.slice(0, idx) +
+              `src=${quote}${dataUri}${quote}` +
+              originalTag.slice(idx + targetToken.length)
+            );
+          }
         }
       }
     } catch (err) {

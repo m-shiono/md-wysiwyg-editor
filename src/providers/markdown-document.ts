@@ -344,6 +344,22 @@ export class MarkdownDocument implements vscode.CustomDocument {
     }
   }
 
+  private _lastSerializedCache: { doc: TipTapDoc; alignment: TablePipeAlignment; text: string } | undefined;
+
+  private getSerializedForDoc(doc: TipTapDoc, opts: SerializeOptions): string {
+    const alignment = opts.tablePipeAlignment ?? 'aligned';
+    if (
+      this._lastSerializedCache &&
+      this._lastSerializedCache.doc === doc &&
+      this._lastSerializedCache.alignment === alignment
+    ) {
+      return this._lastSerializedCache.text;
+    }
+    const text = serializeMarkdown(doc, opts);
+    this._lastSerializedCache = { doc, alignment, text };
+    return text;
+  }
+
   private computeIsDirty(): boolean {
     return this._isRawParseFailed || this._markdownText !== this._savedMarkdownText;
   }
@@ -437,7 +453,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     const opts = this.getSerializeOptions();
     let prevSerialized = this._markdownText;
     try {
-      prevSerialized = serializeMarkdown(previous, opts);
+      prevSerialized = this.getSerializedForDoc(previous, opts);
     } catch {
       // Fallback to _markdownText if previous serialization fails
     }
@@ -445,7 +461,7 @@ export class MarkdownDocument implements vscode.CustomDocument {
     let serialized = prevSerialized;
     let serializeFailed = false;
     try {
-      serialized = serializeMarkdown(newDoc, opts);
+      serialized = this.getSerializedForDoc(newDoc, opts);
     } catch {
       serializeFailed = true;
       // Keep in-memory doc and still mark dirty so unsaved edit isn't dropped
