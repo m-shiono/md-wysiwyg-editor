@@ -1,102 +1,108 @@
 import { Editor, Extension, Node as TipTapNode, type JSONContent } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
-import Link from '@tiptap/extension-link';
-import { Table } from '@tiptap/extension-table';
-import TableRow from '@tiptap/extension-table-row';
-import TableCell from '@tiptap/extension-table-cell';
-import TableHeader from '@tiptap/extension-table-header';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
-import Strike from '@tiptap/extension-strike';
 import Blockquote from '@tiptap/extension-blockquote';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
-import { UndoGroupTracker, type UndoInputEvent } from '../src/utils/undo-grouping';
+import Link from '@tiptap/extension-link';
+import Strike from '@tiptap/extension-strike';
+import { Table } from '@tiptap/extension-table';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import TableRow from '@tiptap/extension-table-row';
+import TaskItem from '@tiptap/extension-task-item';
+import TaskList from '@tiptap/extension-task-list';
+import { TextSelection } from '@tiptap/pm/state';
+import { fixTables } from '@tiptap/pm/tables';
+import StarterKit from '@tiptap/starter-kit';
+import DOMPurify from 'dompurify';
+import katex from 'katex';
+import { common, createLowlight } from 'lowlight';
+import {
+  convertSmartPasteToMarkdown,
+  convertSmartPasteToTipTapTable,
+  shouldTriggerSmartTablePaste,
+} from '../src/utils/csv-converter';
 import { computeLineColumnFromOffset, estimateVisualLineNumber } from '../src/utils/document-stats';
 import {
   extractOutlineHeadings,
   findLineStartOffset,
   handleListAutoContinue,
   handleListIndent,
+  handleSmartUrlPaste,
   isOffsetInsideCodeFence,
   shiftHeadingLevels,
-  toggleTaskList,
   toggleFormatting,
-  handleSmartUrlPaste,
+  toggleTaskList,
   type OutlineHeadingItem,
 } from '../src/utils/editor-assist';
-import { escapeHtml, sanitizeCss } from '../src/utils/sanitize';
+import {
+  applyImageSizePreset,
+  isImageFileDrag,
+  shouldCloseLightbox,
+  shouldOpenLightbox,
+  toggleImageAlign,
+  type Align as ImageAlign,
+} from '../src/utils/image-operations';
 import { classifyLinkHref } from '../src/utils/link-navigation';
+import { ListKeymap, shouldDelegateToTextPaste } from '../src/utils/list-keymap';
+import { sanitizeMermaidSvg } from '../src/utils/mermaid-sanitize';
+import { buildMermaidRenderSource, handleThemeUpdated } from '../src/utils/mermaid-theme';
+import { escapeHtml } from '../src/utils/sanitize';
 import {
   detectSlashTrigger,
   filterSlashCommands,
   type SlashCommandItem,
 } from '../src/utils/slash-commands';
-import type {
-  EditorMode,
-  EditorSelectionSnapshot,
-  WebviewInboundMessage,
-} from '../src/webviews/messages';
-import { describeMessage, isWebviewOutboundMessage } from '../src/webviews/message-guards';
 import {
-  applyImageSizePreset,
-  toggleImageAlign,
-  isImageFileDrag,
-  shouldOpenLightbox,
-  shouldCloseLightbox,
-  type Align as ImageAlign,
-} from '../src/utils/image-operations';
-import { common, createLowlight } from 'lowlight';
-import type mermaid from 'mermaid';
-type MermaidApi = typeof mermaid;
-import DOMPurify from 'dompurify';
-import katex from 'katex';
-import { sanitizeMermaidSvg } from '../src/utils/mermaid-sanitize';
-import {
-  buildMermaidRenderSource,
-  buildMermaidThemeConfig,
-  handleThemeUpdated,
-  MERMAID_DENSITY_FONT_SIZE,
-  registerMermaidThemeRuntime,
-  type MermaidThemeConfig,
-} from '../src/utils/mermaid-theme';
-import {
-  buildPreviewTypographyCssText,
-  PREVIEW_TYPOGRAPHY_STYLE_ID,
-  resolvePreviewTypography,
-  type PreviewTypographyConfig,
-} from '../src/utils/preview-typography';
-import { SearchAndReplace } from './extensions/search-and-replace';
-import { ListKeymap, shouldDelegateToTextPaste } from '../src/utils/list-keymap';
-import {
-  FindWidget,
-  RawSearchAdapter,
-  TipTapSearchAdapter,
-  MarpSearchAdapter,
-} from './find-widget';
+  duplicateTableRow,
+  inferTableFormat,
+  moveTableColumn,
+  moveTableRow,
+  setColumnAlignment,
+  type ColumnAlignment,
+  type TipTapNodeLike,
+} from '../src/utils/table-convert';
 import {
   navigateTable,
   normalizeTablePipeAlignment,
   type TablePipeAlignment,
 } from '../src/utils/table-formatter';
-import { TextSelection } from '@tiptap/pm/state';
-import { fixTables } from '@tiptap/pm/tables';
+import { UndoGroupTracker, type UndoInputEvent } from '../src/utils/undo-grouping';
+import { describeMessage, isWebviewOutboundMessage } from '../src/webviews/message-guards';
+import type {
+  EditorMode,
+  EditorSelectionSnapshot,
+  WebviewInboundMessage,
+} from '../src/webviews/messages';
+import { SearchAndReplace } from './extensions/search-and-replace';
 import {
-  setColumnAlignment,
-  moveTableRow,
-  moveTableColumn,
-  duplicateTableRow,
-  inferTableFormat,
-  type ColumnAlignment,
-  type TipTapNodeLike,
-} from '../src/utils/table-convert';
+  FindWidget,
+  MarpSearchAdapter,
+  RawSearchAdapter,
+  TipTapSearchAdapter,
+} from './find-widget';
 import {
-  shouldTriggerSmartTablePaste,
-  convertSmartPasteToMarkdown,
-  convertSmartPasteToTipTapTable,
-} from '../src/utils/csv-converter';
-
-const MERMAID_MEASURE_FONT_STYLE_ID = 'mermaid-density-measure-font';
+  applyMermaidPresentationStyle,
+  applyPreviewTypography,
+  ensureElkLayoutRegistered,
+  ensureMermaidMeasureFontCss,
+  getMermaid,
+  getOrCreateNonceStyle,
+  mermaidFitCallbacks,
+  mermaidRerenderCallbacks,
+  mermaidTimers,
+  plantUmlTimers,
+  queueMermaidRender,
+} from './mermaid-runtime';
+import { ensureTitleVisible, sanitizePlantUmlSvg } from './mermaid-title';
+import {
+  applyViewportZoom,
+  attachMermaidViewportPan,
+  clampMermaidViewportScale,
+  createMermaidViewportToolbar,
+  fitToViewport,
+  getClampedPanOffsets,
+  MERMAID_VIEWPORT_ZOOM_STEP,
+} from './mermaid-viewport';
 
 /** AD-004: Strike 既定 Mod-Shift-s は Save All と衝突するため無効化。 */
 const StrikeWithoutShortcut = Strike.extend({
@@ -170,361 +176,9 @@ const vscode = acquireVsCodeApi();
 const lowlight = createLowlight(common);
 
 const MERMAID_DEBOUNCE_MS = 300;
-const MERMAID_THEME_RERENDER_DEBOUNCE_MS = 300;
 const RAW_SYNC_DEBOUNCE_MS = 200;
 const RAW_UPDATE_DEBOUNCE_MS = 250;
-/** Viewport zoom step / bounds — separate from density fontSize (AD-005). */
-const MERMAID_VIEWPORT_ZOOM_STEP = 1.25;
-const MERMAID_VIEWPORT_MIN_SCALE = 0.2;
-const MERMAID_VIEWPORT_MAX_SCALE = 8;
-/** Extra viewBox padding so Mermaid titleText is not clipped (AD-003). */
-const MERMAID_TITLE_VIEWBOX_PAD = 24;
-/** Extra horizontal pad — long centered titles need more than vertical (leading glyph clip). */
-const MERMAID_TITLE_VIEWBOX_PAD_X = 48;
-const mermaidTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const mermaidRerenderCallbacks = new Set<() => void>();
-const mermaidFitCallbacks = new Set<() => void>();
-let mermaidThemeRerenderTimer: ReturnType<typeof setTimeout> | undefined;
-const plantUmlTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const plantUmlCallbacks = new Map<string, (svg: string, available: boolean) => void>();
-/** ELK ローダは初回 layout:elk 要求時のみ動的 import（AD-007）。 */
-let elkLayoutRegisterPromise: Promise<void> | undefined;
-
-function getOrCreateNonceStyle(id: string): HTMLStyleElement {
-  let styleEl = document.getElementById(id) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement('style');
-    styleEl.id = id;
-    const nonce = document.body?.getAttribute('data-csp-nonce') ?? '';
-    if (nonce) {
-      styleEl.setAttribute('nonce', nonce);
-    }
-    document.head.appendChild(styleEl);
-  }
-  return styleEl;
-}
-
-/** Update `#md-preview-typography` textContent with CSP nonce; never set inline style attrs. */
-function applyPreviewTypography(config: PreviewTypographyConfig): void {
-  const safe = resolvePreviewTypography(config);
-  const styleEl = getOrCreateNonceStyle(PREVIEW_TYPOGRAPHY_STYLE_ID);
-  styleEl.textContent = buildPreviewTypographyCssText(safe);
-}
-
-/**
- * Host-nonce CSS so mermaid.render measures labels at density typography (CSP).
- * Without this, HTML labels inherit editor line-height 1.6 / wrong font during measure.
- * Prefer Host nonce stylesheet; never loosen CSP for inline styles.
- */
-function ensureMermaidMeasureFontCss(): void {
-  const styleEl = getOrCreateNonceStyle(MERMAID_MEASURE_FONT_STYLE_ID);
-  styleEl.textContent = [
-    `.nodeLabel, .edgeLabel, .label, .labelBkg, foreignObject div, foreignObject span, foreignObject p, .nodeLabel p {`,
-    `  font-size: ${MERMAID_DENSITY_FONT_SIZE};`,
-    // Literals required for measure contract (TC-MRV-026); keep in sync with MERMAID_DENSITY_*
-    `  font-family: "trebuchet ms", verdana, arial, sans-serif;`,
-    // !important beats Mermaid createText inline line-height: 1.5 during measure
-    `  line-height: 1 !important;`,
-    `  margin: 0 !important;`,
-    `  padding: 0 !important;`,
-    `}`,
-  ].join('\n');
-}
-
-function sourceRequestsElkLayout(source: string): boolean {
-  return /(?:^|[\s,{])layout\s*:\s*['"]?elk\b/i.test(source) || /flowchart-elk/i.test(source);
-}
-
-let mermaidInstance: MermaidApi | undefined;
-let mermaidLoadPromise: Promise<MermaidApi> | undefined;
-let latestMermaidThemeConfig: MermaidThemeConfig = buildMermaidThemeConfig('dark');
-
-/**
- * Global sequential queue for mermaid.render calls.
- * Mermaid's render() is not concurrent-safe; concurrent calls mutate shared internal
- * DOM elements (#d...) and trigger race conditions / syntax errors.
- */
-let mermaidRenderQueue: Promise<void> = Promise.resolve();
-
-function queueMermaidRender<T>(task: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    mermaidRenderQueue = mermaidRenderQueue
-      .then(async () => {
-        try {
-          const res = await task();
-          resolve(res);
-        } catch (err) {
-          reject(err);
-        }
-      })
-      .catch(() => {
-        // Guarantee queue continuity even if previous render threw
-      });
-  });
-}
-
-function applyMermaidThemeToInstance(mermaid: MermaidApi, config: MermaidThemeConfig): void {
-  try {
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: config.theme as any,
-      themeVariables: config.themeVariables,
-      securityLevel: 'strict',
-      suppressErrorRendering: true,
-      // Default-like hug→wrap (stock Mermaid defaults; explicit for contract)
-      flowchart: {
-        wrappingWidth: config.flowchart.wrappingWidth,
-        padding: config.flowchart.padding,
-        htmlLabels: true,
-      },
-    });
-  } catch (err) {
-    console.error('Mermaid initialization failed:', err);
-  }
-}
-
-async function getMermaid(): Promise<MermaidApi> {
-  if (mermaidInstance) {
-    return mermaidInstance;
-  }
-  if (!mermaidLoadPromise) {
-    mermaidLoadPromise = (async () => {
-      try {
-        const chunkUri = document.body?.getAttribute('data-mermaid-chunk-uri');
-        const mod = chunkUri
-          ? await import(/* webpackIgnore: true */ chunkUri)
-          : await import('mermaid');
-        const m = (mod as { default?: MermaidApi }).default ?? (mod as MermaidApi);
-        mermaidInstance = m;
-        applyMermaidThemeToInstance(m, latestMermaidThemeConfig);
-        return m;
-      } catch (err) {
-        mermaidLoadPromise = undefined;
-        throw err;
-      }
-    })();
-  }
-  return mermaidLoadPromise;
-}
-
-async function ensureElkLayoutRegistered(source: string): Promise<void> {
-  if (!sourceRequestsElkLayout(source)) {
-    return;
-  }
-  if (!elkLayoutRegisterPromise) {
-    elkLayoutRegisterPromise = (async () => {
-      try {
-        // Host 注入 URI を優先（classic script の相対 import 解決を避ける）。
-        // パッケージ名の dynamic import はソース契約（TC-014）と非 Webview フォールバック用。
-        const chunkUri = document.body?.getAttribute('data-elk-chunk-uri');
-        const elkModule = chunkUri
-          ? await import(/* webpackIgnore: true */ chunkUri)
-          : await import('@mermaid-js/layout-elk');
-        const elkLayouts = (elkModule as { default?: unknown }).default ?? elkModule;
-        const m = await getMermaid();
-        m.registerLayoutLoaders(elkLayouts as Parameters<typeof m.registerLayoutLoaders>[0]);
-      } catch (err) {
-        // 再試行可能にするため失敗時は Promise を破棄（図単位エラーは呼び出し側）
-        elkLayoutRegisterPromise = undefined;
-        throw err;
-      }
-    })();
-  }
-  await elkLayoutRegisterPromise;
-}
-
-/**
- * Extract Mermaid presentation <style> from render SVG; reinject under .mermaid-preview
- * with Host-identical CSP nonce (AD-002). SVG inline styles are CSP-blocked without nonce.
- */
-function applyMermaidPresentationStyle(viewId: string, svg: string): string {
-  const styleChunks: string[] = [];
-  const svgWithoutStyles = svg.replace(
-    /<style[^>]*>([\s\S]*?)<\/style>/gi,
-    (_match, css: string) => {
-      const cleaned = sanitizeCss(css);
-      if (cleaned.trim()) {
-        styleChunks.push(cleaned);
-      }
-      return '';
-    },
-  );
-
-  const styleEl = getOrCreateNonceStyle(`mermaid-presentation-${viewId}`);
-
-  // Scope reinjected rules under .mermaid-preview; preserve @keyframes blocks verbatim
-  const scopeMermaidCss = (css: string): string => {
-    let out = '';
-    let i = 0;
-    const len = css.length;
-    let depth = 0;
-    let keyframesDepth = -1;
-    let prelude = '';
-
-    const splitCssSelectors = (selectorList: string): string[] => {
-      const parts: string[] = [];
-      let start = 0;
-      let parenDepth = 0;
-      let bracketDepth = 0;
-      let quote: string | null = null;
-      for (let k = 0; k < selectorList.length; k++) {
-        const c = selectorList[k];
-        if (quote !== null) {
-          if (c === '\\') {
-            k++;
-          } else if (c === quote) {
-            quote = null;
-          }
-          continue;
-        }
-        if (c === '"' || c === "'") {
-          quote = c;
-        } else if (c === '(') {
-          parenDepth++;
-        } else if (c === ')' && parenDepth > 0) {
-          parenDepth--;
-        } else if (c === '[') {
-          bracketDepth++;
-        } else if (c === ']' && bracketDepth > 0) {
-          bracketDepth--;
-        } else if (c === ',' && parenDepth === 0 && bracketDepth === 0) {
-          parts.push(selectorList.slice(start, k));
-          start = k + 1;
-        }
-      }
-      parts.push(selectorList.slice(start));
-      return parts;
-    };
-
-    const flushPrelude = (): void => {
-      const trimmed = prelude.trim();
-      if (!trimmed || trimmed.startsWith('@') || keyframesDepth >= 0) {
-        out += prelude;
-      } else {
-        const leadingWs = /^\s*/.exec(prelude)?.[0] ?? '';
-        const trailingWs = /\s*$/.exec(prelude)?.[0] ?? '';
-        const scoped = splitCssSelectors(trimmed)
-          .map((sel) => {
-            const s = sel.trim();
-            if (!s || s.startsWith('.mermaid-preview')) {
-              return s;
-            }
-            return `.mermaid-preview ${s}`;
-          })
-          .join(', ');
-        out += `${leadingWs}${scoped}${trailingWs}`;
-      }
-      prelude = '';
-    };
-
-    while (i < len) {
-      const ch = css[i];
-      // Preserve CSS comments verbatim
-      if (ch === '/' && css[i + 1] === '*') {
-        const end = css.indexOf('*/', i + 2);
-        const slice = end >= 0 ? css.slice(i, end + 2) : css.slice(i);
-        if (keyframesDepth >= 0 || (depth > 0 && prelude.length === 0)) {
-          out += slice;
-        } else {
-          prelude += slice;
-        }
-        i = end >= 0 ? end + 2 : len;
-        continue;
-      }
-      // Preserve string literals verbatim
-      if (ch === '"' || ch === "'") {
-        let j = i + 1;
-        while (j < len) {
-          if (css[j] === '\\') {
-            j += 2;
-            continue;
-          }
-          if (css[j] === ch) {
-            j++;
-            break;
-          }
-          j++;
-        }
-        const slice = css.slice(i, j);
-        if (keyframesDepth >= 0) {
-          out += slice;
-        } else {
-          prelude += slice;
-        }
-        i = j;
-        continue;
-      }
-      if (ch === '{') {
-        const trimmedPrelude = prelude.trim();
-        const isKeyframes = /^@(?:-webkit-)?keyframes\b/i.test(trimmedPrelude);
-        flushPrelude();
-        out += '{';
-        if (isKeyframes && keyframesDepth < 0) {
-          keyframesDepth = depth;
-        }
-        depth++;
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        out += prelude + '}';
-        prelude = '';
-        if (depth > 0) {
-          depth--;
-        }
-        if (keyframesDepth >= 0 && depth <= keyframesDepth) {
-          keyframesDepth = -1;
-        }
-        i++;
-        continue;
-      }
-      if (ch === ';' && keyframesDepth < 0) {
-        // Flush declarations (or @import/@charset) verbatim without selector scoping
-        out += prelude + ';';
-        prelude = '';
-        i++;
-        continue;
-      }
-      if (keyframesDepth >= 0) {
-        out += ch;
-      } else {
-        prelude += ch;
-      }
-      i++;
-    }
-    return out + prelude;
-  };
-  const scopedChunks = styleChunks.map(scopeMermaidCss);
-  const safetyNet =
-    '.mermaid-preview .edgePath .path, .mermaid-preview .edgePaths .path, .mermaid-preview .flowchart-link, .mermaid-preview path.flowchart-link { fill: none; }';
-  styleEl.textContent = [...scopedChunks, safetyNet].join('\n');
-
-  return svgWithoutStyles;
-}
-
-ensureMermaidMeasureFontCss();
-
-function scheduleMermaidThemeRerender(): void {
-  if (mermaidThemeRerenderTimer) {
-    clearTimeout(mermaidThemeRerenderTimer);
-  }
-  mermaidThemeRerenderTimer = setTimeout(() => {
-    mermaidThemeRerenderTimer = undefined;
-    for (const rerender of mermaidRerenderCallbacks) {
-      rerender();
-    }
-  }, MERMAID_THEME_RERENDER_DEBOUNCE_MS);
-}
-
-registerMermaidThemeRuntime({
-  initialize: (config: MermaidThemeConfig) => {
-    latestMermaidThemeConfig = config;
-    if (mermaidInstance) {
-      applyMermaidThemeToInstance(mermaidInstance, config);
-    }
-  },
-  scheduleRerender: scheduleMermaidThemeRerender,
-});
 
 interface TipTapDoc {
   type: string;
@@ -1478,602 +1132,6 @@ function prepareDocForEditor(doc: TipTapDoc): JSONContent {
     return raw;
   });
   return { type: 'doc', content: content as JSONContent[] };
-}
-
-function sanitizePlantUmlSvg(svg: string): string {
-  return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    ADD_TAGS: ['foreignObject'],
-    ADD_ATTR: ['xmlns'],
-    FORBID_TAGS: ['form', 'input', 'textarea', 'button', 'select', 'option'],
-    HTML_INTEGRATION_POINTS: { foreignobject: true },
-  });
-}
-
-type SvgBounds = { minX: number; minY: number; maxX: number; maxY: number };
-
-/**
- * Text horizontal/vertical extent — getBBox plus getComputedTextLength.
- * text-anchor middle/end can under-report left extent via getBBox alone (AD-003).
- */
-function getSvgTextExtent(
-  el: SVGGraphicsElement,
-): { left: number; right: number; top: number; bottom: number } | null {
-  if (typeof el.getBBox !== 'function') {
-    return null;
-  }
-  try {
-    const tb = el.getBBox();
-    let left = tb.x;
-    let right = tb.x + tb.width;
-    const top = tb.y;
-    const bottom = tb.y + tb.height;
-
-    const textEl = el as SVGTextContentElement;
-    if (typeof textEl.getComputedTextLength === 'function') {
-      const textLen = textEl.getComputedTextLength();
-      if (Number.isFinite(textLen) && textLen > 0) {
-        let anchor =
-          el.getAttribute('text-anchor') ||
-          (typeof getComputedStyle === 'function'
-            ? getComputedStyle(el).getPropertyValue('text-anchor')
-            : '') ||
-          'start';
-        anchor = anchor.trim() || 'start';
-
-        let anchorX: number;
-        const xAttr = el.getAttribute('x');
-        const xNum = xAttr !== null && xAttr !== '' ? Number(xAttr) : NaN;
-        if (Number.isFinite(xNum)) {
-          anchorX = xNum;
-        } else if (anchor === 'middle') {
-          anchorX = tb.x + tb.width / 2;
-        } else if (anchor === 'end') {
-          anchorX = tb.x + tb.width;
-        } else {
-          anchorX = tb.x;
-        }
-
-        if (anchor === 'middle') {
-          left = Math.min(left, anchorX - textLen / 2);
-          right = Math.max(right, anchorX + textLen / 2);
-        } else if (anchor === 'end') {
-          left = Math.min(left, anchorX - textLen);
-          right = Math.max(right, anchorX);
-        } else {
-          left = Math.min(left, anchorX);
-          right = Math.max(right, anchorX + textLen);
-        }
-      }
-    }
-
-    return { left, right, top, bottom };
-  } catch {
-    // getBBox / getComputedTextLength can throw for detached / display:none nodes
-    return null;
-  }
-}
-
-function expandBoundsForSvgText(el: SVGGraphicsElement, bounds: SvgBounds): void {
-  const extent = getSvgTextExtent(el);
-  if (extent) {
-    bounds.minX = Math.min(bounds.minX, extent.left);
-    bounds.minY = Math.min(bounds.minY, extent.top);
-    bounds.maxX = Math.max(bounds.maxX, extent.right);
-    bounds.maxY = Math.max(bounds.maxY, extent.bottom);
-  }
-  el.querySelectorAll('tspan').forEach((tspan) => {
-    const tExtent = getSvgTextExtent(tspan as SVGGraphicsElement);
-    if (tExtent) {
-      bounds.minX = Math.min(bounds.minX, tExtent.left);
-      bounds.minY = Math.min(bounds.minY, tExtent.top);
-      bounds.maxX = Math.max(bounds.maxX, tExtent.right);
-      bounds.maxY = Math.max(bounds.maxY, tExtent.bottom);
-    }
-  });
-}
-
-function expandBoundsFromBBox(el: SVGGraphicsElement, bounds: SvgBounds): boolean {
-  if (typeof el.getBBox !== 'function') {
-    return false;
-  }
-  try {
-    const b = el.getBBox();
-    if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) {
-      return false;
-    }
-    if (!(b.width > 0 || b.height > 0)) {
-      return false;
-    }
-    bounds.minX = Math.min(bounds.minX, b.x);
-    bounds.minY = Math.min(bounds.minY, b.y);
-    bounds.maxX = Math.max(bounds.maxX, b.x + b.width);
-    bounds.maxY = Math.max(bounds.maxY, b.y + b.height);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Prefer Mermaid `.titleText`; else title-like text above diagram content (not node labels).
- */
-function findMermaidTitleElements(svgRoot: SVGSVGElement): SVGGraphicsElement[] {
-  const byClass = Array.from(
-    svgRoot.querySelectorAll(
-      '.titleText, g.title > text, text.title, .diagramTitle, g.diagramTitle > text, text.diagramTitle',
-    ),
-  ) as SVGGraphicsElement[];
-  if (byClass.length > 0) {
-    return byClass;
-  }
-
-  const shapeBounds: SvgBounds = {
-    minX: Infinity,
-    minY: Infinity,
-    maxX: -Infinity,
-    maxY: -Infinity,
-  };
-  let hasShapes = false;
-  svgRoot
-    .querySelectorAll('path, rect, circle, ellipse, polygon, polyline, line, foreignObject')
-    .forEach((node) => {
-      if (expandBoundsFromBBox(node as SVGGraphicsElement, shapeBounds)) {
-        hasShapes = true;
-      }
-    });
-  if (!hasShapes) {
-    return [];
-  }
-
-  const above: { el: SVGGraphicsElement; top: number }[] = [];
-  svgRoot.querySelectorAll('text').forEach((node) => {
-    const el = node as SVGGraphicsElement;
-    const extent = getSvgTextExtent(el);
-    if (!extent) {
-      return;
-    }
-    // Title sits above diagram content; node labels overlap the shape band
-    if (extent.bottom <= shapeBounds.minY + 2) {
-      above.push({ el, top: extent.top });
-    }
-  });
-  if (above.length === 0) {
-    return [];
-  }
-  above.sort((a, b) => a.top - b.top);
-  const topY = above[0].top;
-  // Only the topmost band (diagram title), not every label above a subgraph
-  return above.filter((item) => item.top <= topY + 4).map((item) => item.el);
-}
-
-function computeDiagramContentBounds(
-  svgRoot: SVGSVGElement,
-  titleEls: SVGGraphicsElement[],
-): SvgBounds | null {
-  const titleSet = new Set<Element>(titleEls);
-  const bounds: SvgBounds = {
-    minX: Infinity,
-    minY: Infinity,
-    maxX: -Infinity,
-    maxY: -Infinity,
-  };
-  let found = false;
-
-  const isUnderTitle = (node: Element): boolean => {
-    for (const title of titleEls) {
-      if (title === node || title.contains(node)) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  svgRoot
-    .querySelectorAll(
-      'path, rect, circle, ellipse, polygon, polyline, line, foreignObject, text, .label, .node',
-    )
-    .forEach((node) => {
-      if (titleSet.has(node) || isUnderTitle(node)) {
-        return;
-      }
-      const el = node as SVGGraphicsElement;
-      if (el.tagName.toLowerCase() === 'text') {
-        const extent = getSvgTextExtent(el);
-        if (!extent) {
-          return;
-        }
-        bounds.minX = Math.min(bounds.minX, extent.left);
-        bounds.minY = Math.min(bounds.minY, extent.top);
-        bounds.maxX = Math.max(bounds.maxX, extent.right);
-        bounds.maxY = Math.max(bounds.maxY, extent.bottom);
-        found = true;
-        return;
-      }
-      if (expandBoundsFromBBox(el, bounds)) {
-        found = true;
-      }
-    });
-
-  return found ? bounds : null;
-}
-
-/** Shift title right via x (respects text-anchor) or transform translate. */
-function shiftSvgTextByX(el: SVGGraphicsElement, deltaX: number): void {
-  if (!(deltaX > 0) || !Number.isFinite(deltaX)) {
-    return;
-  }
-  if (el.getAttribute('data-title-aligned') === 'true') {
-    return;
-  }
-  el.setAttribute('data-title-aligned', 'true');
-
-  const xAttr = el.getAttribute('x');
-  const xNum = xAttr !== null && xAttr !== '' ? Number(xAttr) : NaN;
-  if (Number.isFinite(xNum)) {
-    el.setAttribute('x', String(xNum + deltaX));
-  } else {
-    const existing = el.getAttribute('transform')?.trim() ?? '';
-    el.setAttribute(
-      'transform',
-      existing ? `translate(${deltaX},0) ${existing}` : `translate(${deltaX},0)`,
-    );
-  }
-
-  el.querySelectorAll('tspan').forEach((tspan) => {
-    const tx = tspan.getAttribute('x');
-    if (tx === null || tx === '') {
-      return;
-    }
-    const n = Number(tx);
-    if (Number.isFinite(n)) {
-      tspan.setAttribute('x', String(n + deltaX));
-    }
-  });
-}
-
-/**
- * If title hangs left of diagram content, shift it right so title left >= diagram left.
- * Prefer position shift over only growing left viewBox pad (zoom clip of leading glyphs).
- */
-function alignMermaidTitleToDiagram(svgRoot: SVGSVGElement): SVGGraphicsElement[] {
-  const titles = findMermaidTitleElements(svgRoot);
-  if (titles.length === 0) {
-    return titles;
-  }
-  const content = computeDiagramContentBounds(svgRoot, titles);
-  if (!content || !Number.isFinite(content.minX)) {
-    return titles;
-  }
-
-  for (const title of titles) {
-    const extent = getSvgTextExtent(title);
-    if (!extent) {
-      continue;
-    }
-    const deltaX = content.minX - extent.left;
-    if (deltaX > 0.5) {
-      shiftSvgTextByX(title, deltaX);
-    }
-  }
-  return titles;
-}
-
-/**
- * Expand SVG viewBox / overflow so Mermaid title text is fully visible (AD-003).
- * Aligns title so it does not hang left of diagram content, then pads viewBox.
- * Display-layer only — does not touch Document / serialize.
- */
-function ensureTitleVisible(svgRoot: SVGSVGElement): void {
-  if (svgRoot.getAttribute('data-viewbox-adjusted') === 'true') {
-    return;
-  }
-  try {
-    svgRoot.style.overflow = 'visible';
-    const titles = alignMermaidTitleToDiagram(svgRoot);
-
-    const bbox = svgRoot.getBBox();
-    if (!Number.isFinite(bbox.width) || !Number.isFinite(bbox.height) || bbox.width <= 0) {
-      return;
-    }
-    const bounds: SvgBounds = {
-      minX: bbox.x,
-      minY: bbox.y,
-      maxX: bbox.x + bbox.width,
-      maxY: bbox.y + bbox.height,
-    };
-    // Include title / titleText nodes that may sit above the diagram bbox
-    if (titles.length > 0) {
-      titles.forEach((node) => expandBoundsForSvgText(node, bounds));
-    } else {
-      svgRoot.querySelectorAll('text, .titleText').forEach((node) => {
-        expandBoundsForSvgText(node as SVGGraphicsElement, bounds);
-      });
-    }
-    // Also union transformed <g>, <foreignObject>, and shape elements into svgRoot coordinates
-    // so Mermaid diagrams with translated/scaled labels or edges are never clipped.
-    const rootCtm = typeof svgRoot.getScreenCTM === 'function' ? svgRoot.getScreenCTM() : null;
-    if (rootCtm) {
-      try {
-        const invRootCtm = rootCtm.inverse();
-        svgRoot
-          .querySelectorAll('g, foreignObject, path, rect, circle, ellipse, polygon')
-          .forEach((node) => {
-            const el = node as SVGGraphicsElement;
-            if (typeof el.getBBox !== 'function' || typeof el.getScreenCTM !== 'function') {
-              return;
-            }
-            const elCtm = el.getScreenCTM();
-            if (!elCtm) {
-              return;
-            }
-            const b = el.getBBox();
-            if (!Number.isFinite(b.x) || !Number.isFinite(b.y) || !(b.width > 0 || b.height > 0)) {
-              return;
-            }
-            const m = invRootCtm.multiply(elCtm);
-            const corners = [
-              [b.x, b.y],
-              [b.x + b.width, b.y],
-              [b.x, b.y + b.height],
-              [b.x + b.width, b.y + b.height],
-            ];
-            for (const [cx, cy] of corners) {
-              const rx = m.a * cx + m.c * cy + m.e;
-              const ry = m.b * cx + m.d * cy + m.f;
-              if (Number.isFinite(rx) && Number.isFinite(ry)) {
-                bounds.minX = Math.min(bounds.minX, rx);
-                bounds.minY = Math.min(bounds.minY, ry);
-                bounds.maxX = Math.max(bounds.maxX, rx);
-                bounds.maxY = Math.max(bounds.maxY, ry);
-              }
-            }
-          });
-      } catch {
-        // Ignore if matrix is non-invertible (e.g. hidden element)
-      }
-    }
-    const padY = MERMAID_TITLE_VIEWBOX_PAD;
-    const padX = MERMAID_TITLE_VIEWBOX_PAD_X;
-    const vbX = bounds.minX - padX;
-    const vbY = bounds.minY - padY;
-    const vbW = Math.max(1, bounds.maxX - bounds.minX + padX * 2);
-    const vbH = Math.max(1, bounds.maxY - bounds.minY + padY * 2);
-    svgRoot.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
-    svgRoot.setAttribute('data-viewbox-adjusted', 'true');
-    // Keep width/height consistent with padded viewBox so fit math stays correct
-    if (!svgRoot.getAttribute('width') || svgRoot.getAttribute('width') === '100%') {
-      svgRoot.setAttribute('width', String(vbW));
-    }
-    if (!svgRoot.getAttribute('height') || svgRoot.getAttribute('height') === '100%') {
-      svgRoot.setAttribute('height', String(vbH));
-    }
-  } catch {
-    // SVG not in DOM yet or getBBox unavailable — overflow:visible CSS still helps
-    svgRoot.style.overflow = 'visible';
-  }
-}
-
-function clampMermaidViewportScale(scale: number): number {
-  return Math.min(MERMAID_VIEWPORT_MAX_SCALE, Math.max(MERMAID_VIEWPORT_MIN_SCALE, scale));
-}
-
-function applyViewportZoom(
-  canvas: HTMLElement,
-  scale: number,
-  panX: number = 0,
-  panY: number = 0,
-): void {
-  if (panX !== 0 || panY !== 0) {
-    canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-  } else {
-    canvas.style.transform = `scale(${scale})`;
-  }
-}
-
-function getDiagramNaturalDimensions(preview: HTMLElement): {
-  naturalW: number;
-  naturalH: number;
-} {
-  const svg = preview.querySelector('svg');
-  if (!svg) {
-    return { naturalW: 1, naturalH: 1 };
-  }
-  const vb = (svg as SVGSVGElement).viewBox?.baseVal;
-  const naturalW =
-    (vb && vb.width > 0 ? vb.width : 0) ||
-    (svg as SVGSVGElement).width?.baseVal?.value ||
-    svg.getBoundingClientRect().width ||
-    1;
-  const naturalH =
-    (vb && vb.height > 0 ? vb.height : 0) ||
-    (svg as SVGSVGElement).height?.baseVal?.value ||
-    svg.getBoundingClientRect().height ||
-    1;
-  return { naturalW, naturalH };
-}
-
-/**
- * Keep scaled diagram inside the viewport frame bounds, preventing left/top clipping on zoom.
- */
-function getClampedPanOffsets(
-  viewport: HTMLElement,
-  preview: HTMLElement,
-  scale: number,
-  currentPanX: number,
-  currentPanY: number,
-  alignToStart: boolean = false,
-): { x: number; y: number } {
-  const { naturalW, naturalH } = getDiagramNaturalDimensions(preview);
-  const frameW = Math.max(1, viewport.clientWidth - 24);
-  const frameH = Math.max(1, viewport.clientHeight - 16);
-  const scaledW = naturalW * scale;
-  const scaledH = naturalH * scale;
-
-  let x = currentPanX;
-  let y = currentPanY;
-
-  if (scaledW > frameW) {
-    const overflowX = (scaledW - frameW) / 2;
-    if (alignToStart) {
-      x = overflowX;
-    } else {
-      x = Math.max(-overflowX, Math.min(overflowX, x));
-    }
-  } else {
-    x = 0;
-  }
-
-  if (scaledH > frameH) {
-    const overflowY = (scaledH - frameH) / 2;
-    if (alignToStart) {
-      y = overflowY;
-    } else {
-      y = Math.max(-overflowY, Math.min(overflowY, y));
-    }
-  } else {
-    y = 0;
-  }
-
-  return { x, y };
-}
-
-/**
- * After natural scale 1 / Fit contain: center axes where the diagram is smaller
- * than the frame (flex CSS); when layout overflows, scroll to mid so
- * transform-origin center aligns with the viewport. Clears pan offsets.
- */
-function centerOnSmallerAxes(viewport: HTMLElement): void {
-  const frameW = Math.max(1, viewport.clientWidth);
-  const frameH = Math.max(1, viewport.clientHeight);
-  viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - frameW) / 2);
-  viewport.scrollTop = Math.max(0, (viewport.scrollHeight - frameH) / 2);
-}
-
-/**
- * Fit diagram SVG into the mermaid-viewport frame (contain).
- * Scale may be greater than 1 so a diagram smaller than the frame grows to touch
- * the limiting edges. The other axis stays centered; all four edges meet only
- * when the diagram and frame share an aspect ratio.
- */
-function fitToViewport(viewport: HTMLElement, canvas: HTMLElement, preview: HTMLElement): number {
-  const svg = preview.querySelector('svg');
-  if (!svg) {
-    applyViewportZoom(canvas, 1);
-    centerOnSmallerAxes(viewport);
-    return 1;
-  }
-  if (viewport.clientWidth <= 16 || viewport.clientHeight <= 16) {
-    return 1;
-  }
-  // Reset transform to measure natural size
-  applyViewportZoom(canvas, 1);
-  const frameW = Math.max(1, viewport.clientWidth - 8);
-  const frameH = Math.max(1, viewport.clientHeight - 8);
-  const { naturalW, naturalH } = getDiagramNaturalDimensions(preview);
-  const scale = clampMermaidViewportScale(
-    Math.min(frameW / Math.max(1, naturalW), frameH / Math.max(1, naturalH)),
-  );
-  applyViewportZoom(canvas, scale);
-  centerOnSmallerAxes(viewport);
-  return scale;
-}
-
-function createMermaidViewportToolbar(): {
-  toolbar: HTMLElement;
-  zoomInBtn: HTMLButtonElement;
-  zoomOutBtn: HTMLButtonElement;
-  fitBtn: HTMLButtonElement;
-} {
-  const toolbar = document.createElement('div');
-  toolbar.classList.add('mermaid-viewport-toolbar');
-  toolbar.setAttribute('contenteditable', 'false');
-  // Native <button aria-label="…"> for keyboard reachability (AD-011 / TC-007)
-  toolbar.innerHTML = [
-    '<button type="button" aria-label="Zoom out">−</button>',
-    '<button type="button" aria-label="Zoom in">+</button>',
-    '<button type="button" aria-label="Fit">Fit</button>',
-  ].join('');
-
-  const buttons = toolbar.querySelectorAll('button');
-  const zoomOutBtn = buttons[0] as HTMLButtonElement;
-  const zoomInBtn = buttons[1] as HTMLButtonElement;
-  const fitBtn = buttons[2] as HTMLButtonElement;
-  return { toolbar, zoomInBtn, zoomOutBtn, fitBtn };
-}
-
-/**
- * Spec Gap RK-004 resolution: pan starts with primary-button drag inside
- * `.mermaid-viewport`, adjusting native scrollLeft/scrollTop or callback delta. No modifier key
- * or middle-button is required. Source text lives outside the frame so Preview
- * RO selection conflicts are avoided. Viewport ops never post Document edits.
- */
-function attachMermaidViewportPan(
-  viewport: HTMLElement,
-  onPan: (dx: number, dy: number) => void,
-): () => void {
-  let isPanning = false;
-  let lastX = 0;
-  let lastY = 0;
-  let activePointerId: number | null = null;
-
-  const onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('button')) {
-      return;
-    }
-    isPanning = true;
-    activePointerId = event.pointerId;
-    lastX = event.clientX;
-    lastY = event.clientY;
-    viewport.classList.add('is-panning');
-    try {
-      viewport.setPointerCapture(event.pointerId);
-    } catch {
-      // Ignore if pointer capture is unavailable (e.g. synthetic events)
-    }
-    event.preventDefault();
-  };
-
-  const onPointerMove = (event: PointerEvent): void => {
-    if (!isPanning || activePointerId !== event.pointerId) {
-      return;
-    }
-    const dx = event.clientX - lastX;
-    const dy = event.clientY - lastY;
-    lastX = event.clientX;
-    lastY = event.clientY;
-    onPan(dx, dy);
-  };
-
-  const endPan = (event: PointerEvent): void => {
-    if (!isPanning || activePointerId !== event.pointerId) {
-      return;
-    }
-    isPanning = false;
-    activePointerId = null;
-    viewport.classList.remove('is-panning');
-    try {
-      viewport.releasePointerCapture(event.pointerId);
-    } catch {
-      // already released
-    }
-  };
-
-  viewport.addEventListener('pointerdown', onPointerDown);
-  viewport.addEventListener('pointermove', onPointerMove);
-  viewport.addEventListener('pointerup', endPan);
-  viewport.addEventListener('pointercancel', endPan);
-
-  return () => {
-    viewport.removeEventListener('pointerdown', onPointerDown);
-    viewport.removeEventListener('pointermove', onPointerMove);
-    viewport.removeEventListener('pointerup', endPan);
-    viewport.removeEventListener('pointercancel', endPan);
-  };
 }
 
 function getEditorExtensions() {

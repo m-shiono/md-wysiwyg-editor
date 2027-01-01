@@ -1,5 +1,5 @@
+import { readRepoFile } from '../../helpers/test-utils';
 import * as assert from 'assert';
-import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { MarkdownDocument } from '../../../providers/markdown-document';
@@ -24,7 +24,7 @@ function makeCancellationToken(): vscode.CancellationToken {
 }
 
 function readMediaEditorSource(): string {
-  return fs.readFileSync(path.resolve(process.cwd(), 'media/editor.ts'), 'utf8');
+  return readRepoFile('media/editor.ts');
 }
 
 function sleep(ms: number): Promise<void> {
