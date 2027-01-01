@@ -35,8 +35,9 @@ import {
 import type {
   EditorMode,
   EditorSelectionSnapshot,
-  WebviewOutboundMessage,
+  WebviewInboundMessage,
 } from '../src/webviews/messages';
+import { describeMessage, isWebviewOutboundMessage } from '../src/webviews/message-guards';
 import {
   applyImageSizePreset,
   toggleImageAlign,
@@ -152,7 +153,7 @@ const RichImage = Image.extend({
 });
 
 declare function acquireVsCodeApi(): {
-  postMessage(message: unknown): void;
+  postMessage(message: WebviewInboundMessage): void;
   getState(): unknown;
   setState(state: unknown): void;
 };
@@ -6347,10 +6348,11 @@ function setRawParseBanner(failed: boolean, message?: string): void {
 
 window.addEventListener('message', (event) => {
   const raw = event.data as unknown;
-  if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
+  if (!isWebviewOutboundMessage(raw)) {
+    console.warn(`Ignored an invalid host message (${describeMessage(raw)})`);
     return;
   }
-  const message = raw as WebviewOutboundMessage;
+  const message = raw;
   switch (message.type) {
     case 'init': {
       readonly = message.readonly;

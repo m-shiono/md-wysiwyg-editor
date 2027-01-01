@@ -61,6 +61,7 @@ import type {
   WebviewInboundMessage,
   WebviewOutboundMessage,
 } from '../webviews/messages';
+import { describeMessage, isWebviewInboundMessage } from '../webviews/message-guards';
 import { showNativeMarkdownPreview } from '../commands/native-markdown-preview';
 import { setMarkdownEditorProvider } from '../utils/extension-hooks';
 import {
@@ -278,14 +279,11 @@ export class MarkdownEditorProvider implements vscode.CustomEditorProvider<Markd
     // Init only after webview posts `ready` — messages sent before the script
     // loads are dropped by VS Code.
     const receiveSub = webviewPanel.webview.onDidReceiveMessage((raw: unknown) => {
-      if (
-        raw === null ||
-        typeof raw !== 'object' ||
-        typeof (raw as { type?: unknown }).type !== 'string'
-      ) {
+      if (!isWebviewInboundMessage(raw)) {
+        logWarn(`Ignored an invalid webview message (${describeMessage(raw)})`);
         return;
       }
-      const message = raw as WebviewInboundMessage;
+      const message = raw;
       void this.dispatchInboundMessage(document, webviewPanel, message).catch((err) => {
         logError(`Unhandled webview message error (${message.type})`, err);
       });
