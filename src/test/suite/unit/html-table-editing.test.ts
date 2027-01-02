@@ -154,6 +154,21 @@ suite('editing a kept HTML table', () => {
     }
   });
 
+  test('toolbar commands do nothing while the caret is in a kept table', async () => {
+    const harness = boot();
+    try {
+      const window = harness.window as unknown as {
+        getSelection(): { collapse(node: unknown, offset: number): void };
+      };
+      const text = harness.document.querySelector('#editor b .html-table-text');
+      window.getSelection().collapse(text, 0);
+      harness.document.querySelector('#toolbar [data-cmd="horizontalRule"]')!.click();
+      assert.strictEqual(await saved(harness), markdown);
+    } finally {
+      harness.dispose();
+    }
+  });
+
   test('read-only mode stops editing', () => {
     const harness = boot();
     try {

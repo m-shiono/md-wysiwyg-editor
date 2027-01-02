@@ -1,3 +1,4 @@
+import { isSelectionInHtmlTable } from './html-table-view';
 import { Editor, type JSONContent } from '@tiptap/core';
 import Blockquote from '@tiptap/extension-blockquote';
 import Image from '@tiptap/extension-image';
@@ -1958,7 +1959,12 @@ function attachToolbarHandlers(): void {
   toolbar.dataset.bound = '1';
   toolbar.querySelectorAll('button[data-cmd]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (!session.editor || session.readonly || session.editorMode !== 'markdown') {
+      if (
+        !session.editor ||
+        session.readonly ||
+        session.editorMode !== 'markdown' ||
+        isSelectionInHtmlTable()
+      ) {
         return;
       }
       const cmd = btn.getAttribute('data-cmd');

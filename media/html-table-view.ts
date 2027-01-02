@@ -36,6 +36,16 @@ export interface HtmlTableViewHost {
   commit(source: string): void;
 }
 
+/**
+ * True while the selection is inside a table kept as source. Editor commands would
+ * act on the hidden editor selection instead, so they must not run then.
+ */
+export function isSelectionInHtmlTable(): boolean {
+  const node = window.getSelection()?.anchorNode;
+  const element = node instanceof Element ? node : node?.parentElement;
+  return !!element?.closest('.html-table-block');
+}
+
 export interface HtmlTableView {
   update(source: string, highlights: readonly FindHighlight[]): void;
 }

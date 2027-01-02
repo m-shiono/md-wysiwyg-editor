@@ -1,3 +1,4 @@
+import { isSelectionInHtmlTable } from './html-table-view';
 import { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import {
@@ -352,7 +353,7 @@ export function handleTableOperation(op: string): void {
     return;
   }
 
-  if (!session.editor || session.editorMode !== 'markdown') {
+  if (!session.editor || session.editorMode !== 'markdown' || isSelectionInHtmlTable()) {
     return;
   }
 
