@@ -66,6 +66,12 @@ jobs:
       - name: Integration tests
         run: xvfb-run -a npm run test:integration
 
+      - name: Integration tests (oldest supported VS Code)
+        env:
+          # package.json の engines.vscode の下限に合わせる
+          VSCODE_TEST_VERSION: '1.85.0'
+        run: xvfb-run -a npm run test:integration
+
       - name: Package VSIX
         env:
           SOURCEMAP: '0'
