@@ -5,7 +5,19 @@ import * as path from 'path';
  * リポジトリルート基準のファイルパスを解決してUTF-8テキストとして読み込む
  */
 export function readRepoFile(...parts: string[]): string {
-  return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
+  const relative = path.posix.join(...parts);
+  if (relative !== 'media/editor.ts') {
+    return fs.readFileSync(path.resolve(process.cwd(), relative), 'utf8');
+  }
+  // Webview の実装は editor.ts から分割したモジュールにもあるので、まとめて返す。
+  // 文字列を検査するテストは、振る舞いのテストに置き換えていく（doc/rules.md §3）。
+  const modules = fs
+    .readdirSync(path.resolve(process.cwd(), 'media'))
+    .filter((name) => /^mermaid-(runtime|title|viewport)\.ts$/.test(name))
+    .sort();
+  return ['editor.ts', ...modules]
+    .map((name) => fs.readFileSync(path.resolve(process.cwd(), 'media', name), 'utf8'))
+    .join('\n');
 }
 
 /**
