@@ -28,6 +28,12 @@ updates:
       # @typescript-eslint が TypeScript 7.x に対応したら、この ignore を削除すること。
       - dependency-name: "typescript"
         versions: [">=6.1.0"]
+      # mermaid 13 は API、ラベルの描画、既定テーマが変わるため移行作業が必要。移行するまでメジャー更新を除外する。
+      # @mermaid-js/layout-elk は mermaid の版に合わせる必要があるため一緒に除外する。移行するときに両方の ignore を削除すること。
+      - dependency-name: "mermaid"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@mermaid-js/layout-elk"
+        update-types: ["version-update:semver-major"]
       # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため ^1.85.0 に固定している。
       - dependency-name: "@types/vscode"
         versions: [">=1.86.0"]
