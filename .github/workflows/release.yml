@@ -1,42 +1,26 @@
 name: Release
 
-# 手動で実行し、版を決めてタグを付け、両マーケットプレイスに公開する。
-# main の package.json は更新しない。公開済みの版は v* タグが持つ。
-# 事前登録は doc/operations/operations.md の「マーケットプレイスへの公開」を参照。
+# main の package.json の版が上がった push を公開し、そのコミットにタグを付ける。
+# 版上げの PR は release-pr.yml で作る。事前登録は doc/operations/operations.md を参照。
 # ファイル名と environment 名は、両マーケットプレイスの Trusted Publishing の登録と一致させる。
 
 on:
-  workflow_dispatch:
-    inputs:
-      bump:
-        description: 'Version bump'
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-        default: patch
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
 
 permissions:
   contents: read
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 jobs:
-  prepare:
-    name: Decide version
+  detect:
+    name: Detect version bump
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Require main
-        if: github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Run this workflow from main."
-          exit 1
-
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,28 +36,27 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Decide version
+      - name: Compare versions
         id: version
         env:
-          BUMP: ${{ inputs.bump }}
+          BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           npx --no -- tsc
-          version="$(git tag --list 'v*' | node out/utils/releaseVersionCli.js "$BUMP")"
+          previous="$(git show "${BEFORE}:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          version="$(node out/utils/releaseVersionCli.js released "$previous")"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "## Release ${version}" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
-    needs: prepare
+    needs: detect
+    if: needs.detect.outputs.version != ''
     uses: ./.github/workflows/package-vsix.yml
-    with:
-      version: ${{ needs.prepare.outputs.version }}
 
   # 公開の前にタグを付け、失敗しても同じ版番号が別の内容に使われないようにする。
   tag:
     name: Tag
-    needs: [prepare, build]
+    needs: [detect, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -81,7 +64,7 @@ jobs:
       - name: Create tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.prepare.outputs.version }}
+          TAG: v${{ needs.detect.outputs.version }}
         run: gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${TAG}" -f "sha=${GITHUB_SHA}"
 
   # 公開先ごとにジョブを分け、片方だけ失敗したときは「Re-run failed jobs」でやり直せるようにする。
@@ -161,7 +144,7 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [prepare, publish-vscode, publish-openvsx]
+    needs: [detect, publish-vscode, publish-openvsx]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -170,7 +153,7 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.prepare.outputs.version }}
+          TAG: v${{ needs.detect.outputs.version }}
         run: |
           set -euo pipefail
           id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \

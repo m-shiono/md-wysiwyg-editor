@@ -1,0 +1,78 @@
+name: Release PR
+
+# 手動で実行し、package.json の版を上げる PR を作る。その PR をマージすると release.yml が公開する。
+# 事前の設定は doc/operations/operations.md の「マーケットプレイスへの公開」を参照。
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    name: Open version bump PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 版上げのブランチを push するので資格情報を残す
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          npx --no -- tsc
+          version="$(node out/utils/releaseVersionCli.js next "$BUMP")"
+          branch="release/v${version}"
+          npm version "$version" --no-git-tag-version
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git commit -m "chore: release v${version}" package.json package-lock.json
+          git push --force origin "$branch"
+          url="$(gh pr list --head "$branch" --base main --json url --jq '.[0].url // ""')"
+          if [ -z "$url" ]; then
+            url="$(gh pr create --base main --head "$branch" --title "chore: release v${version}" \
+              --body "マージすると v${version} を VS Code Marketplace と Open VSX に公開します。CI が承認待ちの場合は **Approve workflows to run** を押してください。")"
+          fi
+          {
+            echo "## Release v${version}"
+            echo ""
+            echo "${url}"
+          } >> "$GITHUB_STEP_SUMMARY"

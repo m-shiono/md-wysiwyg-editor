@@ -1,6 +1,6 @@
 /**
- * 公開する版番号の決定。`.github/workflows/release.yml` から呼ぶ。
- * main の package.json は公開のたびには更新しないので、公開済みの版は `v*` タグが持つ。
+ * 公開する版番号の判定。`.github/workflows/release-pr.yml` と `release.yml` から呼ぶ。
+ * 版は main の package.json が持ち、版が上がった push を公開する。
  */
 export const BUMPS = ['patch', 'minor', 'major'] as const;
 export type Bump = (typeof BUMPS)[number];
@@ -22,19 +22,16 @@ export function isBump(value: string): value is Bump {
   return (BUMPS as readonly string[]).includes(value);
 }
 
-/** package.json の版と `vX.Y.Z` タグの大きい方を基準に、次の版を返す。他の形のタグは無視する。 */
-export function nextVersion(packageVersion: string, tags: readonly string[], bump: Bump): string {
-  let base = parse(packageVersion);
-  if (!base) {
-    throw new Error(`package.json の version が X.Y.Z の形ではありません: ${packageVersion}`);
+function parseOrThrow(text: string): Version {
+  const version = parse(text);
+  if (!version) {
+    throw new Error(`package.json の version が X.Y.Z の形ではありません: ${text}`);
   }
-  for (const tag of tags) {
-    const version = tag.startsWith('v') ? parse(tag.slice(1)) : undefined;
-    if (version && compare(version, base) > 0) {
-      base = version;
-    }
-  }
-  const [major, minor, patch] = base;
+  return version;
+}
+
+export function nextVersion(current: string, bump: Bump): string {
+  const [major, minor, patch] = parseOrThrow(current);
   switch (bump) {
     case 'patch':
       return `${major}.${minor}.${patch + 1}`;
@@ -43,4 +40,8 @@ export function nextVersion(packageVersion: string, tags: readonly string[], bum
     case 'major':
       return `${major + 1}.0.0`;
   }
+}
+
+export function isNewerVersion(previous: string, current: string): boolean {
+  return compare(parseOrThrow(current), parseOrThrow(previous)) > 0;
 }
