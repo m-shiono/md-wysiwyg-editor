@@ -34,9 +34,9 @@ async function main(): Promise<void> {
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
-      // Prefer a recent Stable that runs on current macOS; 1.85.x Electron may fail to launch.
-      // CI also sets VSCODE_TEST_VERSION to the oldest version that engines.vscode allows.
-      version: process.env.VSCODE_TEST_VERSION || '1.97.2',
+      // A recent Stable by default. CI also sets VSCODE_TEST_VERSION to the oldest
+      // version that engines.vscode allows.
+      version: process.env.VSCODE_TEST_VERSION || '1.145.0',
       launchArgs: ['--disable-extensions'],
     });
   } catch (err) {

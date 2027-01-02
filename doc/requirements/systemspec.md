@@ -79,7 +79,7 @@ AD-* の HOW 境界・レイヤ方針の正本は [architecture.md](../design/ar
 
 ### Preconditions
 
-- VS Code が `engines.vscode`（`^1.85.0`）を満たすこと。拡張が使用するすべての `vscode` API は `@types/vscode: ^1.85.0` 互換範囲に限定し、1.86+ 限定 API を使用しないこと（AD-001 / AD-007）
+- VS Code が `engines.vscode`（`^1.101.0`）を満たすこと。拡張が使用するすべての `vscode` API は `@types/vscode: 1.101.0` 互換範囲に限定し、1.102+ 限定 API を使用しないこと（AD-001 / AD-007）
 - 対象 URI が対応スキーム（`file`, `untitled`, `vscode-remote`）であること（`package.json` の `customEditors.selector` で明示的に制限）
 - Source Control（Git 差分など `git:` スキーム）は、`contributes.configurationDefaults`（`workbench.diffEditorAssociations` および `workbench.editorAssociations`）およびセレクタ制限により、VS Code 標準のテキスト Diff Editor（Monaco Diff Editor）へ自動フォールバックさせること（AD-001 / AD-002 / UD-001）
 - Webview でスクリプト有効化が許可されること
@@ -1841,7 +1841,7 @@ Git 管理下で技術ドキュメントを編集するチーム向けの Tier 1
 
 ### Inputs & Types
 
-新規追加する VS Code 設定（全 11 項目、`scope: "resource"`、新規 npm 依存ゼロ、`engines.vscode: ^1.85.0` 維持）:
+新規追加する VS Code 設定（全 11 項目、`scope: "resource"`、新規 npm 依存ゼロ、`engines.vscode: ^1.101.0` 維持）:
 
 | 設定キー | 型 / 値域 | 必須 | 既定値 | 備考 / 影響節 |
 |---|---|---|---|---|
@@ -1877,7 +1877,7 @@ Git 管理下で技術ドキュメントを編集するチーム向けの Tier 1
 
 ### Preconditions
 
-- 既存 `engines.vscode: ^1.85.0`、Webview CSP（`'unsafe-inline'` 不使用、nonce 維持、DOM インライン `style` 禁止）、新規 npm 依存ゼロを厳守すること
+- 既存 `engines.vscode: ^1.101.0`、Webview CSP（`'unsafe-inline'` 不使用、nonce 維持、DOM インライン `style` 禁止）、新規 npm 依存ゼロを厳守すること
 - 既存 `src/test/helpers/pbt.ts` / `src/test/suite/unit/properties.test.ts` を再利用すること（`properties.test.ts:521-541` の stateful ラン間状態リセット漏れを先に是正すること — RK-046）
 
 ### Behavior

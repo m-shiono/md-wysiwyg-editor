@@ -22,7 +22,7 @@ updates:
       # marp-core が katex 0.19 に対応したら、この ignore を削除すること。
       - dependency-name: "katex"
         versions: [">=0.19.0"]
-      # 拡張の実行環境は VS Code 内蔵の Node (engines.vscode は ^1.85.0) で、CI の Node より古いため
+      # 拡張の実行環境は VS Code 内蔵の Node (engines.vscode は ^1.101.0) で、CI の Node より古いため
       # Node 23 以降の型定義を除外してランタイム外の API 利用を検知できるようにする。
       - dependency-name: "@types/node"
         versions: [">=23.0.0"]
@@ -37,11 +37,12 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@mermaid-js/layout-elk"
         update-types: ["version-update:semver-major"]
-      # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため ^1.85.0 に固定している。
+      # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため 1.101.0 に固定している。
       - dependency-name: "@types/vscode"
-        versions: [">=1.86.0"]
+        versions: [">=1.102.0"]
       # Mocha 12 以降は ESM 専用化（Node ^20.19.0 || >=22.12.0 必須）されており、
-      # 統合テスト（src/test/runTest.ts: VS Code 1.97.2 Electron 拡張ホスト）で ERR_REQUIRE_ESM となるため除外する。
+      # 拡張ホスト上の統合テストで ERR_REQUIRE_ESM となったため除外している。VS Code 1.101 以降の Node では
+      # require(esm) が使えるので解消する可能性があるが、未確認。
       - dependency-name: "mocha"
         versions: [">=12.0.0"]
   # ワークフローの action はコミット SHA で固定しているため、更新は Dependabot に任せる
