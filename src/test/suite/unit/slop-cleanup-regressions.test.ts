@@ -44,6 +44,7 @@ import {
 import { MarkdownDocument } from '../../../providers/markdown-document';
 import { MarkdownEditorProvider } from '../../../providers/markdown-editor-provider';
 import { bootEditorWebviewInJsdom, mountJsdomGlobals } from '../../helpers/webview-jsdom-harness';
+import { waitFor } from '../../helpers/test-utils';
 
 type VscodeTestShim = typeof vscode & {
   setMockFile: (uri: vscode.Uri, content: string) => void;
@@ -639,11 +640,9 @@ suite('slop-cleanup-regressions', () => {
         value: { types: ['Files'], files: [fakeFile] },
       });
       harness.window.dispatchEvent(dropEv);
-      await new Promise((r) => setTimeout(r, 30));
-      assert.ok(
-        harness.postedMessages.some((m) => m.type === 'pasteImage'),
-        'Image drop in Raw mode must emit pasteImage',
-      );
+      // The drop handler reads the file asynchronously, so wait for the message
+      // itself: a fixed delay is not always enough on a busy CI runner.
+      await waitFor(() => harness.postedMessages.some((m) => m.type === 'pasteImage'));
     } finally {
       harness.dispose();
     }
