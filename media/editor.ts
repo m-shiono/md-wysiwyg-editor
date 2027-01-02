@@ -434,6 +434,11 @@ function setModeUi(mode: EditorMode): void {
   session.editor?.view?.dom.querySelectorAll<HTMLElement>('.frontmatter-yaml').forEach((code) => {
     code.contentEditable = !session.readonly && mode === 'markdown' ? 'true' : 'false';
   });
+  session.editor?.view?.dom
+    .querySelectorAll<HTMLElement>('.html-table-block:not(.html-table-readonly) .html-table-text')
+    .forEach((text) => {
+      text.contentEditable = !session.readonly && mode === 'markdown' ? 'true' : 'false';
+    });
   if (rawEl) {
     rawEl.readOnly = !canEdit || mode !== 'raw';
   }
@@ -535,7 +540,8 @@ function getSelectedText(): string {
   return '';
 }
 
-const FIND_SHORTCUT_EXCLUDE_SELECTOR = '#link-input-bar input, #image-popover input';
+const FIND_SHORTCUT_EXCLUDE_SELECTOR =
+  '#link-input-bar input, #image-popover input, .html-table-part-editor textarea';
 
 function isShortcutInEditorScope(event: KeyboardEvent): boolean {
   if (isImageLightboxOpen()) {

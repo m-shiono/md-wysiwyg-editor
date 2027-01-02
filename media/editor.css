@@ -777,6 +777,52 @@ body[data-readonly='true'] #link-input-bar {
   contain: paint;
 }
 
+#editor .ProseMirror .html-table-text {
+  white-space: pre-wrap;
+}
+
+#editor .ProseMirror .html-table-text:empty {
+  display: inline-block;
+  min-width: 1ch;
+  min-height: 1em;
+}
+
+#editor .ProseMirror .html-table-part {
+  display: inline-block;
+  position: relative;
+  vertical-align: top;
+}
+
+#editor .ProseMirror .html-table-part-toolbar {
+  display: none;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+#editor .ProseMirror .html-table-part:focus-within > .html-table-part-toolbar {
+  display: inline-flex;
+}
+
+/* Read-only, Preview, or a table with broken tags. */
+#editor .ProseMirror .html-table-block:has([contenteditable='false'].html-table-text)
+  .html-table-part-toolbar {
+  display: none;
+}
+
+#editor .ProseMirror .html-table-part-editor {
+  display: block;
+}
+
+#editor .ProseMirror .html-table-part-editor textarea {
+  display: block;
+  width: 100%;
+  min-width: 24ch;
+  font-family: var(--vscode-editor-font-family, monospace);
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--md-wysiwyg-border-strong);
+}
+
 #editor .ProseMirror .html-table-block caption {
   padding: 4px 0;
 }

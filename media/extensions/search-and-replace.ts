@@ -2,10 +2,14 @@ import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as ProsemirrorNode } from '@tiptap/pm/model';
+import { readSourceTable } from '../../src/utils/html-table-source';
+import type { FindHighlight } from '../html-table-view';
 
 export interface SearchMatch {
   from: number;
   to: number;
+  /** A match in the text of a table kept as source; `from`/`to` span its node. */
+  table?: { segment: number; from: number; to: number };
 }
 
 export interface SearchQuery {
@@ -57,18 +61,31 @@ export function findMatchesInDoc(doc: ProsemirrorNode, regex: RegExp | null): Se
     return [];
   }
   const matches: SearchMatch[] = [];
+  const search = (text: string, add: (from: number, to: number) => void): void => {
+    regex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        advanceRegexLastIndex(regex, text);
+        continue;
+      }
+      add(match.index, match.index + match[0].length);
+    }
+  };
   doc.descendants((node, pos) => {
     if (node.isText && node.text) {
-      regex.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = regex.exec(node.text)) !== null) {
-        if (match[0].length === 0) {
-          advanceRegexLastIndex(regex, node.text);
-          continue;
-        }
-        const from = pos + match.index;
-        const to = from + match[0].length;
-        matches.push({ from, to });
+      search(node.text, (from, to) => matches.push({ from: pos + from, to: pos + to }));
+    }
+    const source = node.type.name === 'htmlBlock' ? (node.attrs.source as string | null) : null;
+    if (source !== null && /<table[\s/>]/i.test(source)) {
+      for (const text of readSourceTable(source).texts) {
+        search(text.value.replace(/\n/g, ' '), (from, to) =>
+          matches.push({
+            from: pos,
+            to: pos + node.nodeSize,
+            table: { segment: text.index, from, to },
+          }),
+        );
       }
     }
   });
@@ -83,12 +100,22 @@ export function createDecorations(
   if (matches.length === 0) {
     return DecorationSet.empty;
   }
-  const decos = matches.map((m, index) => {
-    const isCurrent = index === currentIndex;
-    return Decoration.inline(m.from, m.to, {
-      class: isCurrent ? 'find-highlight find-highlight-current' : 'find-highlight',
-    });
+  const decos: Decoration[] = [];
+  const tables = new Map<number, { to: number; highlights: FindHighlight[] }>();
+  matches.forEach((m, index) => {
+    const current = index === currentIndex;
+    if (m.table) {
+      const entry = tables.get(m.from) ?? { to: m.to, highlights: [] };
+      entry.highlights.push({ ...m.table, current });
+      tables.set(m.from, entry);
+    } else {
+      const name = current ? 'find-highlight find-highlight-current' : 'find-highlight';
+      decos.push(Decoration.inline(m.from, m.to, { class: name }));
+    }
   });
+  for (const [from, { to, highlights }] of tables) {
+    decos.push(Decoration.node(from, to, {}, { tableHighlights: highlights }));
+  }
   return DecorationSet.create(doc, decos);
 }
 
