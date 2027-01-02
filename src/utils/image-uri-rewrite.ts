@@ -318,6 +318,22 @@ interface TipTapJsonNode {
   content?: TipTapJsonNode[];
 }
 
+function rewriteImgTags(
+  html: string,
+  mdUri: MdFileUri,
+  webview: WebviewUriResolver,
+  rootUri: MdFileUri | undefined,
+  realRootCache: RealRootCache,
+): string {
+  return html.replace(
+    /(<img\b[^>]*\ssrc=)(["'])([^"']+)\2/gi,
+    (_match, prefix: string, quote: string, src: string) => {
+      const rewritten = rewriteImageSrcWithCache(src, mdUri, webview, rootUri, realRootCache);
+      return `${prefix}${quote}${rewritten}${quote}`;
+    },
+  );
+}
+
 function rewriteImagesInDocNode(
   node: TipTapJsonNode,
   mdUri: MdFileUri,
@@ -335,6 +351,10 @@ function rewriteImagesInDocNode(
       node.attrs.src = rewritten;
     }
   }
+  // `html` is display only; the saved text of an HTML block is its `source`.
+  if (node.type === 'htmlBlock' && node.attrs && typeof node.attrs.html === 'string') {
+    node.attrs.html = rewriteImgTags(node.attrs.html, mdUri, webview, rootUri, realRootCache);
+  }
   for (const child of node.content ?? []) {
     rewriteImagesInDocNode(child, mdUri, webview, rootUri, realRootCache);
   }
@@ -347,8 +367,8 @@ export function rewriteImageUrisInDocJson(
   webview: WebviewUriResolver,
   rootUri?: MdFileUri,
 ): string {
-  // Fast skip when no image nodes exist (avoids JSON.parse/traversal/JSON.stringify).
-  if (!docJson.includes('"image"')) {
+  // Fast skip when no images exist (avoids JSON.parse/traversal/JSON.stringify).
+  if (!docJson.includes('"image"') && !docJson.includes('<img')) {
     return docJson;
   }
   const doc = JSON.parse(docJson) as TipTapJsonNode;
@@ -364,12 +384,5 @@ export function rewriteImageUrisInHtml(
   webview: WebviewUriResolver,
   rootUri?: MdFileUri,
 ): string {
-  const realRootCache: RealRootCache = {};
-  return html.replace(
-    /(<img\b[^>]*\ssrc=)(["'])([^"']+)\2/gi,
-    (_match, prefix: string, quote: string, src: string) => {
-      const rewritten = rewriteImageSrcWithCache(src, mdUri, webview, rootUri, realRootCache);
-      return `${prefix}${quote}${rewritten}${quote}`;
-    },
-  );
+  return rewriteImgTags(html, mdUri, webview, rootUri, {});
 }

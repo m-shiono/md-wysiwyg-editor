@@ -30,6 +30,7 @@ import {
   escapeHtml,
   isDangerousUri,
   sanitizeHtml,
+  sanitizeTableHtml,
   stripHtmlTagsToText,
 } from '../utils/sanitize';
 import {
@@ -40,6 +41,7 @@ import {
 import { calculateStringWidth, TablePipeAlignment } from '../utils/table-formatter';
 import { splitYamlFrontmatter, joinYamlFrontmatter } from '../utils/yaml-frontmatter';
 import { isSafeImagePath } from '../utils/image-numbering';
+import { isEditableHtmlTable, openTableCount } from './html-table';
 import { needsRawPreservation } from './lossless';
 
 /** mdast GFM delete node (strikethrough). */
@@ -199,16 +201,26 @@ export function serializeMarkdown(doc: TipTapDoc, options?: Partial<SerializeOpt
       : null;
   const bodyDoc: TipTapDoc =
     leadingFrontmatter !== null ? { type: 'doc', content: doc.content.slice(1) } : doc;
-  // Raw blocks skip Markdown generation and normalization: placeholders (NUL cannot
-  // occur in a document) are swapped back for the original text afterwards.
+  // Raw and HTML blocks skip Markdown generation and normalization: placeholders (NUL
+  // cannot occur in a document) are swapped back for the original text afterwards.
   const rawBlocks: string[] = [];
+  const keptText = (node: TipTapNode): string | undefined => {
+    if (node.type === 'rawMarkdown') {
+      return flattenTipTapNodesToText(node.content ?? []);
+    }
+    const source = node.type === 'htmlBlock' ? node.attrs?.source : undefined;
+    return typeof source === 'string'
+      ? source.replace(/\r\n/g, '\n').replace(/\n+$/, '')
+      : undefined;
+  };
   const mdast = tipTapToMdast({
     type: 'doc',
     content: bodyDoc.content.map((node) => {
-      if (node.type !== 'rawMarkdown') {
+      const text = keptText(node);
+      if (text === undefined) {
         return node;
       }
-      const index = rawBlocks.push(flattenTipTapNodesToText(node.content ?? [])) - 1;
+      const index = rawBlocks.push(text) - 1;
       return { type: 'htmlBlock', attrs: { source: `\u0000${index}\u0000` } };
     }),
   });
@@ -357,9 +369,20 @@ function mdastToTipTap(
     const content: TipTapNode[] = [];
     // Adjacent preserved blocks are kept as one slice so their line breaks survive.
     let raw: { node: TipTapNode; start: number } | undefined;
-    for (const child of node.children) {
+    for (let index = 0; index < node.children.length; index++) {
+      const child = node.children[index];
       const start = child.position?.start.offset;
       const end = child.position?.end.offset;
+      const splitTableEnd = findSplitTableEnd(node.children, index, context.parseSource);
+      if (start !== undefined && splitTableEnd !== undefined) {
+        // A blank line split one table into several blocks: keep them together.
+        const from = context.parseSource.lastIndexOf('\n', start) + 1;
+        const to = node.children[splitTableEnd].position!.end.offset;
+        content.push(preservedTableBlock(context.parseSource.slice(from, to)));
+        index = splitTableEnd;
+        raw = undefined;
+        continue;
+      }
       if (
         start !== undefined &&
         end !== undefined &&
@@ -762,19 +785,35 @@ function gfmTableToHtmlTable(table: Table): TipTapNode {
   };
 }
 
+/** Index of the block that closes a table left open by the html block at `index`. */
+function findSplitTableEnd(
+  blocks: Content[],
+  index: number,
+  parseSource: string,
+): number | undefined {
+  if (blocks[index].type !== 'html') {
+    return undefined;
+  }
+  let open = 0;
+  for (let i = index; i < blocks.length; i++) {
+    const { start, end } = blocks[i].position ?? {};
+    open += openTableCount(parseSource.slice(start?.offset, end?.offset));
+    if (open <= 0) {
+      return i === index ? undefined : i;
+    }
+  }
+  return undefined;
+}
+
+/** A table the model cannot hold: shown as a table, saved exactly as written. */
+function preservedTableBlock(source: string): TipTapNode {
+  return { type: 'htmlBlock', attrs: { html: sanitizeTableHtml(source), source } };
+}
+
 function htmlToTipTap(node: Html): TipTapNode {
   if (/<table[\s>]/i.test(node.value)) {
-    const parsed = parseHtmlTableToTipTap(node.value);
-    if (parsed) {
-      return parsed;
-    }
-    const sanitized = sanitizeHtml(node.value);
-    // Fallback: keep raw HTML only when structure cannot be recovered
-    return {
-      type: 'table',
-      attrs: { tableFormat: 'html', html: sanitized },
-      content: [],
-    };
+    const parsed = isEditableHtmlTable(node.value) ? parseHtmlTableToTipTap(node.value) : null;
+    return parsed ?? preservedTableBlock(node.value);
   }
   if (/^\s*<img\b(?:"[^"]*"|'[^']*'|[^'">])*\/?>\s*$/i.test(node.value)) {
     const parsed = parseHtmlImgToTipTapNode(node.value);
@@ -798,11 +837,7 @@ function htmlToTipTap(node: Html): TipTapNode {
  * Prefer structured rows/cells over atom htmlBlock so WYSIWYG edits persist.
  */
 function parseHtmlTableToTipTap(rawHtml: string): TipTapNode | null {
-  // Strip dangerous scripts/handlers first, then extract alignment (including style="text-align:...") before sanitizeHtml strips style
-  const withoutScripts = rawHtml
-    .replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, '')
-    .replace(/<\s*script\b[^>]*\/?\s*>/gi, '');
-  const rowMatches = [...withoutScripts.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const rowMatches = [...rawHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
   if (rowMatches.length === 0) {
     return null;
   }
@@ -1275,14 +1310,6 @@ function cellToPhrasing(nodes: TipTapNode[]): PhrasingContent[] {
 }
 
 function tableToHtmlBlock(node: TipTapNode): Html {
-  // Prefer live TipTap table content so WYSIWYG edits are persisted (AD-005).
-  if (
-    (!node.content || node.content.length === 0) &&
-    typeof node.attrs?.html === 'string' &&
-    node.attrs.html
-  ) {
-    return { type: 'html', value: '\n' + node.attrs.html + '\n' };
-  }
   const html = tipTapTableToHtml(node);
   return { type: 'html', value: '\n' + html + '\n' };
 }
@@ -1298,7 +1325,8 @@ function extractInlineNodesHtml(nodes: TipTapNode[] | undefined): string {
         return '<br/>';
       }
       let html = escapeHtmlText(t.text ?? '');
-      for (const mark of t.marks ?? []) {
+      // The first mark is the outermost one, so wrap from the last.
+      for (const mark of [...(t.marks ?? [])].reverse()) {
         if (mark.type === 'bold') {
           html = `<strong>${html}</strong>`;
         } else if (mark.type === 'italic') {

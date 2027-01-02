@@ -768,6 +768,59 @@ function sanitizeWithPolicy(html: string, policy: SanitizePolicy): string {
   return out.join('');
 }
 
+const TABLE_STRUCTURE_TAGS = ['caption', 'colgroup', 'col', 'tfoot'];
+const TABLE_POLICY: SanitizePolicy = {
+  allowedTags: new Set([
+    ...ALLOWED_TAGS,
+    ...TABLE_STRUCTURE_TAGS,
+    'font',
+    'center',
+    'sup',
+    'sub',
+    'kbd',
+    'mark',
+    'ins',
+    'small',
+    'abbr',
+    'ruby',
+    'rt',
+    'rp',
+    'wbr',
+  ]),
+  // `class` and `id` are left out: they would pick up the editor's own styles.
+  allowedAttr: new Set([
+    ...ALLOWED_ATTR,
+    'style',
+    'span',
+    'valign',
+    'bgcolor',
+    'color',
+    'face',
+    'size',
+    'border',
+    'cellpadding',
+    'cellspacing',
+    'nowrap',
+    'scope',
+    'start',
+    'reversed',
+    'lang',
+    'dir',
+  ]),
+  booleanAttr: new Set([...BOOLEAN_ATTR, 'nowrap', 'reversed']),
+  uriAttr: URI_ATTR,
+  classAllowedTags: new Set(),
+  stripStyleAndIframe: true,
+};
+
+/**
+ * Sanitize a table that is only displayed. `style` attributes survive here; the
+ * Webview applies the allowed declarations through CSSOM (`table-style.ts`).
+ */
+export function sanitizeTableHtml(html: string): string {
+  return sanitizeWithPolicy(html, TABLE_POLICY);
+}
+
 /**
  * Sanitize untrusted HTML for Extension Host / Marp preview.
  * Lightweight whitelist (no jsdom) — scripts and disallowed tags/attrs removed.

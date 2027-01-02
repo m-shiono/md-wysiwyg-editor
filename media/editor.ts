@@ -77,7 +77,6 @@ import {
   HtmlTableExtension,
   MermaidAwareCodeBlock,
   plantUmlCallbacks,
-  prepareDocForEditor,
   RawMarkdownNode,
   TipTapDoc,
 } from './nodes';
@@ -1082,7 +1081,7 @@ function initEditor(initialDoc: TipTapDoc): void {
 
   session.suppressUpdate = true;
   try {
-    const content = prepareDocForEditor(initialDoc);
+    const content = initialDoc as JSONContent;
 
     session.editor = new Editor({
       element: document.getElementById('editor')!,
@@ -1220,7 +1219,7 @@ function applyExternalDoc(
 
   session.suppressUpdate = true;
   try {
-    const prepared = prepareDocForEditor(doc);
+    const prepared = doc as JSONContent;
     let appliedDiff = false;
     const applyClampedSelection = (
       tr: NonNullable<typeof session.editor>['state']['tr'],

@@ -1,4 +1,4 @@
-import { Extension, Node as TipTapNode, type JSONContent } from '@tiptap/core';
+import { Extension, Node as TipTapNode } from '@tiptap/core';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import DOMPurify from 'dompurify';
 import katex from 'katex';
@@ -6,6 +6,7 @@ import { common, createLowlight } from 'lowlight';
 import { sanitizeMermaidSvg } from '../src/utils/mermaid-sanitize';
 import { buildMermaidRenderSource } from '../src/utils/mermaid-theme';
 import { escapeHtml } from '../src/utils/sanitize';
+import { renderHtmlTable } from './html-table-view';
 import {
   applyMermaidPresentationStyle,
   ensureElkLayoutRegistered,
@@ -388,10 +389,12 @@ export const HtmlBlockNode = TipTapNode.create({
     return ({ node }) => {
       const dom = document.createElement('div');
       dom.setAttribute('data-html-block', 'true');
-      dom.innerHTML = DOMPurify.sanitize(
-        (node.attrs.html as string) ?? '',
-        HTML_BLOCK_SANITIZE_CONFIG,
-      );
+      const html = (node.attrs.html as string) ?? '';
+      if (/<table[\s>]/i.test(html)) {
+        renderHtmlTable(dom, html);
+      } else {
+        dom.innerHTML = DOMPurify.sanitize(html, HTML_BLOCK_SANITIZE_CONFIG);
+      }
       return {
         dom,
         ignoreMutation: () => true,
@@ -944,27 +947,3 @@ const MermaidAwareCodeBlock = CodeBlockLowlight.extend({
     };
   },
 }).configure({ lowlight });
-
-export /**
- * TipTap table schema requires rows. Host usually parses HTML tables into structure;
- * unparseable html-only tables keep attrs.html — map to htmlBlock so real HTML is not
- * replaced by a "(table)" placeholder.
- */
-function prepareDocForEditor(doc: TipTapDoc): JSONContent {
-  const content = (doc.content ?? []).map((raw) => {
-    const node = raw as TipTapDoc;
-    if (
-      node.type === 'table' &&
-      typeof node.attrs?.html === 'string' &&
-      node.attrs.html.length > 0 &&
-      (!node.content || node.content.length === 0)
-    ) {
-      return {
-        type: 'htmlBlock',
-        attrs: { html: node.attrs.html },
-      };
-    }
-    return raw;
-  });
-  return { type: 'doc', content: content as JSONContent[] };
-}

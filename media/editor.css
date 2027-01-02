@@ -771,6 +771,16 @@ body[data-readonly='true'] #link-input-bar {
   margin-top: 0.4em;
 }
 
+/* A kept HTML table may carry its own styles: keep its painting inside the block. */
+#editor .ProseMirror .html-table-block {
+  overflow: auto;
+  contain: paint;
+}
+
+#editor .ProseMirror .html-table-block caption {
+  padding: 4px 0;
+}
+
 /* CSP-safe table column alignment (AD-001, RK-023) */
 .ProseMirror td[data-align="left"],
 .ProseMirror th[data-align="left"],
