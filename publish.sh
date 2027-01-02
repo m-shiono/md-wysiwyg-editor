@@ -12,7 +12,7 @@ fi
 VSIX="${vsix_files[0]}"
 
 echo "Publishing to Visual Studio Marketplace..."
-npx @vscode/vsce publish --packagePath "$VSIX"
+npx --no -- vsce publish --packagePath "$VSIX"
 
 echo "Publishing to Open VSX Registry..."
-npx ovsx publish "$VSIX"
+npx --no -- ovsx publish "$VSIX"

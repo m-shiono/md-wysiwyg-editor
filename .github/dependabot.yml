@@ -4,6 +4,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # 公開直後の版は侵害が見つかる前のことがあるため、公開から7日待つ（セキュリティ更新には適用されない）
+    cooldown:
+      default-days: 7
     groups:
       # TipTap パッケージは相互の peerDependencies が厳密にバージョン一致を要求するため一括更新する
       tiptap:
@@ -46,6 +49,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # 公開直後の版は侵害が見つかる前のことがあるため、公開から7日待つ（セキュリティ更新には適用されない）
+    cooldown:
+      default-days: 7
     groups:
       codeql:
         patterns:
