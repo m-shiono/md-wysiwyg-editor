@@ -17,10 +17,7 @@ import {
   convertSmartPasteToTipTapTable,
   shouldTriggerSmartTablePaste,
 } from '../src/utils/csv-converter';
-import { computeLineColumnFromOffset, estimateVisualLineNumber } from '../src/utils/document-stats';
 import {
-  extractOutlineHeadings,
-  findLineStartOffset,
   handleListAutoContinue,
   handleListIndent,
   handleSmartUrlPaste,
@@ -28,42 +25,25 @@ import {
   shiftHeadingLevels,
   toggleFormatting,
   toggleTaskList,
-  type OutlineHeadingItem,
 } from '../src/utils/editor-assist';
-import {
-  applyImageSizePreset,
-  isImageFileDrag,
-  shouldCloseLightbox,
-  shouldOpenLightbox,
-  toggleImageAlign,
-  type Align as ImageAlign,
-} from '../src/utils/image-operations';
-import { classifyLinkHref } from '../src/utils/link-navigation';
 import { ListKeymap, shouldDelegateToTextPaste } from '../src/utils/list-keymap';
 import { handleThemeUpdated } from '../src/utils/mermaid-theme';
-import {
-  detectSlashTrigger,
-  filterSlashCommands,
-  type SlashCommandItem,
-} from '../src/utils/slash-commands';
-import {
-  duplicateTableRow,
-  inferTableFormat,
-  moveTableColumn,
-  moveTableRow,
-  setColumnAlignment,
-  type ColumnAlignment,
-  type TipTapNodeLike,
-} from '../src/utils/table-convert';
-import {
-  navigateTable,
-  normalizeTablePipeAlignment,
-  type TablePipeAlignment,
-} from '../src/utils/table-formatter';
+import { navigateTable } from '../src/utils/table-formatter';
 import { UndoGroupTracker, type UndoInputEvent } from '../src/utils/undo-grouping';
 import { describeMessage, isWebviewOutboundMessage } from '../src/webviews/message-guards';
 import type { EditorMode, EditorSelectionSnapshot } from '../src/webviews/messages';
 import { copySelectionToClipboard, getSelectedClipboardPayload } from './clipboard';
+import {
+  bindCopyOpMenuItems,
+  closeSelectionContextMenu,
+  positionContextMenu,
+  updateContextMenuCopyButtons,
+} from './context-menu';
+import {
+  getRawLineNumbers,
+  scheduleCursorStatusUpdate,
+  updateRawLineNumbers,
+} from './cursor-status';
 import { SearchAndReplace } from './extensions/search-and-replace';
 import {
   FindWidget,
@@ -71,6 +51,19 @@ import {
   RawSearchAdapter,
   TipTapSearchAdapter,
 } from './find-widget';
+import {
+  attachImageDragDropHandlers,
+  attachImageEditingHandlers,
+  hideImagePopover,
+  isImageLightboxOpen,
+} from './image';
+import {
+  attachLinkInputHandlers,
+  attachLinkNavigationHandlers,
+  hideLinkInputBar,
+  hideLinkPopover,
+  showLinkInputBar,
+} from './link';
 import {
   applyPreviewTypography,
   getOrCreateNonceStyle,
@@ -83,11 +76,36 @@ import {
   HtmlBlockNode,
   HtmlTableExtension,
   MermaidAwareCodeBlock,
+  plantUmlCallbacks,
   prepareDocForEditor,
   RawMarkdownNode,
   TipTapDoc,
-  plantUmlCallbacks,
 } from './nodes';
+import { attachOutlineHandlers, renderOutline, updateActiveOutlineFromPosition } from './outline';
+import { attachSlashMenuHandlers, hideSlashMenu, updateSlashMenuFromSelection } from './slash-menu';
+import {
+  attachTableContextMenuHandlers,
+  attachTableMenuHandlers,
+  attachTablePipeAlignmentToggleHandler,
+  closeTableContextMenu,
+  closeTableMenuPanel,
+  handleTableOperation,
+  setLocalTablePipeAlignment,
+  toggleSessionTablePipeAlignment,
+  updateTableMenuButtonStyle,
+  updateTableMenuState,
+  updateTablePipeAlignmentUi,
+} from './table';
+import {
+  checkTableLimitsFromEditor,
+  emitVisualUpdatePayload,
+  flushPendingVisualUpdate,
+  getCurrentVisualSelectionSnapshot,
+  postDocUpdate,
+  sendPendingVisualUpdate,
+  serializeDocForHost,
+  visualUndoTracker,
+} from './visual-sync';
 import { getRawEditor, session, vscode } from './webview-context';
 
 /** AD-004: Strike 既定 Mod-Shift-s は Save All と衝突するため無効化。 */
@@ -143,42 +161,15 @@ const RichImage = Image.extend({
     };
   },
 });
-
-type TableFormat = 'gfm' | 'html';
-
-type TableContext = {
-  inTable: boolean;
-  tableIndex: number;
-  tableFormat: TableFormat | null;
-};
 const RAW_SYNC_DEBOUNCE_MS = 200;
 const RAW_UPDATE_DEBOUNCE_MS = 250;
-let insertTableFormat: TableFormat = 'gfm';
-let tablePipeAlignment: TablePipeAlignment = normalizeTablePipeAlignment(
-  document.body?.dataset?.tablePipeAlignment,
-);
-let previewSurface: 'tiptap' | 'marp' = 'tiptap';
-let suppressUpdate = false;
 let suppressRawUpdate = false;
 /** True after the first successful initEditor — ready must not force a second full init. */
 let isEditorInitialized = false;
-let latestMarkdownText = '';
 let rawSyncTimer: ReturnType<typeof setTimeout> | undefined;
-let rawOutlineTimer: ReturnType<typeof setTimeout> | undefined;
 let rawUpdateTimer: ReturnType<typeof setTimeout> | undefined;
 const VISUAL_UPDATE_DEBOUNCE_MS = 120;
-let visualUpdateTimer: ReturnType<typeof setTimeout> | undefined;
-let lastSyncedDocJsonStr = '';
-/** Bumped on HTML→GFM convert and Undo/Redo so Host can drop stale `update` messages. */
-let updateEpoch = 0;
-let gfmConvertPending = false;
-
-const visualUndoTracker = new UndoGroupTracker({ prefix: 'vug' });
 const rawUndoTracker = new UndoGroupTracker({ prefix: 'rug' });
-let isVisualComposing = false;
-let pendingVisualGroupId: string | undefined;
-let pendingVisualSelectionBefore: EditorSelectionSnapshot | undefined;
-let lastCommittedVisualSelection: EditorSelectionSnapshot | undefined;
 let isRawComposing = false;
 let pendingRawGroupId: string | undefined;
 let pendingRawSelectionBefore: EditorSelectionSnapshot | undefined;
@@ -218,879 +209,6 @@ function getEditorExtensions() {
   ];
 }
 
-function getRawLineNumbers(): HTMLElement | null {
-  return document.getElementById('raw-line-numbers');
-}
-
-let lastRawLineCount = 0;
-let lastRawActiveLine = -1;
-let cursorStatusTimer: ReturnType<typeof setTimeout> | undefined;
-const CURSOR_STATUS_DEBOUNCE_MS = 120;
-
-function updateRawLineNumbers(activeLine?: number): void {
-  const raw = getRawEditor();
-  const gutter = getRawLineNumbers();
-  if (!raw || !gutter) {
-    return;
-  }
-  const text = raw.value;
-  const lineCount = text.length === 0 ? 1 : text.split(/\r?\n/).length;
-  const currentLine = activeLine ?? computeLineColumnFromOffset(text, raw.selectionStart).line;
-
-  if (lineCount !== lastRawLineCount) {
-    if (lineCount > lastRawLineCount) {
-      const frag = document.createDocumentFragment();
-      for (let i = lastRawLineCount + 1; i <= lineCount; i++) {
-        const div = document.createElement('div');
-        div.className = 'line-num';
-        div.textContent = String(i);
-        frag.appendChild(div);
-      }
-      gutter.appendChild(frag);
-    } else {
-      while (gutter.children.length > lineCount && gutter.lastElementChild) {
-        gutter.removeChild(gutter.lastElementChild);
-      }
-    }
-    if (lastRawActiveLine >= 1 && lastRawActiveLine <= gutter.children.length) {
-      gutter.children[lastRawActiveLine - 1]?.classList.remove('active-line');
-    }
-    if (currentLine >= 1 && currentLine <= gutter.children.length) {
-      gutter.children[currentLine - 1]?.classList.add('active-line');
-    }
-    lastRawLineCount = lineCount;
-    lastRawActiveLine = currentLine;
-  } else if (currentLine !== lastRawActiveLine) {
-    const children = gutter.children;
-    if (lastRawActiveLine >= 1 && lastRawActiveLine <= children.length) {
-      children[lastRawActiveLine - 1]?.classList.remove('active-line');
-    }
-    if (currentLine >= 1 && currentLine <= children.length) {
-      children[currentLine - 1]?.classList.add('active-line');
-    }
-    lastRawActiveLine = currentLine;
-  }
-  gutter.scrollTop = raw.scrollTop;
-}
-
-function computeVisualCursorContext(): { line: number; selectedText: string } {
-  if (!session.editor) {
-    return { line: 1, selectedText: '' };
-  }
-  const { from, to } = session.editor.state.selection;
-  const selectedText = from !== to ? session.editor.state.doc.textBetween(from, to, '\n') : '';
-  const $from = session.editor.state.selection.$from;
-  const topIndex = $from.depth >= 1 ? $from.index(0) : 0;
-  const totalBlocks = session.editor.state.doc.childCount;
-  const topNode =
-    topIndex >= 0 && topIndex < totalBlocks ? session.editor.state.doc.child(topIndex) : null;
-  const anchorText = topNode ? topNode.textContent : '';
-  const line = estimateVisualLineNumber(latestMarkdownText, anchorText, topIndex, totalBlocks);
-  return { line, selectedText };
-}
-
-function sendCursorStatusNow(): void {
-  if (session.editorMode === 'raw') {
-    const raw = getRawEditor();
-    if (!raw) {
-      return;
-    }
-    const { line, column } = computeLineColumnFromOffset(raw.value, raw.selectionStart);
-    updateRawLineNumbers(line);
-    const start = Math.min(raw.selectionStart, raw.selectionEnd);
-    const end = Math.max(raw.selectionStart, raw.selectionEnd);
-    const selectedText = start !== end ? raw.value.slice(start, end) : '';
-    vscode.postMessage({
-      type: 'cursorStatus',
-      mode: 'raw',
-      line,
-      column,
-      selectedText,
-    });
-    return;
-  }
-  if (session.editorMode === 'markdown') {
-    const { line, selectedText } = computeVisualCursorContext();
-    vscode.postMessage({
-      type: 'cursorStatus',
-      mode: 'markdown',
-      line,
-      selectedText,
-    });
-    return;
-  }
-  vscode.postMessage({
-    type: 'cursorStatus',
-    mode: 'preview',
-    line: 1,
-    selectedText: '',
-  });
-}
-
-function scheduleCursorStatusUpdate(immediate = false): void {
-  if (cursorStatusTimer) {
-    clearTimeout(cursorStatusTimer);
-    cursorStatusTimer = undefined;
-  }
-  if (immediate) {
-    sendCursorStatusNow();
-    return;
-  }
-  cursorStatusTimer = setTimeout(() => {
-    cursorStatusTimer = undefined;
-    sendCursorStatusNow();
-  }, CURSOR_STATUS_DEBOUNCE_MS);
-}
-
-let isOutlineOpen = false;
-let currentOutlineHeadings: OutlineHeadingItem[] = [];
-let lastOutlineSignature = '';
-let activeOutlineIndex = -1;
-
-function setActiveOutlineItem(index: number): void {
-  if (index === activeOutlineIndex) {
-    return;
-  }
-  activeOutlineIndex = index;
-  const list = document.getElementById('outline-list');
-  if (!list) {
-    return;
-  }
-  const items = list.querySelectorAll('.outline-item');
-  items.forEach((el) => {
-    const itemIdx = Number(el.getAttribute('data-heading-index'));
-    el.classList.toggle('active', itemIdx === index);
-  });
-}
-
-function renderOutline(force = false): void {
-  if (rawOutlineTimer) {
-    clearTimeout(rawOutlineTimer);
-    rawOutlineTimer = undefined;
-  }
-  if (!isOutlineOpen && !force) {
-    return;
-  }
-  const list = document.getElementById('outline-list');
-  if (!list) {
-    return;
-  }
-  const sourceText =
-    session.editorMode === 'raw'
-      ? (getRawEditor()?.value ?? latestMarkdownText)
-      : latestMarkdownText;
-  const headings = extractOutlineHeadings(sourceText);
-  const sig = JSON.stringify(headings);
-  if (!force && sig === lastOutlineSignature) {
-    return;
-  }
-  lastOutlineSignature = sig;
-  currentOutlineHeadings = headings;
-  list.textContent = '';
-
-  if (headings.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'outline-empty';
-    empty.textContent = 'No headings';
-    list.appendChild(empty);
-    activeOutlineIndex = -1;
-    return;
-  }
-
-  const frag = document.createDocumentFragment();
-  for (const h of headings) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = h.index === activeOutlineIndex ? 'outline-item active' : 'outline-item';
-    btn.setAttribute('role', 'listitem');
-    btn.setAttribute('data-level', String(h.level));
-    btn.setAttribute('data-heading-index', String(h.index));
-    btn.setAttribute('data-line', String(h.line));
-    btn.setAttribute('data-slug', h.slug);
-    btn.title = h.text;
-    btn.textContent = h.text;
-    frag.appendChild(btn);
-  }
-  list.appendChild(frag);
-  updateActiveOutlineFromPosition();
-}
-
-function updateActiveOutlineFromPosition(): void {
-  if (!isOutlineOpen || currentOutlineHeadings.length === 0) {
-    return;
-  }
-  if (session.editorMode === 'raw') {
-    const raw = getRawEditor();
-    if (!raw) {
-      return;
-    }
-    const { line } = computeLineColumnFromOffset(raw.value, raw.selectionStart);
-    let activeIdx = currentOutlineHeadings[0].index;
-    for (const h of currentOutlineHeadings) {
-      if (h.line <= line) {
-        activeIdx = h.index;
-      } else {
-        break;
-      }
-    }
-    setActiveOutlineItem(activeIdx);
-    return;
-  }
-  const container =
-    session.editorMode === 'preview' && previewSurface === 'marp'
-      ? document.getElementById('preview-marp-root')
-      : document.getElementById('editor');
-  if (!container) {
-    return;
-  }
-  const containerRect = container.getBoundingClientRect();
-  const headingEls = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
-  if (headingEls.length === 0) {
-    return;
-  }
-  let activeIdx = currentOutlineHeadings[0]?.index ?? 0;
-  for (let i = 0; i < headingEls.length; i++) {
-    const rect = headingEls[i].getBoundingClientRect();
-    if (rect.top <= containerRect.top + 48) {
-      activeIdx = currentOutlineHeadings[i]?.index ?? i;
-    } else {
-      break;
-    }
-  }
-  setActiveOutlineItem(activeIdx);
-}
-
-function toggleOutlinePanel(forceOpen?: boolean): void {
-  const panel = document.getElementById('outline-panel');
-  const toggleBtn = document.querySelector(
-    '#mode-toolbar button[data-action="toggle-outline"]',
-  ) as HTMLElement | null;
-  const nextOpen = forceOpen !== undefined ? forceOpen : !isOutlineOpen;
-  isOutlineOpen = nextOpen;
-  if (panel) {
-    panel.classList.toggle('hidden', !nextOpen);
-  }
-  if (toggleBtn) {
-    toggleBtn.setAttribute('aria-pressed', String(nextOpen));
-    toggleBtn.classList.toggle('active', nextOpen);
-  }
-  if (nextOpen) {
-    renderOutline(true);
-  }
-}
-
-function jumpToOutlineHeading(item: OutlineHeadingItem): void {
-  if (session.editorMode === 'raw') {
-    const raw = getRawEditor();
-    if (!raw) {
-      return;
-    }
-    const offset = findLineStartOffset(raw.value, item.line);
-    raw.setSelectionRange(offset, offset);
-    raw.focus();
-    const computedLineHeight =
-      typeof getComputedStyle === 'function'
-        ? parseFloat(getComputedStyle(raw).lineHeight) || 21
-        : 21;
-    raw.scrollTop = Math.max(0, (item.line - 2) * computedLineHeight);
-    updateRawLineNumbers(item.line);
-    scheduleCursorStatusUpdate(true);
-    setActiveOutlineItem(item.index);
-    return;
-  }
-
-  const container =
-    session.editorMode === 'preview' && previewSurface === 'marp'
-      ? document.getElementById('preview-marp-root')
-      : document.getElementById('editor');
-  if (!container) {
-    return;
-  }
-  const headingEls = Array.from(container.querySelectorAll('h1, h2, h3, h4, h5, h6'));
-  const target =
-    headingEls[item.index] ?? headingEls.find((el) => (el.textContent ?? '').trim() === item.text);
-  if (target && typeof target.scrollIntoView === 'function') {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-  setActiveOutlineItem(item.index);
-}
-
-function attachOutlineHandlers(): void {
-  const toggleBtn = document.querySelector(
-    '#mode-toolbar button[data-action="toggle-outline"]',
-  ) as HTMLElement | null;
-  if (toggleBtn && toggleBtn.dataset.bound !== '1') {
-    toggleBtn.dataset.bound = '1';
-    toggleBtn.addEventListener('click', () => {
-      toggleOutlinePanel();
-    });
-  }
-
-  const closeBtn = document.getElementById('outline-close-btn');
-  if (closeBtn && closeBtn.dataset.bound !== '1') {
-    closeBtn.dataset.bound = '1';
-    closeBtn.addEventListener('click', () => {
-      toggleOutlinePanel(false);
-    });
-  }
-
-  const list = document.getElementById('outline-list');
-  if (list && list.dataset.bound !== '1') {
-    list.dataset.bound = '1';
-    list.addEventListener('click', (event) => {
-      const target = (event.target as HTMLElement | null)?.closest(
-        '.outline-item',
-      ) as HTMLElement | null;
-      if (!target) {
-        return;
-      }
-      const idx = Number(target.getAttribute('data-heading-index'));
-      const item = currentOutlineHeadings.find((h) => h.index === idx);
-      if (item) {
-        jumpToOutlineHeading(item);
-      }
-    });
-  }
-
-  let outlineScrollTimer: ReturnType<typeof setTimeout> | undefined;
-  const onOutlineScroll = (): void => {
-    if (!isOutlineOpen) {
-      return;
-    }
-    if (outlineScrollTimer) {
-      clearTimeout(outlineScrollTimer);
-    }
-    outlineScrollTimer = setTimeout(() => {
-      outlineScrollTimer = undefined;
-      updateActiveOutlineFromPosition();
-    }, 100);
-  };
-  for (const scrollId of ['editor', 'preview-marp-root']) {
-    const el = document.getElementById(scrollId);
-    if (el && el.dataset.outlineScrollBound !== '1') {
-      el.dataset.outlineScrollBound = '1';
-      el.addEventListener('scroll', onOutlineScroll);
-    }
-  }
-}
-
-let activeLinkHref = '';
-let activeLinkElement: HTMLElement | null = null;
-
-function getLinkPopover(): HTMLElement | null {
-  return document.getElementById('link-popover');
-}
-
-function hideLinkPopover(): void {
-  getLinkPopover()?.classList.add('hidden');
-  activeLinkHref = '';
-  activeLinkElement = null;
-}
-
-function showLinkPopover(anchorEl: HTMLElement, href: string): void {
-  const popover = getLinkPopover();
-  const urlEl = document.getElementById('link-popover-url');
-  if (!popover || !urlEl) {
-    return;
-  }
-  activeLinkHref = href;
-  activeLinkElement = anchorEl;
-  urlEl.textContent = href;
-  urlEl.title = href;
-  popover.classList.remove('hidden');
-  const rect = anchorEl.getBoundingClientRect();
-  const top = Math.max(8, Math.min((window.innerHeight || 600) - 40, rect.bottom + 6));
-  const left = Math.max(8, Math.min((window.innerWidth || 800) - 280, rect.left));
-  popover.style.top = `${top}px`;
-  popover.style.left = `${left}px`;
-}
-
-function selectActiveLinkInEditor(): boolean {
-  if (!session.editor || !activeLinkElement || !activeLinkElement.isConnected) {
-    return false;
-  }
-  try {
-    const startPos = session.editor.view.posAtDOM(activeLinkElement, 0);
-    const endPos = session.editor.view.posAtDOM(
-      activeLinkElement,
-      activeLinkElement.childNodes.length,
-    );
-    const maxPos = session.editor.state.doc.content.size;
-    if (startPos >= 0 && startPos <= maxPos) {
-      if (endPos > startPos && endPos <= maxPos) {
-        session.editor.chain().focus().setTextSelection({ from: startPos, to: endPos }).run();
-      } else {
-        session.editor.chain().focus().setTextSelection(startPos).extendMarkRange('link').run();
-      }
-      return true;
-    }
-  } catch {
-    // Fallback below if DOM node is detached
-  }
-  return false;
-}
-
-function navigateToLinkHref(href: string): void {
-  const classified = classifyLinkHref(href);
-  if (classified.kind === 'anchor') {
-    const headings = extractOutlineHeadings(latestMarkdownText);
-    const targetSlug = classified.slug.toLowerCase();
-    const found =
-      headings.find((h) => h.slug === classified.slug) ??
-      headings.find((h) => h.slug.toLowerCase() === targetSlug);
-    if (found) {
-      jumpToOutlineHeading(found);
-    }
-    return;
-  }
-  if (classified.kind === 'external' || classified.kind === 'relative') {
-    vscode.postMessage({ type: 'openLink', href });
-  }
-}
-
-function attachLinkNavigationHandlers(): void {
-  const handleLinkContainerClick = (event: MouseEvent): void => {
-    const linkEl = (event.target as HTMLElement | null)?.closest(
-      'a[href]',
-    ) as HTMLAnchorElement | null;
-    if (!linkEl) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-    const href = linkEl.getAttribute('href') ?? '';
-    if (!href) {
-      return;
-    }
-    if (session.editorMode === 'preview' || session.readonly) {
-      hideLinkPopover();
-      navigateToLinkHref(href);
-      return;
-    }
-    if (session.editorMode === 'markdown') {
-      if (event.metaKey || event.ctrlKey) {
-        hideLinkPopover();
-        navigateToLinkHref(href);
-      } else {
-        showLinkPopover(linkEl, href);
-      }
-    }
-  };
-
-  for (const rootId of ['editor', 'preview-marp-root']) {
-    const rootEl = document.getElementById(rootId);
-    if (rootEl && rootEl.dataset.linkNavBound !== '1') {
-      rootEl.dataset.linkNavBound = '1';
-      rootEl.addEventListener('click', handleLinkContainerClick, true);
-    }
-  }
-
-  const popover = getLinkPopover();
-  if (popover && popover.dataset.bound !== '1') {
-    popover.dataset.bound = '1';
-    popover.addEventListener('click', (event) => {
-      const btn = (event.target as HTMLElement | null)?.closest(
-        'button[data-link-action]',
-      ) as HTMLElement | null;
-      if (!btn) {
-        return;
-      }
-      const action = btn.getAttribute('data-link-action');
-      if (action === 'open') {
-        const href = activeLinkHref;
-        hideLinkPopover();
-        if (href) {
-          navigateToLinkHref(href);
-        }
-      } else if (action === 'edit') {
-        selectActiveLinkInEditor();
-        hideLinkPopover();
-        showLinkInputBar();
-      } else if (action === 'unlink') {
-        if (
-          !session.readonly &&
-          session.editorMode === 'markdown' &&
-          session.editor &&
-          selectActiveLinkInEditor()
-        ) {
-          flushPendingVisualUpdate();
-          session.nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
-          session.editor.chain().focus().extendMarkRange('link').unsetLink().run();
-        }
-        hideLinkPopover();
-      }
-    });
-  }
-
-  if (document.body.dataset.linkDismissBound !== '1') {
-    document.body.dataset.linkDismissBound = '1';
-    document.addEventListener('mousedown', (event) => {
-      const target = event.target as HTMLElement | null;
-      if (!target?.closest('#link-popover') && !target?.closest('a[href]')) {
-        hideLinkPopover();
-      }
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        hideLinkPopover();
-      }
-    });
-  }
-}
-
-let slashMenuOpen = false;
-let slashMenuItems: SlashCommandItem[] = [];
-let slashMenuSelectedIndex = 0;
-let slashTriggerRange: { from: number; to: number } | null = null;
-
-function getSlashMenuEl(): HTMLElement | null {
-  return document.getElementById('slash-menu');
-}
-
-function hideSlashMenu(): void {
-  slashMenuOpen = false;
-  slashMenuItems = [];
-  slashMenuSelectedIndex = 0;
-  slashTriggerRange = null;
-  getSlashMenuEl()?.classList.add('hidden');
-}
-
-function renderSlashMenuItems(): void {
-  const menu = getSlashMenuEl();
-  if (!menu) {
-    return;
-  }
-  menu.textContent = '';
-  const frag = document.createDocumentFragment();
-  slashMenuItems.forEach((item, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = idx === slashMenuSelectedIndex ? 'slash-menu-item active' : 'slash-menu-item';
-    btn.setAttribute('role', 'option');
-    btn.setAttribute('aria-selected', String(idx === slashMenuSelectedIndex));
-    btn.setAttribute('data-slash-index', String(idx));
-    btn.setAttribute('data-slash-id', item.id);
-
-    const label = document.createElement('span');
-    label.className = 'slash-menu-label';
-    label.textContent = item.label;
-
-    const desc = document.createElement('span');
-    desc.className = 'slash-menu-desc';
-    desc.textContent = item.description;
-
-    btn.appendChild(label);
-    btn.appendChild(desc);
-    frag.appendChild(btn);
-  });
-  menu.appendChild(frag);
-  const activeEl = menu.querySelector('.slash-menu-item.active') as HTMLElement | null;
-  if (activeEl && typeof activeEl.scrollIntoView === 'function') {
-    activeEl.scrollIntoView({ block: 'nearest' });
-  }
-}
-
-function positionSlashMenu(pos: number): void {
-  const menu = getSlashMenuEl();
-  if (!menu || !session.editor) {
-    return;
-  }
-  let left = 24;
-  let top = 120;
-  try {
-    const coords = session.editor.view.coordsAtPos(pos);
-    left = Math.max(8, Math.min((window.innerWidth || 800) - 290, coords.left));
-    top = Math.max(8, Math.min((window.innerHeight || 600) - 270, coords.bottom + 6));
-  } catch {
-    const editorEl = document.getElementById('editor');
-    if (editorEl) {
-      const rect = editorEl.getBoundingClientRect();
-      left = rect.left + 24;
-      top = rect.top + 32;
-    }
-  }
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
-  menu.classList.remove('hidden');
-}
-
-function updateSlashMenuFromSelection(): void {
-  if (
-    !session.editor ||
-    suppressUpdate ||
-    session.readonly ||
-    session.editorMode !== 'markdown' ||
-    isVisualComposing
-  ) {
-    hideSlashMenu();
-    return;
-  }
-  const { from, to, $from } = session.editor.state.selection;
-  if (from !== to) {
-    hideSlashMenu();
-    return;
-  }
-  if ($from.parent.type.name === 'codeBlock' || session.editor.isActive('code')) {
-    hideSlashMenu();
-    return;
-  }
-  const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
-  const match = detectSlashTrigger(textBefore);
-  if (!match) {
-    hideSlashMenu();
-    return;
-  }
-  const filtered = filterSlashCommands(match.query);
-  if (filtered.length === 0) {
-    hideSlashMenu();
-    return;
-  }
-  slashMenuItems = filtered;
-  slashMenuSelectedIndex = 0;
-  slashTriggerRange = { from: from - match.matchLength, to: from };
-  slashMenuOpen = true;
-  renderSlashMenuItems();
-  positionSlashMenu(from);
-}
-
-function executeSlashCommand(item: SlashCommandItem): void {
-  if (
-    !session.editor ||
-    session.readonly ||
-    session.editorMode !== 'markdown' ||
-    !slashTriggerRange
-  ) {
-    hideSlashMenu();
-    return;
-  }
-  const range = slashTriggerRange;
-  hideSlashMenu();
-  flushPendingVisualUpdate();
-  session.nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
-
-  switch (item.id) {
-    case 'h1':
-      session.editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
-      break;
-    case 'h2':
-      session.editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
-      break;
-    case 'h3':
-      session.editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
-      break;
-    case 'bulletList':
-      session.editor.chain().focus().deleteRange(range).toggleBulletList().run();
-      break;
-    case 'orderedList':
-      session.editor.chain().focus().deleteRange(range).toggleOrderedList().run();
-      break;
-    case 'taskList':
-      session.editor.chain().focus().deleteRange(range).toggleTaskList().run();
-      break;
-    case 'table':
-      session.editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .updateAttributes('table', { tableFormat: insertTableFormat })
-        .run();
-      break;
-    case 'codeBlock':
-      session.editor.chain().focus().deleteRange(range).setCodeBlock().run();
-      break;
-    case 'mermaid':
-      session.editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setCodeBlock({ language: 'mermaid' })
-        .insertContent('flowchart TD\n  A[Start] --> B[End]')
-        .run();
-      break;
-    case 'plantuml':
-      session.editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setCodeBlock({ language: 'plantuml' })
-        .insertContent('@startuml\nAlice -> Bob: Hello\n@enduml')
-        .run();
-      break;
-    case 'math':
-      session.editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setCodeBlock({ language: 'math' })
-        .insertContent('E = mc^2')
-        .run();
-      break;
-    case 'blockquote':
-      session.editor.chain().focus().deleteRange(range).toggleBlockquote().run();
-      break;
-    case 'horizontalRule':
-      session.editor.chain().focus().deleteRange(range).setHorizontalRule().run();
-      break;
-    case 'toc': {
-      const beforeSel = getCurrentVisualSelectionSnapshot();
-      const groupId = visualUndoTracker.nextGroupId({
-        kind: 'command',
-        timestamp: Date.now(),
-      });
-      pendingVisualGroupId = groupId;
-      pendingVisualSelectionBefore = beforeSel;
-      session.editor.chain().focus().deleteRange(range).run();
-      flushPendingVisualUpdate(true);
-      vscode.postMessage({
-        type: 'insertToc',
-        undoGroupId: groupId,
-        selectionBefore: beforeSel,
-      });
-      return;
-    }
-  }
-  flushPendingVisualUpdate();
-}
-
-function attachSlashMenuHandlers(): void {
-  const menu = getSlashMenuEl();
-  if (menu && menu.dataset.bound !== '1') {
-    menu.dataset.bound = '1';
-    menu.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-    });
-    menu.addEventListener('click', (event) => {
-      const btn = (event.target as HTMLElement | null)?.closest(
-        '.slash-menu-item',
-      ) as HTMLElement | null;
-      if (!btn) {
-        return;
-      }
-      const idx = Number(btn.getAttribute('data-slash-index'));
-      const item = slashMenuItems[idx];
-      if (item) {
-        executeSlashCommand(item);
-      }
-    });
-  }
-
-  const editorEl = document.getElementById('editor');
-  if (editorEl && editorEl.dataset.slashKeyBound !== '1') {
-    editorEl.dataset.slashKeyBound = '1';
-    editorEl.addEventListener(
-      'keydown',
-      (event: KeyboardEvent) => {
-        if (!slashMenuOpen || isVisualComposing || event.isComposing) {
-          return;
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          event.stopPropagation();
-          slashMenuSelectedIndex = (slashMenuSelectedIndex + 1) % slashMenuItems.length;
-          renderSlashMenuItems();
-        } else if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          event.stopPropagation();
-          slashMenuSelectedIndex =
-            (slashMenuSelectedIndex - 1 + slashMenuItems.length) % slashMenuItems.length;
-          renderSlashMenuItems();
-        } else if (event.key === 'Enter' || event.key === 'Tab') {
-          event.preventDefault();
-          event.stopPropagation();
-          const item = slashMenuItems[slashMenuSelectedIndex];
-          if (item) {
-            executeSlashCommand(item);
-          }
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          hideSlashMenu();
-        }
-      },
-      true,
-    );
-  }
-
-  if (document.body.dataset.slashDismissBound !== '1') {
-    document.body.dataset.slashDismissBound = '1';
-    document.addEventListener('mousedown', (event) => {
-      const target = event.target as HTMLElement | null;
-      if (!target?.closest('#slash-menu')) {
-        hideSlashMenu();
-      }
-    });
-  }
-}
-
-function getLinkInputBar(): HTMLElement | null {
-  return document.getElementById('link-input-bar');
-}
-
-function getLinkUrlInput(): HTMLInputElement | null {
-  return document.getElementById('link-url-input') as HTMLInputElement | null;
-}
-
-function hideLinkInputBar(): void {
-  getLinkInputBar()?.classList.add('hidden');
-}
-
-function showLinkInputBar(): void {
-  if (!session.editor || session.readonly || session.editorMode !== 'markdown') {
-    return;
-  }
-  session.editor.chain().focus().extendMarkRange('link').run();
-  const href = (session.editor.getAttributes('link').href as string) ?? '';
-  const bar = getLinkInputBar();
-  const input = getLinkUrlInput();
-  if (!bar || !input) {
-    return;
-  }
-  input.value = href;
-  bar.classList.remove('hidden');
-  input.focus();
-  input.select();
-}
-
-function applyLinkFromInput(): void {
-  if (!session.editor || session.readonly || session.editorMode !== 'markdown') {
-    hideLinkInputBar();
-    return;
-  }
-  const input = getLinkUrlInput();
-  if (!input) {
-    return;
-  }
-  flushPendingVisualUpdate();
-  session.nextVisualInputMeta = { kind: 'command', timestamp: Date.now() };
-  const url = input.value.trim();
-  if (url) {
-    session.editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
-  } else {
-    session.editor.chain().focus().extendMarkRange('link').unsetLink().run();
-  }
-  hideLinkInputBar();
-  session.editor.commands.focus();
-}
-
-function attachLinkInputHandlers(): void {
-  const input = getLinkUrlInput();
-  if (!input || input.dataset.bound === '1') {
-    return;
-  }
-  input.dataset.bound = '1';
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      applyLinkFromInput();
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      hideLinkInputBar();
-      session.editor?.commands.focus();
-    }
-  });
-}
-
 function isRawFocused(): boolean {
   const raw = getRawEditor();
   return !!raw && document.activeElement === raw;
@@ -1101,7 +219,7 @@ function syncRawTextFromHost(
   immediate = false,
   rawSelection?: { start: number; end: number },
 ): void {
-  latestMarkdownText = text;
+  session.latestMarkdownText = text;
   session.rawLineEnding = text.includes('\r\n') ? '\r\n' : '\n';
   const normalized = text.replace(/\r\n/g, '\n');
   // Host 正本の full sync（変換・undo 等）は Raw フォーカス中でも反映する。
@@ -1157,7 +275,7 @@ function getEditorRoot(): HTMLElement | null {
 function applyPreviewMarpHtml(html: string): void {
   const marpRoot = document.getElementById('preview-marp-root');
   const editorEl = getEditorRoot();
-  previewSurface = 'marp';
+  session.previewSurface = 'marp';
   if (marpRoot) {
     const styleChunks: string[] = [];
     const htmlWithoutStyles = html.replace(
@@ -1182,7 +300,7 @@ function applyPreviewMarpHtml(html: string): void {
 function applyPreviewTipTap(): void {
   const marpRoot = document.getElementById('preview-marp-root');
   const editorEl = getEditorRoot();
-  previewSurface = 'tiptap';
+  session.previewSurface = 'tiptap';
   document.getElementById('preview-marp-style')?.remove();
   if (marpRoot) {
     marpRoot.innerHTML = '';
@@ -1237,8 +355,8 @@ function resetUndoTrackingState(): void {
   visualUndoTracker.reset();
   rawUndoTracker.reset();
   session.nextVisualInputMeta = null;
-  pendingVisualGroupId = undefined;
-  pendingVisualSelectionBefore = undefined;
+  session.pendingVisualGroupId = undefined;
+  session.pendingVisualSelectionBefore = undefined;
   pendingRawGroupId = undefined;
   pendingRawSelectionBefore = undefined;
 }
@@ -1246,7 +364,7 @@ function resetUndoTrackingState(): void {
 function setModeUi(mode: EditorMode): void {
   const previousMode = session.editorMode;
   if (previousMode === 'markdown' && mode !== 'markdown') {
-    isVisualComposing = false;
+    session.isVisualComposing = false;
     flushFrontmatterEditsBeforeModeLeave();
     flushPendingVisualUpdate(true);
   }
@@ -1272,8 +390,8 @@ function setModeUi(mode: EditorMode): void {
       marpRoot.innerHTML = '';
       marpRoot.classList.add('hidden');
     }
-    previewSurface = 'tiptap';
-  } else if (previewSurface === 'marp') {
+    session.previewSurface = 'tiptap';
+  } else if (session.previewSurface === 'marp') {
     if (marpRoot) {
       marpRoot.classList.remove('hidden');
     }
@@ -1283,7 +401,7 @@ function setModeUi(mode: EditorMode): void {
   }
 
   if (editorEl) {
-    const hideEditor = mode === 'raw' || (mode === 'preview' && previewSurface === 'marp');
+    const hideEditor = mode === 'raw' || (mode === 'preview' && session.previewSurface === 'marp');
     editorEl.classList.toggle('hidden', hideEditor);
     editorEl.setAttribute('aria-readonly', String(mode === 'preview'));
   }
@@ -1321,7 +439,7 @@ function setModeUi(mode: EditorMode): void {
     rawEl.readOnly = !canEdit || mode !== 'raw';
   }
 
-  if (mode === 'markdown' || (mode === 'preview' && previewSurface === 'tiptap')) {
+  if (mode === 'markdown' || (mode === 'preview' && session.previewSurface === 'tiptap')) {
     requestAnimationFrame(() => {
       for (const fit of mermaidFitCallbacks) {
         fit();
@@ -1376,7 +494,7 @@ function updateFindWidgetAdapter(mode: EditorMode): void {
     } else {
       fw.setAdapter(null);
     }
-  } else if (mode === 'preview' && previewSurface === 'marp') {
+  } else if (mode === 'preview' && session.previewSurface === 'marp') {
     const marpRoot = document.getElementById('preview-marp-root');
     if (marpRoot) {
       if (!marpSearchAdapter) {
@@ -1420,11 +538,6 @@ function getSelectedText(): string {
 
 const FIND_SHORTCUT_EXCLUDE_SELECTOR = '#link-input-bar input, #image-popover input';
 
-function isImageLightboxOpen(): boolean {
-  const lb = getImageLightbox();
-  return !!lb && !lb.classList.contains('hidden');
-}
-
 function isShortcutInEditorScope(event: KeyboardEvent): boolean {
   if (isImageLightboxOpen()) {
     return false;
@@ -1439,62 +552,6 @@ function isShortcutInEditorScope(event: KeyboardEvent): boolean {
     return false;
   }
   return true;
-}
-
-let pendingContextMenuPayload: { plainText: string; html?: string } | null = null;
-
-function closeSelectionContextMenu(): void {
-  document.getElementById('selection-context-menu')?.classList.add('hidden');
-  pendingContextMenuPayload = null;
-}
-
-function positionContextMenu(
-  menu: HTMLElement,
-  clientX: number,
-  clientY: number,
-  fallbackHeight: number,
-): void {
-  menu.classList.remove('hidden');
-
-  const menuWidth = menu.offsetWidth || 180;
-  const menuHeight = menu.offsetHeight || fallbackHeight;
-  const viewportWidth = window.innerWidth;
-  const viewportHeight = window.innerHeight;
-
-  let left = clientX;
-  let top = clientY;
-
-  if (left + menuWidth > viewportWidth) {
-    left = Math.max(0, viewportWidth - menuWidth - 8);
-  }
-  if (top + menuHeight > viewportHeight) {
-    top = Math.max(0, viewportHeight - menuHeight - 8);
-  }
-
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
-}
-
-function updateContextMenuCopyButtons(menu: HTMLElement, hasSelection: boolean): void {
-  menu.querySelectorAll<HTMLButtonElement>('[data-copy-op]').forEach((btn) => {
-    btn.disabled = !hasSelection;
-  });
-}
-
-function bindCopyOpMenuItems(menuEl: HTMLElement, closeMenu: () => void): void {
-  menuEl.querySelectorAll('[data-copy-op]').forEach((item) => {
-    item.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute('data-copy-op');
-      const snapshot = pendingContextMenuPayload;
-      closeMenu();
-      if (op === 'plain') {
-        void copySelectionToClipboard(true, snapshot);
-      } else if (op === 'rich') {
-        void copySelectionToClipboard(false, snapshot);
-      }
-    });
-  });
 }
 
 function attachClipboardShortcuts(): void {
@@ -1553,7 +610,7 @@ function attachClipboardShortcuts(): void {
     event.preventDefault();
     event.stopPropagation();
     closeTableContextMenu();
-    pendingContextMenuPayload = payload;
+    session.pendingContextMenuPayload = payload;
     updateContextMenuCopyButtons(selectionMenu, true);
     positionContextMenu(selectionMenu, event.clientX, event.clientY, 72);
   });
@@ -1668,7 +725,7 @@ function attachUndoRedoShortcuts(): void {
       event.preventDefault();
       event.stopPropagation();
       if (session.editorMode === 'markdown') {
-        isVisualComposing = false;
+        session.isVisualComposing = false;
         flushFrontmatterEditsBeforeModeLeave();
         flushPendingVisualUpdate(true);
       } else if (session.editorMode === 'raw') {
@@ -1722,81 +779,11 @@ function flushPendingRawUpdate(forceCheckUnsynced = false): void {
   vscode.postMessage({
     type: 'updateRaw',
     markdown: encodeRawForHost(raw.value),
-    epoch: updateEpoch,
+    epoch: session.updateEpoch,
     undoGroupId,
     selectionBefore,
     selectionAfter,
   });
-}
-
-function getCurrentVisualSelectionSnapshot(): EditorSelectionSnapshot | undefined {
-  if (!session.editor) {
-    return undefined;
-  }
-  const { anchor, head } = session.editor.state.selection;
-  return { visual: { anchor, head } };
-}
-
-function emitVisualUpdatePayload(docJson: string, forceCommandGroup = false): void {
-  const undoGroupId = forceCommandGroup
-    ? visualUndoTracker.nextGroupId({ kind: 'command', timestamp: Date.now() })
-    : (pendingVisualGroupId ??
-      visualUndoTracker.nextGroupId(
-        session.nextVisualInputMeta ?? { kind: 'command', timestamp: Date.now() },
-      ));
-  const selectionBefore = pendingVisualSelectionBefore ?? lastCommittedVisualSelection;
-  const selectionAfter = getCurrentVisualSelectionSnapshot();
-  lastSyncedDocJsonStr = docJson;
-  lastCommittedVisualSelection = selectionAfter;
-  pendingVisualGroupId = undefined;
-  pendingVisualSelectionBefore = undefined;
-  session.nextVisualInputMeta = null;
-  vscode.postMessage({
-    type: 'update',
-    docJson,
-    epoch: updateEpoch,
-    undoGroupId,
-    selectionBefore,
-    selectionAfter,
-  });
-}
-
-/** Flush pending Visual debounce before mode switch or explicit actions. */
-function sendPendingVisualUpdate(forceCommandGroup = false): void {
-  if (
-    !session.editor ||
-    suppressUpdate ||
-    gfmConvertPending ||
-    session.readonly ||
-    session.editorMode !== 'markdown'
-  ) {
-    pendingVisualGroupId = undefined;
-    pendingVisualSelectionBefore = undefined;
-    session.nextVisualInputMeta = null;
-    return;
-  }
-  const json = session.editor.getJSON();
-  const docJson = serializeDocForHost(json);
-  if (docJson === lastSyncedDocJsonStr) {
-    pendingVisualGroupId = undefined;
-    pendingVisualSelectionBefore = undefined;
-    session.nextVisualInputMeta = null;
-    return;
-  }
-  emitVisualUpdatePayload(docJson, forceCommandGroup);
-  checkTableLimitsFromEditor(session.editor, json);
-}
-
-function flushPendingVisualUpdate(forceCheckUnsynced = false): void {
-  const hadTimer = !!visualUpdateTimer;
-  if (visualUpdateTimer) {
-    clearTimeout(visualUpdateTimer);
-    visualUpdateTimer = undefined;
-  }
-  if (!hadTimer && !forceCheckUnsynced) {
-    return;
-  }
-  sendPendingVisualUpdate(false);
 }
 
 /** Flush active editor edits (Raw or Visual) before save/blur/visibility change. */
@@ -1813,9 +800,9 @@ function flushActiveEditorEdits(resetComposing = false): void {
     }
   } else if (session.editorMode === 'markdown') {
     if (resetComposing) {
-      isVisualComposing = false;
+      session.isVisualComposing = false;
     }
-    if (!isVisualComposing) {
+    if (!session.isVisualComposing) {
       flushFrontmatterEditsBeforeModeLeave();
       flushPendingVisualUpdate(true);
     }
@@ -1903,10 +890,10 @@ function attachVisualInputHandlers(): void {
         return;
       }
       flushPendingVisualUpdate();
-      isVisualComposing = true;
+      session.isVisualComposing = true;
       hideSlashMenu();
-      pendingVisualSelectionBefore =
-        getCurrentVisualSelectionSnapshot() ?? lastCommittedVisualSelection;
+      session.pendingVisualSelectionBefore =
+        getCurrentVisualSelectionSnapshot() ?? session.lastCommittedVisualSelection;
     },
     true,
   );
@@ -1915,27 +902,27 @@ function attachVisualInputHandlers(): void {
     'compositionend',
     () => {
       if (session.readonly || session.editorMode !== 'markdown') {
-        isVisualComposing = false;
+        session.isVisualComposing = false;
         return;
       }
-      isVisualComposing = false;
+      session.isVisualComposing = false;
       const meta: UndoInputEvent = {
         kind: 'compositionConfirm',
         timestamp: Date.now(),
       };
       session.nextVisualInputMeta = meta;
-      pendingVisualGroupId = visualUndoTracker.nextGroupId(meta);
+      session.pendingVisualGroupId = visualUndoTracker.nextGroupId(meta);
       // ProseMirror schedules endComposition after 20ms; flush after it settles.
       setTimeout(() => {
         if (
-          !isVisualComposing &&
+          !session.isVisualComposing &&
           session.editor &&
           !session.readonly &&
           session.editorMode === 'markdown'
         ) {
-          if (visualUpdateTimer) {
-            clearTimeout(visualUpdateTimer);
-            visualUpdateTimer = undefined;
+          if (session.visualUpdateTimer) {
+            clearTimeout(session.visualUpdateTimer);
+            session.visualUpdateTimer = undefined;
           }
           sendPendingVisualUpdate(false);
         }
@@ -1952,7 +939,7 @@ function attachVisualInputHandlers(): void {
     if (nextTarget && editorEl.contains(nextTarget)) {
       return;
     }
-    isVisualComposing = false;
+    session.isVisualComposing = false;
     flushFrontmatterEditsBeforeModeLeave();
     flushPendingVisualUpdate(true);
   });
@@ -1964,7 +951,7 @@ function attachVisualInputHandlers(): void {
         !session.editor ||
         session.readonly ||
         session.editorMode !== 'markdown' ||
-        isVisualComposing
+        session.isVisualComposing
       ) {
         return;
       }
@@ -1977,14 +964,18 @@ function attachVisualInputHandlers(): void {
         return;
       }
       const nextGroupId = visualUndoTracker.nextGroupId(meta);
-      if (visualUpdateTimer && pendingVisualGroupId && nextGroupId !== pendingVisualGroupId) {
+      if (
+        session.visualUpdateTimer &&
+        session.pendingVisualGroupId &&
+        nextGroupId !== session.pendingVisualGroupId
+      ) {
         flushPendingVisualUpdate();
       }
-      if (!pendingVisualGroupId) {
-        pendingVisualSelectionBefore =
-          getCurrentVisualSelectionSnapshot() ?? lastCommittedVisualSelection;
+      if (!session.pendingVisualGroupId) {
+        session.pendingVisualSelectionBefore =
+          getCurrentVisualSelectionSnapshot() ?? session.lastCommittedVisualSelection;
       }
-      pendingVisualGroupId = nextGroupId;
+      session.pendingVisualGroupId = nextGroupId;
       session.nextVisualInputMeta = meta;
     },
     true,
@@ -1992,378 +983,6 @@ function attachVisualInputHandlers(): void {
 }
 
 // --- Image Rich Editing (Popover, Lightbox, Drag & Drop) ---
-
-let activeImageElement: HTMLImageElement | null = null;
-let imagePopoverReopenTimer: ReturnType<typeof setTimeout> | undefined;
-let imageEditingHandlersAttached = false;
-
-function getImagePopover(): HTMLElement | null {
-  return document.getElementById('image-popover');
-}
-
-function getImageLightbox(): HTMLElement | null {
-  return document.getElementById('image-lightbox');
-}
-
-function openLightbox(src: string, alt: string): void {
-  const lightbox = getImageLightbox();
-  if (!lightbox) {
-    return;
-  }
-  const img = lightbox.querySelector('.lightbox-image') as HTMLImageElement | null;
-  const caption = lightbox.querySelector('.lightbox-caption') as HTMLElement | null;
-  if (img) {
-    img.setAttribute('src', src);
-    img.setAttribute('alt', alt || '');
-  }
-  if (caption) {
-    caption.textContent = alt || '';
-  }
-  lightbox.classList.remove('hidden');
-}
-
-function closeLightbox(): void {
-  const lightbox = getImageLightbox();
-  if (!lightbox) {
-    return;
-  }
-  lightbox.classList.add('hidden');
-}
-
-function hideImagePopover(): void {
-  if (imagePopoverReopenTimer !== undefined) {
-    clearTimeout(imagePopoverReopenTimer);
-    imagePopoverReopenTimer = undefined;
-  }
-  const popover = getImagePopover();
-  if (popover) {
-    popover.classList.add('hidden');
-  }
-  activeImageElement = null;
-}
-
-function positionImagePopover(img: HTMLImageElement): void {
-  const popover = getImagePopover();
-  if (!popover) {
-    return;
-  }
-  const rect = img.getBoundingClientRect();
-  popover.style.left = '';
-  popover.style.top = '';
-  popover.classList.remove('hidden');
-  const popRect = popover.getBoundingClientRect();
-  const margin = 8;
-  let top = window.scrollY + rect.bottom + 6;
-  if (popRect.height > 0 && rect.bottom + 6 + popRect.height > window.innerHeight - margin) {
-    top = Math.max(window.scrollY + margin, window.scrollY + rect.top - popRect.height - 6);
-  }
-  const clampedLeft = Math.max(margin, rect.left);
-  let left = window.scrollX + clampedLeft;
-  if (popRect.width > 0 && clampedLeft + popRect.width > window.innerWidth - margin) {
-    left = Math.max(
-      window.scrollX + margin,
-      window.scrollX + window.innerWidth - popRect.width - margin,
-    );
-  }
-  popover.style.top = `${top}px`;
-  popover.style.left = `${left}px`;
-}
-
-function showImagePopover(img: HTMLImageElement): void {
-  if (session.readonly || session.editorMode !== 'markdown') {
-    hideImagePopover();
-    return;
-  }
-  activeImageElement = img;
-  const popover = getImagePopover();
-  if (!popover) {
-    return;
-  }
-
-  const altInput = popover.querySelector('#image-alt-input') as HTMLInputElement | null;
-  if (altInput) {
-    altInput.value = img.getAttribute('alt') || '';
-  }
-
-  const currentWidth = img.getAttribute('width') || img.getAttribute('data-width') || '';
-  for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-preset]')) {
-    const preset = btn.getAttribute('data-preset');
-    const isActive = preset === currentWidth || (preset === '100%' && !currentWidth);
-    btn.classList.toggle('active', isActive);
-  }
-
-  const currentAlign = img.getAttribute('align') || img.getAttribute('data-align') || '';
-  for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-align]')) {
-    const a = btn.getAttribute('data-align');
-    btn.classList.toggle('active', a === currentAlign);
-  }
-
-  positionImagePopover(img);
-}
-
-function updateActiveImageAttributes(attrs: {
-  width?: string | null;
-  align?: ImageAlign;
-  alt?: string;
-}): void {
-  if (!session.editor || !activeImageElement) {
-    return;
-  }
-  try {
-    flushPendingVisualUpdate();
-    const rawPos = session.editor.view.posAtDOM(activeImageElement, 0);
-    if (typeof rawPos !== 'number' || rawPos < 0) {
-      return;
-    }
-    let targetPos = rawPos;
-    let node = session.editor.state.doc.nodeAt(targetPos);
-    if (!node || node.type.name !== 'image') {
-      const resolved = session.editor.state.doc.resolve(rawPos);
-      if (resolved.nodeBefore && resolved.nodeBefore.type.name === 'image') {
-        targetPos = rawPos - resolved.nodeBefore.nodeSize;
-        node = resolved.nodeBefore;
-      } else if (resolved.nodeAfter && resolved.nodeAfter.type.name === 'image') {
-        node = resolved.nodeAfter;
-      } else {
-        return;
-      }
-    }
-    const updatedAttrs: Record<string, unknown> = {
-      ...node.attrs,
-    };
-    if (attrs.width !== undefined) {
-      updatedAttrs.width = attrs.width;
-    }
-    if (attrs.align !== undefined) {
-      updatedAttrs.align = attrs.align;
-    }
-    if (attrs.alt !== undefined) {
-      updatedAttrs.alt = attrs.alt;
-    }
-
-    const tr = session.editor.state.tr.setNodeMarkup(targetPos, undefined, updatedAttrs);
-    session.editor.view.dispatch(tr);
-    postDocUpdate();
-
-    if (imagePopoverReopenTimer !== undefined) {
-      clearTimeout(imagePopoverReopenTimer);
-    }
-    imagePopoverReopenTimer = setTimeout(() => {
-      imagePopoverReopenTimer = undefined;
-      const domNode = session.editor?.view.nodeDOM(targetPos);
-      const newImg =
-        domNode instanceof HTMLImageElement
-          ? domNode
-          : domNode instanceof HTMLElement
-            ? domNode.querySelector('img')
-            : null;
-      if (newImg) {
-        showImagePopover(newImg);
-      }
-    }, 10);
-  } catch {
-    // DOM to node lookup failed
-  }
-}
-
-function attachImageEditingHandlers(): void {
-  if (imageEditingHandlersAttached) {
-    return;
-  }
-  imageEditingHandlersAttached = true;
-  const popover = getImagePopover();
-  if (popover) {
-    for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-preset]')) {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const preset = btn.getAttribute('data-preset') || '';
-        const newWidth = applyImageSizePreset(preset);
-        updateActiveImageAttributes({ width: newWidth });
-      });
-    }
-
-    for (const btn of popover.querySelectorAll<HTMLButtonElement>('button[data-align]')) {
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const clicked = btn.getAttribute('data-align') as 'left' | 'center' | 'right';
-        const curAlign = (activeImageElement?.getAttribute('data-align') ||
-          activeImageElement?.getAttribute('align') ||
-          null) as ImageAlign;
-        const newAlign = toggleImageAlign(curAlign, clicked);
-        updateActiveImageAttributes({ align: newAlign });
-      });
-    }
-
-    const altInput = popover.querySelector('#image-alt-input') as HTMLInputElement | null;
-    if (altInput) {
-      let altCommittedByEnter = false;
-      altInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          const currentAlt = activeImageElement?.getAttribute('alt') ?? '';
-          if (altInput.value !== currentAlt) {
-            altCommittedByEnter = true;
-            updateActiveImageAttributes({ alt: altInput.value });
-          }
-          try {
-            altInput.blur();
-          } finally {
-            altCommittedByEnter = false;
-          }
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          hideImagePopover();
-        }
-      });
-      altInput.addEventListener('change', () => {
-        if (altCommittedByEnter) {
-          altCommittedByEnter = false;
-          return;
-        }
-        const currentAlt = activeImageElement?.getAttribute('alt') ?? '';
-        if (altInput.value !== currentAlt) {
-          updateActiveImageAttributes({ alt: altInput.value });
-        }
-      });
-    }
-
-    const zoomBtn = popover.querySelector("button[data-action='zoom']") as HTMLButtonElement | null;
-    if (zoomBtn) {
-      zoomBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (activeImageElement) {
-          openLightbox(activeImageElement.src, activeImageElement.alt);
-        }
-      });
-    }
-  }
-
-  const lightbox = getImageLightbox();
-  if (lightbox) {
-    lightbox.querySelector('.lightbox-backdrop')?.addEventListener('click', () => {
-      if (shouldCloseLightbox({ target: 'backdrop' })) {
-        closeLightbox();
-      }
-    });
-    lightbox.querySelector('.lightbox-close')?.addEventListener('click', () => {
-      closeLightbox();
-    });
-    lightbox.querySelector('.lightbox-image')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-    });
-  }
-
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key === 'Escape') {
-        if (isImageLightboxOpen()) {
-          if (shouldCloseLightbox({ key: 'Escape', target: 'none' })) {
-            e.preventDefault();
-            e.stopPropagation();
-            closeLightbox();
-            return;
-          }
-        }
-        hideImagePopover();
-      }
-    },
-    true,
-  );
-
-  document.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement | null;
-    if (target && target.tagName === 'IMG' && !target.classList.contains('lightbox-image')) {
-      const img = target as HTMLImageElement;
-      const mode = session.editorMode === 'preview' ? 'preview' : 'visual';
-      if (shouldOpenLightbox({ mode, readonly: session.readonly, trigger: 'click' })) {
-        openLightbox(img.src, img.alt);
-      } else if (!session.readonly && session.editorMode === 'markdown') {
-        showImagePopover(img);
-      }
-      return;
-    }
-    if (popover && !popover.contains(target) && target !== activeImageElement) {
-      hideImagePopover();
-    }
-  });
-
-  document.addEventListener('dblclick', (e) => {
-    const target = e.target as HTMLElement | null;
-    if (target && target.tagName === 'IMG' && !target.classList.contains('lightbox-image')) {
-      const img = target as HTMLImageElement;
-      const mode = session.editorMode === 'preview' ? 'preview' : 'visual';
-      if (shouldOpenLightbox({ mode, readonly: session.readonly, trigger: 'dblclick' })) {
-        openLightbox(img.src, img.alt);
-      }
-    }
-  });
-}
-
-function inferImageMimeFromName(fileName: string): string {
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.gif')) return 'image/gif';
-  if (lower.endsWith('.svg')) return 'image/svg+xml';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return 'image/png';
-}
-
-function attachImageDragDropHandlers(): void {
-  if (document.body.dataset.imageDropBound === '1') {
-    return;
-  }
-  document.body.dataset.imageDropBound = '1';
-
-  window.addEventListener('dragover', (event) => {
-    const types = Array.from(event.dataTransfer?.types ?? []);
-    if (isImageFileDrag(types)) {
-      event.preventDefault();
-    }
-  });
-
-  window.addEventListener('drop', (event) => {
-    const types = Array.from(event.dataTransfer?.types ?? []);
-    if (isImageFileDrag(types)) {
-      event.preventDefault();
-      if (session.readonly || session.editorMode === 'preview') {
-        return;
-      }
-      const files = Array.from(event.dataTransfer?.files ?? []).filter(
-        (file) => file.type.startsWith('image/') || /\.(png|jpe?g|gif|svg|webp)$/i.test(file.name),
-      );
-      if (files.length === 0) {
-        return;
-      }
-      void (async () => {
-        for (const file of files) {
-          const base64 = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-              const result = typeof reader.result === 'string' ? reader.result : '';
-              resolve(result.split(',')[1] ?? '');
-            };
-            reader.onerror = () => resolve('');
-            reader.readAsDataURL(file);
-          });
-          if (base64) {
-            vscode.postMessage({
-              type: 'pasteImage',
-              mime: file.type || inferImageMimeFromName(file.name),
-              dataBase64: base64,
-              fileName: file.name,
-              isMultiDrop: files.length > 1,
-            });
-          }
-        }
-      })();
-    }
-  });
-}
-
 let pendingInitialDoc: TipTapDoc | undefined;
 let commonHandlersAttached = false;
 
@@ -2442,7 +1061,7 @@ function applyMode(mode: EditorMode, notifyHost: boolean): void {
     }
     const skipOverwrite = !notifyHost && previousMode === 'raw' && rawEditedSinceModeSwitch;
     if (!skipOverwrite) {
-      syncRawTextFromHost(latestMarkdownText, true);
+      syncRawTextFromHost(session.latestMarkdownText, true);
     }
   }
   if (notifyHost) {
@@ -2461,7 +1080,7 @@ function initEditor(initialDoc: TipTapDoc): void {
     session.editor = undefined;
   }
 
-  suppressUpdate = true;
+  session.suppressUpdate = true;
   try {
     const content = prepareDocForEditor(initialDoc);
 
@@ -2472,45 +1091,45 @@ function initEditor(initialDoc: TipTapDoc): void {
       editable: !session.readonly && session.editorMode === 'markdown',
       onUpdate: ({ editor: ed }) => {
         if (
-          suppressUpdate ||
-          gfmConvertPending ||
+          session.suppressUpdate ||
+          session.gfmConvertPending ||
           session.readonly ||
           session.editorMode !== 'markdown' ||
-          isVisualComposing
+          session.isVisualComposing
         ) {
           return;
         }
         updateSlashMenuFromSelection();
-        if (!pendingVisualGroupId) {
+        if (!session.pendingVisualGroupId) {
           const meta = session.nextVisualInputMeta ?? {
             kind: 'command',
             timestamp: Date.now(),
           };
           session.nextVisualInputMeta = null;
-          pendingVisualSelectionBefore = lastCommittedVisualSelection;
-          pendingVisualGroupId = visualUndoTracker.nextGroupId(meta);
+          session.pendingVisualSelectionBefore = session.lastCommittedVisualSelection;
+          session.pendingVisualGroupId = visualUndoTracker.nextGroupId(meta);
         }
-        if (visualUpdateTimer) {
-          clearTimeout(visualUpdateTimer);
+        if (session.visualUpdateTimer) {
+          clearTimeout(session.visualUpdateTimer);
         }
-        visualUpdateTimer = setTimeout(() => {
-          visualUpdateTimer = undefined;
+        session.visualUpdateTimer = setTimeout(() => {
+          session.visualUpdateTimer = undefined;
           if (
-            suppressUpdate ||
-            gfmConvertPending ||
+            session.suppressUpdate ||
+            session.gfmConvertPending ||
             session.readonly ||
             session.editorMode !== 'markdown'
           ) {
-            pendingVisualGroupId = undefined;
-            pendingVisualSelectionBefore = undefined;
+            session.pendingVisualGroupId = undefined;
+            session.pendingVisualSelectionBefore = undefined;
             session.nextVisualInputMeta = null;
             return;
           }
           const json = ed.getJSON();
           const docJson = serializeDocForHost(json);
-          if (docJson === lastSyncedDocJsonStr) {
-            pendingVisualGroupId = undefined;
-            pendingVisualSelectionBefore = undefined;
+          if (docJson === session.lastSyncedDocJsonStr) {
+            session.pendingVisualGroupId = undefined;
+            session.pendingVisualSelectionBefore = undefined;
             session.nextVisualInputMeta = null;
             return;
           }
@@ -2525,8 +1144,8 @@ function initEditor(initialDoc: TipTapDoc): void {
       session.editor.view.dispatch(fixTr);
     }
 
-    lastSyncedDocJsonStr = serializeDocForHost(session.editor.getJSON());
-    lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
+    session.lastSyncedDocJsonStr = serializeDocForHost(session.editor.getJSON());
+    session.lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
     isEditorInitialized = true;
     (window as unknown as Record<string, unknown>).__mdWysiwygEditor = session.editor;
     attachToolbarHandlers();
@@ -2544,20 +1163,20 @@ function initEditor(initialDoc: TipTapDoc): void {
       }
       if (
         !transaction.docChanged &&
-        !suppressUpdate &&
-        !isVisualComposing &&
-        !pendingVisualGroupId &&
+        !session.suppressUpdate &&
+        !session.isVisualComposing &&
+        !session.pendingVisualGroupId &&
         session.editorMode === 'markdown'
       ) {
         const cur = getCurrentVisualSelectionSnapshot();
         if (
           cur?.visual &&
-          lastCommittedVisualSelection?.visual &&
-          (cur.visual.anchor !== lastCommittedVisualSelection.visual.anchor ||
-            cur.visual.head !== lastCommittedVisualSelection.visual.head)
+          session.lastCommittedVisualSelection?.visual &&
+          (cur.visual.anchor !== session.lastCommittedVisualSelection.visual.anchor ||
+            cur.visual.head !== session.lastCommittedVisualSelection.visual.head)
         ) {
           visualUndoTracker.notifyCursorMove();
-          lastCommittedVisualSelection = cur;
+          session.lastCommittedVisualSelection = cur;
         }
       }
     });
@@ -2570,7 +1189,7 @@ function initEditor(initialDoc: TipTapDoc): void {
     updateTableMenuButtonStyle();
     setModeUi(session.editorMode);
   } finally {
-    suppressUpdate = false;
+    session.suppressUpdate = false;
   }
 }
 
@@ -2589,17 +1208,17 @@ function applyExternalDoc(
   if (session.editorMode === 'markdown' && session.editor.isFocused && !options?.force) {
     return;
   }
-  if (visualUpdateTimer) {
-    clearTimeout(visualUpdateTimer);
-    visualUpdateTimer = undefined;
+  if (session.visualUpdateTimer) {
+    clearTimeout(session.visualUpdateTimer);
+    session.visualUpdateTimer = undefined;
   }
   hideSlashMenu();
-  pendingVisualGroupId = undefined;
-  pendingVisualSelectionBefore = undefined;
+  session.pendingVisualGroupId = undefined;
+  session.pendingVisualSelectionBefore = undefined;
   session.nextVisualInputMeta = null;
   visualUndoTracker.reset();
 
-  suppressUpdate = true;
+  session.suppressUpdate = true;
   try {
     const prepared = prepareDocForEditor(doc);
     let appliedDiff = false;
@@ -2664,8 +1283,8 @@ function applyExternalDoc(
       session.editor.view.dispatch(fixTr);
     }
 
-    lastSyncedDocJsonStr = serializeDocForHost(session.editor.getJSON());
-    lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
+    session.lastSyncedDocJsonStr = serializeDocForHost(session.editor.getJSON());
+    session.lastCommittedVisualSelection = getCurrentVisualSelectionSnapshot();
     updateTableMenuState();
     if (options?.isUndoRedo && session.editorMode === 'markdown') {
       try {
@@ -2675,12 +1294,12 @@ function applyExternalDoc(
       }
     }
   } finally {
-    suppressUpdate = false;
+    session.suppressUpdate = false;
   }
 
   if (
     session.editorMode === 'markdown' ||
-    (session.editorMode === 'preview' && previewSurface === 'tiptap')
+    (session.editorMode === 'preview' && session.previewSurface === 'tiptap')
   ) {
     requestAnimationFrame(() => {
       for (const fit of mermaidFitCallbacks) {
@@ -2771,63 +1390,6 @@ function attachModeToolbarHandlers(): void {
   attachTablePipeAlignmentToggleHandler();
   attachLinkNavigationHandlers();
   attachSlashMenuHandlers();
-}
-
-function updateTablePipeAlignmentUi(): void {
-  if (document.body) {
-    document.body.dataset.tablePipeAlignment = tablePipeAlignment;
-  }
-  const btn = document.querySelector(
-    '#mode-toolbar button[data-action="toggle-table-pipe-alignment"]',
-  ) as HTMLButtonElement | null;
-  if (btn) {
-    btn.dataset.alignment = tablePipeAlignment;
-    btn.textContent = tablePipeAlignment === 'compact' ? 'Table: Compact' : 'Table: Aligned';
-    btn.setAttribute('aria-pressed', String(tablePipeAlignment === 'aligned'));
-    btn.classList.toggle('hidden', session.editorMode !== 'raw');
-    btn.disabled = session.readonly;
-  }
-  updateTableMenuState();
-}
-
-function setLocalTablePipeAlignment(
-  alignment: TablePipeAlignment,
-  options?: { notifyHost?: boolean; persist?: boolean },
-): void {
-  tablePipeAlignment = alignment;
-  updateTablePipeAlignmentUi();
-  if (options?.notifyHost) {
-    vscode.postMessage({
-      type: 'setTablePipeAlignment',
-      alignment,
-      persist: options.persist ?? false,
-    });
-  }
-}
-
-function toggleSessionTablePipeAlignment(): void {
-  if (session.readonly) {
-    return;
-  }
-  const next: TablePipeAlignment = tablePipeAlignment === 'aligned' ? 'compact' : 'aligned';
-  setLocalTablePipeAlignment(next, { notifyHost: true, persist: false });
-}
-
-function attachTablePipeAlignmentToggleHandler(): void {
-  const btn = document.querySelector(
-    '#mode-toolbar button[data-action="toggle-table-pipe-alignment"]',
-  ) as HTMLButtonElement | null;
-  if (!btn || btn.dataset.bound === '1') {
-    return;
-  }
-  btn.dataset.bound = '1';
-  btn.addEventListener('click', () => {
-    if (session.readonly || session.editorMode !== 'raw') {
-      return;
-    }
-    toggleSessionTablePipeAlignment();
-    getRawEditor()?.focus();
-  });
 }
 
 function attachTablePipeAlignmentShortcut(): void {
@@ -2992,7 +1554,7 @@ function applyRawTextChange(
   vscode.postMessage({
     type: 'updateRaw',
     markdown: encodeRawForHost(updatedText),
-    epoch: updateEpoch,
+    epoch: session.updateEpoch,
     undoGroupId,
     selectionBefore,
     selectionAfter,
@@ -3161,11 +1723,11 @@ function attachRawEditorHandlers(): void {
     triggerRawUpdate(false);
     updateRawLineNumbers();
     scheduleCursorStatusUpdate();
-    if (rawOutlineTimer) {
-      clearTimeout(rawOutlineTimer);
+    if (session.rawOutlineTimer) {
+      clearTimeout(session.rawOutlineTimer);
     }
-    rawOutlineTimer = setTimeout(() => {
-      rawOutlineTimer = undefined;
+    session.rawOutlineTimer = setTimeout(() => {
+      session.rawOutlineTimer = undefined;
       renderOutline();
     }, 150);
   });
@@ -3209,7 +1771,12 @@ function attachRawEditorHandlers(): void {
     // 1. Tab / Shift+Tab: Table alignment (cursor stays in place) or List indent
     if (e.key === 'Tab') {
       // Table formatting (cursor position change is forbidden: direction 'stay')
-      const navResult = navigateTable(raw.value, raw.selectionStart, 'stay', tablePipeAlignment);
+      const navResult = navigateTable(
+        raw.value,
+        raw.selectionStart,
+        'stay',
+        session.tablePipeAlignment,
+      );
       if (navResult) {
         e.preventDefault();
         if (navResult.updatedText === raw.value) {
@@ -3361,7 +1928,7 @@ function attachRawEditorHandlers(): void {
     ) {
       const mdTable = convertSmartPasteToMarkdown(
         { plainText: pasted, htmlText: htmlPasted },
-        tablePipeAlignment,
+        session.tablePipeAlignment,
       );
       if (mdTable) {
         e.preventDefault();
@@ -3376,77 +1943,6 @@ function attachRawEditorHandlers(): void {
       }
     }
   });
-}
-
-function getActiveTableCellPosition(ed: Editor): {
-  tablePos: number;
-  tableNode: TipTapNodeLike;
-  rowIndex: number;
-  colIndex: number;
-} | null {
-  const { $from } = ed.state.selection;
-  let tableDepth = -1;
-  let rowDepth = -1;
-  let cellDepth = -1;
-  for (let d = $from.depth; d > 0; d--) {
-    const name = $from.node(d).type.name;
-    if (cellDepth < 0 && (name === 'tableCell' || name === 'tableHeader')) {
-      cellDepth = d;
-    } else if (rowDepth < 0 && name === 'tableRow') {
-      rowDepth = d;
-    } else if (tableDepth < 0 && name === 'table') {
-      tableDepth = d;
-      break;
-    }
-  }
-  if (tableDepth < 0 || rowDepth < 0 || cellDepth < 0) {
-    return null;
-  }
-  const tablePos = $from.before(tableDepth);
-  const tableNode = $from.node(tableDepth).toJSON() as TipTapNodeLike;
-  const rowIndex = $from.index(tableDepth);
-  const colIndex = $from.index(rowDepth);
-  return { tablePos, tableNode, rowIndex, colIndex };
-}
-
-function applyModifiedTableNode(
-  ed: Editor,
-  tablePos: number,
-  updatedTableJson: TipTapNodeLike,
-  targetRowIndex: number,
-  targetColIndex: number,
-): void {
-  const { state, view } = ed;
-  const oldTableNode = state.doc.nodeAt(tablePos);
-  if (!oldTableNode) {
-    return;
-  }
-  const newTablePmNode = state.schema.nodeFromJSON(updatedTableJson);
-  if (newTablePmNode.childCount === 0) {
-    return;
-  }
-  const tr = state.tr.replaceWith(tablePos, tablePos + oldTableNode.nodeSize, newTablePmNode);
-
-  // Compute position inside target cell to keep caret following the moved/duplicated cell
-  let offsetInTable = 1; // inside table
-  const safeRow = Math.max(0, Math.min(targetRowIndex, newTablePmNode.childCount - 1));
-  for (let r = 0; r < safeRow; r++) {
-    offsetInTable += newTablePmNode.child(r).nodeSize;
-  }
-  const rowNode = newTablePmNode.child(safeRow);
-  offsetInTable += 1; // inside tableRow
-  const safeCol = Math.max(0, Math.min(targetColIndex, Math.max(0, rowNode.childCount - 1)));
-  for (let c = 0; c < safeCol; c++) {
-    offsetInTable += rowNode.child(c).nodeSize;
-  }
-  const targetPos = Math.min(tr.doc.content.size, tablePos + offsetInTable + 2);
-  try {
-    tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
-  } catch {
-    // Fallback if position resolution fails
-  }
-  view.dispatch(tr.scrollIntoView());
-  ed.view.focus();
 }
 
 function attachToolbarHandlers(): void {
@@ -3562,541 +2058,6 @@ function updateFormatToolbarPressedState(): void {
   });
 }
 
-function getTableContext(ed: Editor): TableContext {
-  if (!ed.isActive('table')) {
-    return { inTable: false, tableIndex: -1, tableFormat: null };
-  }
-
-  const $from = ed.state.selection.$from;
-  let tableDepth = -1;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    if ($from.node(depth).type.name === 'table') {
-      tableDepth = depth;
-      break;
-    }
-  }
-  if (tableDepth < 0) {
-    return { inTable: false, tableIndex: -1, tableFormat: null };
-  }
-
-  const tableAttrs = ed.getAttributes('table') as Record<string, unknown>;
-  const tableFormat = inferTableFormat(tableAttrs);
-
-  // Index among top-level doc blocks only — must match convertTableToGfmAtIndex(doc.content).
-  const currentPos = $from.before(tableDepth);
-  let tableIndex = 0;
-  let matched = false;
-  ed.state.doc.forEach((node, offset) => {
-    if (matched || node.type.name !== 'table') {
-      return;
-    }
-    if (offset === currentPos) {
-      matched = true;
-      return;
-    }
-    tableIndex += 1;
-  });
-
-  if (!matched) {
-    return { inTable: false, tableIndex: -1, tableFormat: null };
-  }
-
-  return { inTable: true, tableIndex, tableFormat };
-}
-
-function updateTableMenuButtonStyle(): void {
-  const btn = document.getElementById('table-menu-btn');
-  if (!btn) {
-    return;
-  }
-  btn.classList.toggle('table-format-html', insertTableFormat === 'html');
-}
-
-function closeTableMenuPanel(): void {
-  document.getElementById('table-menu-panel')?.classList.add('hidden');
-}
-
-function openTableMenuPanel(): void {
-  updateTableMenuState();
-  document.getElementById('table-menu-panel')?.classList.remove('hidden');
-}
-
-function closeTableContextMenu(): void {
-  document.getElementById('table-context-menu')?.classList.add('hidden');
-  pendingContextMenuPayload = null;
-}
-
-function openTableContextMenu(
-  clientX: number,
-  clientY: number,
-  precomputedPayload?: { plainText: string; html?: string } | null,
-): void {
-  const menu = document.getElementById('table-context-menu');
-  if (!menu) {
-    return;
-  }
-  closeSelectionContextMenu();
-  const payload =
-    precomputedPayload !== undefined ? precomputedPayload : getSelectedClipboardPayload();
-  pendingContextMenuPayload = payload;
-  updateContextMenuCopyButtons(menu, !!payload);
-  positionContextMenu(menu, clientX, clientY, 220);
-}
-
-function updateTableMenuState(): void {
-  const panel = document.getElementById('table-menu-panel');
-  if (!panel) {
-    return;
-  }
-
-  const disabled = session.readonly || session.editorMode !== 'markdown';
-  const ctx = session.editor
-    ? getTableContext(session.editor)
-    : { inTable: false, tableIndex: -1, tableFormat: null };
-
-  panel.querySelectorAll('[data-table-op]').forEach((item) => {
-    const el = item as HTMLButtonElement;
-    const op = el.getAttribute('data-table-op');
-    let isDisabled = disabled;
-
-    if (
-      op === 'addRowBefore' ||
-      op === 'addRowAfter' ||
-      op === 'moveRowUp' ||
-      op === 'moveRowDown' ||
-      op === 'duplicateRow' ||
-      op === 'deleteRow' ||
-      op === 'addColumnBefore' ||
-      op === 'addColumnAfter' ||
-      op === 'moveColumnLeft' ||
-      op === 'moveColumnRight' ||
-      op === 'deleteColumn' ||
-      op === 'alignLeft' ||
-      op === 'alignCenter' ||
-      op === 'alignRight' ||
-      op === 'deleteTable' ||
-      op === 'convertToGfm' ||
-      op === 'convertToHtml' ||
-      op === 'formatTable'
-    ) {
-      isDisabled = disabled || !ctx.inTable;
-      if (!isDisabled && op === 'convertToGfm' && ctx.tableFormat === 'gfm') {
-        isDisabled = true;
-      }
-      if (!isDisabled && op === 'convertToHtml' && ctx.tableFormat === 'html') {
-        isDisabled = true;
-      }
-    }
-
-    el.disabled = isDisabled;
-    el.classList.toggle('menu-checked', false);
-
-    if (op === 'convertToGfm' && ctx.inTable && ctx.tableFormat === 'gfm') {
-      el.classList.add('menu-checked');
-    }
-    if (op === 'convertToHtml' && ctx.inTable && ctx.tableFormat === 'html') {
-      el.classList.add('menu-checked');
-    }
-    if (op === 'setDefaultGfm' && insertTableFormat === 'gfm') {
-      el.classList.add('menu-checked');
-    }
-    if (op === 'setDefaultHtml' && insertTableFormat === 'html') {
-      el.classList.add('menu-checked');
-    }
-    if (op === 'setPipeAligned' && tablePipeAlignment === 'aligned') {
-      el.classList.add('menu-checked');
-    }
-    if (op === 'setPipeCompact' && tablePipeAlignment === 'compact') {
-      el.classList.add('menu-checked');
-    }
-  });
-}
-
-function restoreOriginalImageSrcs(node: JSONContent): JSONContent {
-  let nextAttrs = node.attrs;
-  if (
-    node.type === 'image' &&
-    node.attrs &&
-    typeof node.attrs.originalSrc === 'string' &&
-    node.attrs.originalSrc.length > 0 &&
-    node.attrs.src !== node.attrs.originalSrc
-  ) {
-    nextAttrs = {
-      ...node.attrs,
-      src: node.attrs.originalSrc,
-    };
-  }
-  const nextContent = Array.isArray(node.content)
-    ? node.content.map(restoreOriginalImageSrcs)
-    : undefined;
-  if (nextAttrs === node.attrs && nextContent === undefined) {
-    return node;
-  }
-  return {
-    ...node,
-    ...(nextAttrs !== undefined ? { attrs: nextAttrs } : {}),
-    ...(nextContent !== undefined ? { content: nextContent } : {}),
-  };
-}
-
-function serializeDocForHost(json: JSONContent): string {
-  return JSON.stringify(restoreOriginalImageSrcs(json));
-}
-
-function postDocUpdate(): void {
-  if (
-    !session.editor ||
-    session.readonly ||
-    session.editorMode !== 'markdown' ||
-    gfmConvertPending
-  ) {
-    return;
-  }
-  if (visualUpdateTimer) {
-    clearTimeout(visualUpdateTimer);
-    visualUpdateTimer = undefined;
-  }
-  sendPendingVisualUpdate(true);
-}
-
-function handleTableOperation(op: string): void {
-  closeTableMenuPanel();
-  closeTableContextMenu();
-
-  if (session.readonly) {
-    return;
-  }
-
-  if (op === 'setPipeAligned') {
-    setLocalTablePipeAlignment('aligned', { notifyHost: true, persist: true });
-    return;
-  }
-  if (op === 'setPipeCompact') {
-    setLocalTablePipeAlignment('compact', { notifyHost: true, persist: true });
-    return;
-  }
-  if (op === 'formatTable') {
-    if (session.editorMode === 'markdown' && session.editor && !gfmConvertPending) {
-      flushPendingVisualUpdate();
-      const cellPos = getActiveTableCellPosition(session.editor);
-      if (cellPos) {
-        const oldTableNode = session.editor.state.doc.nodeAt(cellPos.tablePos);
-        if (oldTableNode) {
-          const tr = session.editor.state.tr.setNodeMarkup(cellPos.tablePos, undefined, {
-            ...oldTableNode.attrs,
-            gfmSourceMarkdown: null,
-            gfmContentFingerprint: null,
-          });
-          session.editor.view.dispatch(tr);
-        }
-      }
-      if (visualUpdateTimer) {
-        clearTimeout(visualUpdateTimer);
-        visualUpdateTimer = undefined;
-      }
-      emitVisualUpdatePayload(serializeDocForHost(session.editor.getJSON()), true);
-    }
-    return;
-  }
-
-  if (!session.editor || session.editorMode !== 'markdown') {
-    return;
-  }
-
-  if (op !== 'convertToGfm' && op !== 'setDefaultGfm' && op !== 'setDefaultHtml') {
-    flushPendingVisualUpdate();
-  }
-
-  switch (op) {
-    case 'insert':
-      session.editor
-        .chain()
-        .focus()
-        .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-        .updateAttributes('table', { tableFormat: insertTableFormat })
-        .run();
-      postDocUpdate();
-      break;
-    case 'addRowBefore':
-      session.editor.chain().focus().addRowBefore().run();
-      postDocUpdate();
-      break;
-    case 'addRowAfter':
-      session.editor.chain().focus().addRowAfter().run();
-      postDocUpdate();
-      break;
-    case 'deleteRow':
-      session.editor.chain().focus().deleteRow().run();
-      postDocUpdate();
-      break;
-    case 'addColumnBefore':
-      session.editor.chain().focus().addColumnBefore().run();
-      postDocUpdate();
-      break;
-    case 'addColumnAfter':
-      session.editor.chain().focus().addColumnAfter().run();
-      postDocUpdate();
-      break;
-    case 'deleteColumn':
-      session.editor.chain().focus().deleteColumn().run();
-      postDocUpdate();
-      break;
-    case 'moveRowUp':
-    case 'moveRowDown': {
-      const cellPos = getActiveTableCellPosition(session.editor);
-      if (!cellPos) {
-        return;
-      }
-      const res = moveTableRow(
-        cellPos.tableNode,
-        cellPos.rowIndex,
-        op === 'moveRowUp' ? 'up' : 'down',
-      );
-      if (!res.moved) {
-        return;
-      }
-      applyModifiedTableNode(
-        session.editor,
-        cellPos.tablePos,
-        res.table,
-        res.targetRowIndex,
-        cellPos.colIndex,
-      );
-      postDocUpdate();
-      break;
-    }
-    case 'duplicateRow': {
-      const cellPos = getActiveTableCellPosition(session.editor);
-      if (!cellPos) {
-        return;
-      }
-      const res = duplicateTableRow(cellPos.tableNode, cellPos.rowIndex);
-      applyModifiedTableNode(
-        session.editor,
-        cellPos.tablePos,
-        res.table,
-        res.targetRowIndex,
-        cellPos.colIndex,
-      );
-      postDocUpdate();
-      break;
-    }
-    case 'moveColumnLeft':
-    case 'moveColumnRight': {
-      const cellPos = getActiveTableCellPosition(session.editor);
-      if (!cellPos) {
-        return;
-      }
-      const res = moveTableColumn(
-        cellPos.tableNode,
-        cellPos.colIndex,
-        op === 'moveColumnLeft' ? 'left' : 'right',
-      );
-      if (!res.moved) {
-        return;
-      }
-      applyModifiedTableNode(
-        session.editor,
-        cellPos.tablePos,
-        res.table,
-        cellPos.rowIndex,
-        res.targetColIndex,
-      );
-      postDocUpdate();
-      break;
-    }
-    case 'alignLeft':
-    case 'alignCenter':
-    case 'alignRight': {
-      const cellPos = getActiveTableCellPosition(session.editor);
-      if (!cellPos) {
-        return;
-      }
-      const alignMap: Record<string, ColumnAlignment> = {
-        alignLeft: 'left',
-        alignCenter: 'center',
-        alignRight: 'right',
-      };
-      const updatedTable = setColumnAlignment(
-        cellPos.tableNode,
-        cellPos.colIndex,
-        alignMap[op] ?? null,
-      );
-      applyModifiedTableNode(
-        session.editor,
-        cellPos.tablePos,
-        updatedTable,
-        cellPos.rowIndex,
-        cellPos.colIndex,
-      );
-      postDocUpdate();
-      break;
-    }
-    case 'deleteTable':
-      session.editor.chain().focus().deleteTable().run();
-      postDocUpdate();
-      break;
-    case 'convertToHtml': {
-      const ctx = getTableContext(session.editor);
-      if (!ctx.inTable || ctx.tableFormat === 'html') {
-        return;
-      }
-      session.editor.chain().focus().updateAttributes('table', { tableFormat: 'html' }).run();
-      postDocUpdate();
-      break;
-    }
-    case 'convertToGfm': {
-      const ctx = getTableContext(session.editor);
-      if (!ctx.inTable || ctx.tableFormat === 'gfm') {
-        return;
-      }
-      // Confirm on Host. Do not postDocUpdate first — that HTML snapshot races the convert.
-      if (visualUpdateTimer) {
-        clearTimeout(visualUpdateTimer);
-        visualUpdateTimer = undefined;
-      }
-      gfmConvertPending = true;
-      updateEpoch += 1;
-      session.editor.setEditable(false, false);
-      vscode.postMessage({
-        type: 'requestConvertToGfm',
-        tableIndex: ctx.tableIndex,
-        docJson: serializeDocForHost(session.editor.getJSON()),
-        epoch: updateEpoch,
-      });
-      break;
-    }
-    case 'setDefaultGfm':
-      insertTableFormat = 'gfm';
-      updateTableMenuButtonStyle();
-      updateTableMenuState();
-      break;
-    case 'setDefaultHtml':
-      insertTableFormat = 'html';
-      updateTableMenuButtonStyle();
-      updateTableMenuState();
-      break;
-    default:
-      break;
-  }
-}
-
-function attachTableMenuHandlers(): void {
-  const btn = document.getElementById('table-menu-btn');
-  const panel = document.getElementById('table-menu-panel');
-  if (!btn || !panel || btn.dataset.bound === '1') {
-    return;
-  }
-  btn.dataset.bound = '1';
-
-  btn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (session.readonly || session.editorMode !== 'markdown') {
-      return;
-    }
-    if (panel.classList.contains('hidden')) {
-      openTableMenuPanel();
-    } else {
-      closeTableMenuPanel();
-    }
-  });
-
-  panel.querySelectorAll('[data-table-op]').forEach((item) => {
-    item.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute('data-table-op');
-      if (op) {
-        handleTableOperation(op);
-      }
-    });
-  });
-
-  if (!document.body.dataset.tableMenuBound) {
-    document.body.dataset.tableMenuBound = '1';
-    document.addEventListener('click', () => closeTableMenuPanel());
-  }
-}
-
-function attachTableContextMenuHandlers(): void {
-  const menu = document.getElementById('table-context-menu');
-  if (!menu || menu.dataset.bound === '1') {
-    return;
-  }
-  menu.dataset.bound = '1';
-
-  menu.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-  });
-
-  bindCopyOpMenuItems(menu, closeTableContextMenu);
-
-  menu.querySelectorAll('[data-table-op]').forEach((item) => {
-    item.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const op = (item as HTMLElement).getAttribute('data-table-op');
-      closeTableContextMenu();
-      if (op) {
-        handleTableOperation(op);
-      }
-    });
-  });
-
-  document.addEventListener('contextmenu', (event: MouseEvent) => {
-    if (session.readonly || session.editorMode !== 'markdown' || !session.editor) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    const cell = target?.closest('td, th');
-    const isEditableTableCell =
-      !!cell &&
-      !!cell.closest('#editor .ProseMirror table') &&
-      !cell.closest('[data-html-block], .mermaid-preview, .plantuml-preview');
-    if (!isEditableTableCell) {
-      closeTableContextMenu();
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    let payload = getSelectedClipboardPayload();
-    if (!payload) {
-      const pos = session.editor.view.posAtCoords({
-        left: event.clientX,
-        top: event.clientY,
-      });
-      if (pos) {
-        session.editor.chain().focus().setTextSelection(pos.pos).run();
-      } else {
-        session.editor.chain().focus().run();
-      }
-    } else if (!session.editor.isActive('table')) {
-      const pos = session.editor.view.posAtCoords({
-        left: event.clientX,
-        top: event.clientY,
-      });
-      if (pos) {
-        session.editor.chain().focus().setTextSelection(pos.pos).run();
-        payload = null;
-      }
-    }
-
-    openTableContextMenu(event.clientX, event.clientY, payload);
-  });
-
-  if (!document.body.dataset.tableContextMenuBound) {
-    document.body.dataset.tableContextMenuBound = '1';
-    document.addEventListener('click', () => closeTableContextMenu());
-    document.addEventListener('keydown', (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closeTableContextMenu();
-      }
-    });
-    window.addEventListener('resize', () => closeTableContextMenu());
-    window.addEventListener('scroll', () => closeTableContextMenu(), true);
-  }
-}
-
 let pasteHandlerAttached = false;
 function attachPasteHandler(): void {
   if (pasteHandlerAttached) {
@@ -4139,7 +2100,7 @@ function attachPasteHandler(): void {
         ) {
           const tableNode = convertSmartPasteToTipTapTable(
             { plainText, htmlText },
-            insertTableFormat,
+            session.insertTableFormat,
           );
           if (tableNode) {
             event.preventDefault();
@@ -4182,45 +2143,6 @@ function attachPasteHandler(): void {
   });
 }
 
-function checkTableLimitsFromEditor(ed: Editor, precomputedJson?: JSONContent): void {
-  const json = precomputedJson ?? ed.getJSON();
-  let maxRows = 0;
-  let maxCols = 0;
-  const visit = (nodes: JSONContent[] | undefined): void => {
-    for (const node of nodes ?? []) {
-      if (node.type === 'table') {
-        const rows = node.content?.length ?? 0;
-        const firstRow = node.content?.[0];
-        const cols =
-          firstRow &&
-          typeof firstRow === 'object' &&
-          'content' in firstRow &&
-          Array.isArray(firstRow.content)
-            ? firstRow.content.length
-            : 0;
-        maxRows = Math.max(maxRows, rows);
-        maxCols = Math.max(maxCols, cols);
-      } else if (Array.isArray(node.content)) {
-        visit(node.content);
-      }
-    }
-  };
-  visit(json.content);
-  if (maxRows > 0 || maxCols > 0) {
-    vscode.postMessage({
-      type: 'checkTableLimits',
-      rows: maxRows,
-      cols: maxCols,
-    });
-  } else {
-    const warningEl = document.getElementById('table-warning');
-    if (warningEl && !warningEl.classList.contains('hidden')) {
-      warningEl.textContent = '';
-      warningEl.classList.add('hidden');
-    }
-  }
-}
-
 function setRawParseBanner(failed: boolean, message?: string): void {
   const el = document.getElementById('raw-parse-banner');
   if (!el) {
@@ -4245,15 +2167,15 @@ window.addEventListener('message', (event) => {
   switch (message.type) {
     case 'init': {
       session.readonly = message.readonly;
-      gfmConvertPending = false;
+      session.gfmConvertPending = false;
       document.body.setAttribute('data-readonly', String(session.readonly));
       if (message.tablePipeAlignment === 'aligned' || message.tablePipeAlignment === 'compact') {
-        tablePipeAlignment = message.tablePipeAlignment;
+        session.tablePipeAlignment = message.tablePipeAlignment;
       }
-      latestMarkdownText = message.markdownText ?? '';
+      session.latestMarkdownText = message.markdownText ?? '';
       session.editorMode = message.editorMode ?? 'markdown';
       if (typeof message.updateEpoch === 'number') {
-        updateEpoch = Math.max(updateEpoch, message.updateEpoch);
+        session.updateEpoch = Math.max(session.updateEpoch, message.updateEpoch);
       }
       if (typeof message.docJson !== 'string') {
         break;
@@ -4270,14 +2192,14 @@ window.addEventListener('message', (event) => {
       // apply content refresh instead of destroying a live editing session.
       if (isEditorInitialized && session.editor) {
         applyExternalDoc(parsedDoc);
-        syncRawTextFromHost(latestMarkdownText, false);
+        syncRawTextFromHost(session.latestMarkdownText, false);
         setModeUi(session.editorMode);
         break;
       }
       if (session.editorMode === 'markdown' || session.editorMode === 'preview') {
         initEditor(parsedDoc);
       }
-      syncRawTextFromHost(latestMarkdownText, true);
+      syncRawTextFromHost(session.latestMarkdownText, true);
       // Ensure UI matches Host mode after init (DEFAULT may be raw before first paint).
       if (!isEditorInitialized || session.editorMode === 'raw') {
         setModeUi(session.editorMode);
@@ -4287,17 +2209,17 @@ window.addEventListener('message', (event) => {
       break;
     }
     case 'docUpdated': {
-      latestMarkdownText = message.markdownText ?? latestMarkdownText;
+      session.latestMarkdownText = message.markdownText ?? session.latestMarkdownText;
       if (typeof message.updateEpoch === 'number') {
-        updateEpoch = Math.max(updateEpoch, message.updateEpoch);
+        session.updateEpoch = Math.max(session.updateEpoch, message.updateEpoch);
       }
       if (typeof message.docJson !== 'string') {
         // Markdown-originated sync (TC-067): markdownText only.
         if (session.editorMode === 'raw' && awaitingRawModeSync && !rawEditedSinceModeSwitch) {
-          syncRawTextFromHost(latestMarkdownText, true);
+          syncRawTextFromHost(session.latestMarkdownText, true);
           awaitingRawModeSync = false;
         } else {
-          syncRawTextFromHost(latestMarkdownText, false);
+          syncRawTextFromHost(session.latestMarkdownText, false);
         }
         scheduleCursorStatusUpdate();
         renderOutline();
@@ -4321,9 +2243,9 @@ window.addEventListener('message', (event) => {
           applyPreviewTipTap();
         }
         // Host-initiated full doc (table convert, Raw parse, revert, undo/redo).
-        gfmConvertPending = false;
+        session.gfmConvertPending = false;
         if (!skipRawEcho) {
-          syncRawTextFromHost(latestMarkdownText, true, message.selection?.raw);
+          syncRawTextFromHost(session.latestMarkdownText, true, message.selection?.raw);
         }
         applyExternalDoc(nextDoc, {
           force: true,
@@ -4331,9 +2253,9 @@ window.addEventListener('message', (event) => {
           isUndoRedo: !!message.isUndoRedo,
         });
       } else {
-        gfmConvertPending = false;
+        session.gfmConvertPending = false;
         if (!skipRawEcho) {
-          syncRawTextFromHost(latestMarkdownText, true, message.selection?.raw);
+          syncRawTextFromHost(session.latestMarkdownText, true, message.selection?.raw);
         }
         if (session.editorMode === 'preview') {
           ensureTipTapInitialized();
@@ -4350,14 +2272,14 @@ window.addEventListener('message', (event) => {
       }
       break;
     case 'convertToGfmCancelled':
-      gfmConvertPending = false;
+      session.gfmConvertPending = false;
       if (session.editor) {
         session.editor.setEditable(!session.readonly && session.editorMode === 'markdown', false);
       }
       break;
     case 'modeChanged':
       if (typeof message.updateEpoch === 'number') {
-        updateEpoch = Math.max(updateEpoch, message.updateEpoch);
+        session.updateEpoch = Math.max(session.updateEpoch, message.updateEpoch);
       }
       if (
         message.editorMode === 'preview' ||
@@ -4376,7 +2298,7 @@ window.addEventListener('message', (event) => {
     case 'readonlyChanged':
       session.readonly = message.readonly;
       if (session.readonly) {
-        gfmConvertPending = false;
+        session.gfmConvertPending = false;
       }
       document.body.setAttribute('data-readonly', String(session.readonly));
       setModeUi(session.editorMode);

@@ -292,7 +292,7 @@ suite('auto-sync-dirty-fix (prevent false dirty & auto-sync external changes)', 
     );
     assert.match(
       src,
-      /let\s+lastSyncedDocJson/,
+      /lastSyncedDocJsonStr\s*:\s*string/,
       'media/editor.ts must track lastSyncedDocJsonStr across init/docUpdated/update',
     );
   });
