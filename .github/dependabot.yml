@@ -22,10 +22,10 @@ updates:
       # marp-core が katex 0.19 に対応したら、この ignore を削除すること。
       - dependency-name: "katex"
         versions: [">=0.19.0"]
-      # CI (.github/workflows/package-vsix.yml) は Node 22、engines.vscode は ^1.85.0 のため
-      # Node 23 以降の型定義を除外してランタイム外の API 利用を検知できるようにする。
+      # 拡張の実行環境は VS Code 内蔵の Node (engines.vscode は ^1.123.0) で、CI の Node より古いため
+      # 下限の Node 24 より新しいメジャーの型定義を除外してランタイム外の API 利用を検知できるようにする。
       - dependency-name: "@types/node"
-        versions: [">=23.0.0"]
+        versions: [">=25.0.0"]
       # @typescript-eslint/eslint-plugin / parser 8.x が typescript <6.1.0 を peer 依存として要求しており、
       # 6.1 以上（7.x 含む）では npm ci が ERESOLVE で失敗するため除外する。
       # @typescript-eslint が TypeScript 7.x に対応したら、この ignore を削除すること。
@@ -37,11 +37,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@mermaid-js/layout-elk"
         update-types: ["version-update:semver-major"]
-      # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため ^1.85.0 に固定している。
+      # engines.vscode および @types/vscode は下限互換性（AD-007 / TC-I31-038）のため 1.120.0 に固定している。
+      # 下限の 1.123 以下で公開されている最新の型定義が 1.120.0（1.121〜1.124 は未公開）。
       - dependency-name: "@types/vscode"
-        versions: [">=1.86.0"]
+        versions: [">=1.121.0"]
       # Mocha 12 以降は ESM 専用化（Node ^20.19.0 || >=22.12.0 必須）されており、
-      # 統合テスト（src/test/runTest.ts: VS Code 1.97.2 Electron 拡張ホスト）で ERR_REQUIRE_ESM となるため除外する。
+      # 拡張ホスト上の統合テストで ERR_REQUIRE_ESM となったため除外している。VS Code 1.123 以降の Node では
+      # require(esm) が使えるので解消する可能性があるが、未確認。
       - dependency-name: "mocha"
         versions: [">=12.0.0"]
   # ワークフローの action はコミット SHA で固定しているため、更新は Dependabot に任せる

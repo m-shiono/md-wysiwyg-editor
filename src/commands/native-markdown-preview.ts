@@ -37,7 +37,7 @@ async function resolvePreviewUri(uri: vscode.Uri): Promise<vscode.Uri> {
  * Host same-group compensation (AD-002/003): built-in showPreview may place the
  * Preview in column 1 when Custom Editor is focused (activeTextEditor undefined).
  * After open, move the active Preview via stable `moveActiveEditor` (public
- * TabGroups in @types/vscode / engines ^1.85 has close only — no tab move API).
+ * TabGroups in @types/vscode / engines ^1.123 has close only — no tab move API).
  * Preferred tab slot activeIndex+1 is best-effort (1-based command value).
  */
 async function movePreviewIntoSameGroup(

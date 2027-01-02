@@ -15,7 +15,7 @@ const extensionConfig = {
   platform: 'node',
   sourcemap,
   minify: true,
-  target: 'node18',
+  target: 'node24',
   logLevel: 'info',
 };
 
@@ -140,7 +140,7 @@ const unitTestConfig = {
   format: 'cjs',
   platform: 'node',
   sourcemap: true,
-  target: 'node18',
+  target: 'node24',
   logLevel: 'info',
 };
 
