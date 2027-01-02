@@ -174,8 +174,8 @@ suite('editing a kept HTML table', () => {
     try {
       const window = harness.window as unknown as {
         getSelection(): { collapse(node: unknown, offset: number): void };
-        MouseEvent: new (type: string, init: object) => Event;
-        KeyboardEvent: new (type: string, init: object) => Event;
+        MouseEvent: new (type: string, init: object) => object;
+        KeyboardEvent: new (type: string, init: object) => object;
       };
       interface Node {
         textContent: string | null;
@@ -183,7 +183,7 @@ suite('editing a kept HTML table', () => {
         title: string;
         click(): void;
         closest(selector: string): Node;
-        dispatchEvent(event: Event): boolean;
+        dispatchEvent(event: object): boolean;
       }
       const document = harness.document as unknown as {
         querySelector(selector: string): Node;
