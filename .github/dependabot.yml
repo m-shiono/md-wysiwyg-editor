@@ -22,7 +22,7 @@ updates:
       # marp-core が katex 0.19 に対応したら、この ignore を削除すること。
       - dependency-name: "katex"
         versions: [">=0.19.0"]
-      # CI (.github/workflows/package-vsix.yml) は Node 22、engines.vscode は ^1.85.0 のため
+      # 拡張の実行環境は VS Code 内蔵の Node (engines.vscode は ^1.85.0) で、CI の Node より古いため
       # Node 23 以降の型定義を除外してランタイム外の API 利用を検知できるようにする。
       - dependency-name: "@types/node"
         versions: [">=23.0.0"]
