@@ -64,3 +64,4 @@ import './suite/unit/markdown-golden.test';
 import './suite/unit/html-table-preservation.test';
 import './suite/unit/html-table-editing.test';
 import './suite/unit/html-table-operations.test';
+import './suite/unit/release-version.test';

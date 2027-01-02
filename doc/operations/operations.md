@@ -30,6 +30,24 @@
 
 障害調査時は VS Code の **Output** チャンネル（表示名 `MD WYSIWYG Editor`）を確認する（architecture AD-015）。
 
+## マーケットプレイスへの公開
+
+`.github/workflows/release.yml`（Release）を手動で実行して公開する。公開用のトークンはどこにも保存せず、両マーケットプレイスとも OIDC の trusted publishing を使う。
+
+- **版番号:** 実行時に `patch` / `minor` / `major` を選ぶ。最新の `v*` タグと `package.json` の版の大きい方を基準にする。`package.json` は更新しないので、公開済みの版はタグと GitHub Release で確認する。
+- **順序:** 版の決定、CI と同じ検査と VSIX の作成、タグ付け、公開（公開先ごと）、GitHub Release の作成。
+- **片方の公開だけ失敗したとき:** 同じ実行の画面で **Re-run failed jobs** を押す（VSIX の保存期間の 30 日以内）。新しく実行し直すと次の版になる。
+
+### 最初の実行前に一度だけ行う登録
+
+3 か所の登録で、ワークフロー名 `release.yml` と Environment 名 `marketplace` をそろえる。
+
+1. [GitHub の Environments](https://github.com/m-shiono/md-wysiwyg-editor/settings/environments) で `marketplace` を作り、**Deployment branches and tags** を **Selected branches and tags** にして `main` だけを追加する。Open VSX の登録はブランチに縛られないため、この制限が必要。
+2. [VS Code Marketplace の publisher 管理画面](https://marketplace.visualstudio.com/manage)で `mshiono` の **Trusted Publishing** にポリシーを作る: owner `m-shiono`、repository `md-wysiwyg-editor`、workflow `release.yml`、environment `marketplace`。
+3. [Open VSX の Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) で namespace `mshiono`、GitHub Actions を選び、同じ 4 項目を登録する。namespace の owner であること（[申請方法](https://github.com/eclipse-openvsx/openvsx/wiki/Namespace-Access)）、Publisher Agreement への署名、公開済みの版があることが条件。
+
+任意: [ルールセット protect-tags](https://github.com/m-shiono/md-wysiwyg-editor/rules/25347509) を有効にすると、公開済みのタグの削除と付け替えを防げる。
+
 ## CI 検証とリリース前スモークチェック（UD-002）
 
 > `doc/deploy/deployment.md` は 2026-10-03 に廃止済みのため、VSIX 検証・リリース前運用の最小指針を本節に保持する。
@@ -61,3 +79,4 @@
 | 2026-12-08 | `search-broken-fix`（AD-028）に伴い、派生 IDE 手動スモークチェックリストの検索・置換ショートカット確認項目（オープン直後・モード切替直後・Preview での `Cmd/Ctrl+F`・`Opt+Cmd+F`/`Ctrl+H` 起動と `Cmd+K` `#raw-editor` 限定保護）を同期 |
 | 2027-01-02 | 対応下限を VS Code `^1.101.0` に引き上げ (同梱 Node が 22 系になる最初の版。Node 18 / 20 はサポート終了済み)。Node 22 の終了日 2027-04-30 までに下限を見直す (Node 24 を同梱する最初の版は 1.123) |
 | 2027-01-02 | 対応下限を VS Code `^1.123.0` に引き上げ (Node 24 を同梱する最初の安定版。Node 24 の終了日は 2028-04-30) |
+| 2027-01-02 | 手動実行の Release ワークフローによるマーケットプレイス公開の手順を追加 |

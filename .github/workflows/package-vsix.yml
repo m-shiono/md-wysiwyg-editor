@@ -7,6 +7,13 @@ on:
   pull_request:
     branches:
       - main
+  workflow_call:
+    inputs:
+      version:
+        description: 'VSIX version to build (package.json in the repository is not changed)'
+        type: string
+        required: false
+        default: ''
   workflow_dispatch:
     inputs:
       ref_note:
@@ -35,6 +42,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Set release version
+        if: inputs.version != ''
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: npm version "$RELEASE_VERSION" --no-git-tag-version
 
       - name: Verify registry signatures
         run: npm audit signatures
