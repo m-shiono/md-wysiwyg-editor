@@ -593,7 +593,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
     }
   });
 
-  test('TC-I31-038: engines.vscode and @types/vscode stay pinned to ^1.85.0 floor', () => {
+  test('TC-I31-038: engines.vscode and @types/vscode stay pinned to the 1.85.0 floor', () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8'),
     ) as {
@@ -601,7 +601,7 @@ suite('Issue #31 Compatibility, Defects, and Security Tests', () => {
       devDependencies?: Record<string, string>;
     };
     assert.strictEqual(pkg.engines?.vscode, '^1.85.0');
-    assert.strictEqual(pkg.devDependencies?.['@types/vscode'], '^1.85.0');
+    assert.strictEqual(pkg.devDependencies?.['@types/vscode'], '1.85.0');
   });
 
   test('TC-I31-039: derivative IDE profiles do not fall back to showPreviewToSide and show error + OutputChannel log when markdown.showPreview fails', async () => {

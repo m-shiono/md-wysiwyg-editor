@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -33,6 +35,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Verify registry signatures
+        run: npm audit signatures
+
+      - name: Dependency vulnerability audit
+        run: npm audit --audit-level=high
 
       - name: Lint
         run: npm run lint
@@ -75,13 +83,16 @@ jobs:
           retention-days: 30
 
       - name: Summary
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_NOTE: ${{ inputs.ref_note || '(none)' }}
         run: |
           {
             echo "## VSIX package"
             echo ""
-            echo "- **Branch:** \`${{ github.ref_name }}\`"
+            echo "- **Branch:** \`${REF_NAME}\`"
             echo "- **Commit:** \`${{ github.sha }}\`"
-            echo "- **Note:** ${{ inputs.ref_note || '(none)' }}"
+            echo "- **Note:** ${REF_NOTE}"
             echo "- **Checks:** lint, typecheck, unit, integration (xvfb), vsce package"
             echo ""
             echo "Download the artifact **vsc-md-editor-vsix** from this run page."
