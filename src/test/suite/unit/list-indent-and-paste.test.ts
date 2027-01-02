@@ -1,6 +1,5 @@
+import { readRepoFile } from '../../helpers/test-utils';
 import * as assert from 'assert';
-import * as fs from 'fs';
-import * as path from 'path';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Table } from '@tiptap/extension-table';
@@ -19,10 +18,6 @@ import {
 
 // @ts-expect-error jsdom lacks standard TS typings in this config
 import { JSDOM } from 'jsdom';
-
-function readRepoFile(...parts: string[]): string {
-  return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
-}
 
 suite('List Indent/Outdent & Paste Enhancements', () => {
   let dom: InstanceType<typeof JSDOM>;

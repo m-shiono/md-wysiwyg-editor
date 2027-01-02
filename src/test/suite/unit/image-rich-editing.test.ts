@@ -1,3 +1,4 @@
+import { readRepoFile } from '../../helpers/test-utils';
 /**
  * TC-IRE-001–024: Image Rich Editing unit tests (image-rich-editing).
  * Spec: doc/test/testspec-image-rich-editing.md / systemspec §7, §9.
@@ -7,8 +8,6 @@
  * before implementation (Red). build-agent must export them from one of these modules.
  */
 import * as assert from 'assert';
-import * as fs from 'fs';
-import * as path from 'path';
 import * as serializer from '../../../serializers/markdown-serializer';
 import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serializer';
 import * as imageNumbering from '../../../utils/image-numbering';
@@ -19,10 +18,6 @@ const { parseMarkdown, serializeMarkdown } = serializer;
 
 type Align = 'left' | 'center' | 'right' | null;
 type Mode = 'visual' | 'source' | 'preview';
-
-function readRepoFile(...parts: string[]): string {
-  return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
-}
 
 function resolveHelper<T>(name: string): T {
   const sources: Record<string, unknown>[] = [

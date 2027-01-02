@@ -1,3 +1,4 @@
+import { readRepoFile } from '../../helpers/test-utils';
 /**
  * TC-PUML-001–010: PlantUML Local Rendering Support (plantuml-support).
  */
@@ -6,14 +7,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PlantUmlRenderer } from '../../../utils/plantuml-renderer';
-
-function readRepoFile(...parts: string[]): string {
-  const filePath = path.resolve(process.cwd(), ...parts);
-  if (!fs.existsSync(filePath)) {
-    return '';
-  }
-  return fs.readFileSync(filePath, 'utf8');
-}
 
 suite('plantuml-support (TC-PUML-001–010)', () => {
   const packageJsonSrc = readRepoFile('package.json');
