@@ -417,8 +417,10 @@
   "overrides": {
     "serialize-javascript": "^7.0.5",
     "@xmldom/xmldom": "^0.9.12",
-    "@vscode/vsce": {
-      "minimatch": "^11.0.10"
+    "minimatch": "^11.0.25",
+    "mocha": {
+      "glob": "^15.0.14",
+      "js-yaml": "^4.3.3"
     }
   },
   "devDependencies": {
@@ -433,7 +435,7 @@
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.14.0",
-    "glob": "^15.0.3",
+    "glob": "^15.0.14",
     "jsdom": "^31.0.0",
     "knip": "^6.59.0",
     "mocha": "^11.8.0",

@@ -35,3 +35,12 @@ updates:
       # 統合テスト（src/test/runTest.ts: VS Code 1.97.2 Electron 拡張ホスト）で ERR_REQUIRE_ESM となるため除外する。
       - dependency-name: "mocha"
         versions: [">=12.0.0"]
+  # ワークフローの action はコミット SHA で固定しているため、更新は Dependabot に任せる
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      codeql:
+        patterns:
+          - "github/codeql-action/*"
