@@ -6,7 +6,7 @@ import { common, createLowlight } from 'lowlight';
 import { sanitizeMermaidSvg } from '../src/utils/mermaid-sanitize';
 import { buildMermaidRenderSource } from '../src/utils/mermaid-theme';
 import { escapeHtml } from '../src/utils/sanitize';
-import { renderHtmlTable } from './html-table-view';
+import { createHtmlTableView, type FindHighlight } from './html-table-view';
 import {
   applyMermaidPresentationStyle,
   ensureElkLayoutRegistered,
@@ -363,6 +363,13 @@ export const HtmlBlockNode = TipTapNode.create({
         default: '',
         parseHTML: (element: HTMLElement) => element.getAttribute('data-html') ?? '',
       },
+      /** Webview URIs of the images in a table's source, set by the Host. */
+      imageUris: {
+        default: null,
+        rendered: false,
+        parseHTML: (element: HTMLElement) =>
+          parseImageUris(element.getAttribute('data-image-uris')),
+      },
       source: {
         default: null,
         rendered: false,
@@ -382,27 +389,90 @@ export const HtmlBlockNode = TipTapNode.create({
         'data-html-block': 'true',
         'data-html': HTMLAttributes.html as string,
         ...(source !== null ? { 'data-source': source } : {}),
+        ...(node.attrs.imageUris
+          ? { 'data-image-uris': JSON.stringify(node.attrs.imageUris) }
+          : {}),
       },
     ];
   },
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, getPos, editor, decorations }) => {
       const dom = document.createElement('div');
       dom.setAttribute('data-html-block', 'true');
-      const html = (node.attrs.html as string) ?? '';
-      if (/<table[\s>]/i.test(html)) {
-        renderHtmlTable(dom, html);
-      } else {
-        dom.innerHTML = DOMPurify.sanitize(html, HTML_BLOCK_SANITIZE_CONFIG);
+      const source = node.attrs.source as string | null;
+      if (source === null || !/<table[\s/>]/i.test(source)) {
+        dom.innerHTML = DOMPurify.sanitize(
+          (node.attrs.html as string) ?? '',
+          HTML_BLOCK_SANITIZE_CONFIG,
+        );
+        return {
+          dom,
+          ignoreMutation: () => true,
+          stopEvent: () => false,
+        };
       }
+
+      const view = createHtmlTableView(
+        dom,
+        source,
+        (node.attrs.imageUris as Record<string, string> | null) ?? {},
+        {
+          isEditable: () => !session.readonly && session.editorMode === 'markdown',
+          commit: (next) => {
+            const pos = getPos();
+            const current = typeof pos === 'number' ? editor.state.doc.nodeAt(pos) : null;
+            if (typeof pos !== 'number' || !current) {
+              return;
+            }
+            editor.view.dispatch(
+              editor.state.tr.setNodeMarkup(pos, undefined, { ...current.attrs, source: next }),
+            );
+          },
+        },
+      );
+      view.update(source, findHighlights(decorations));
+
       return {
         dom,
+        update(updatedNode, updatedDecorations) {
+          const next = updatedNode.attrs.source as string | null;
+          if (updatedNode.type.name !== 'htmlBlock' || next === null) {
+            return false;
+          }
+          view.update(next, findHighlights(updatedDecorations));
+          return true;
+        },
+        // Keys and clicks in the text, part buttons and inputs belong to the view.
+        stopEvent: (event: Event) =>
+          event.target instanceof Element &&
+          event.target.closest('.html-table-text, .html-table-part') !== null,
         ignoreMutation: () => true,
-        stopEvent: () => false,
       };
     };
   },
 });
+
+/** Clipboard data is untrusted: keep string values only. */
+function parseImageUris(json: string | null): Record<string, string> | null {
+  try {
+    const value: unknown = JSON.parse(json ?? 'null');
+    if (typeof value !== 'object' || value === null) {
+      return null;
+    }
+    return Object.fromEntries(
+      Object.entries(value).filter((e): e is [string, string] => typeof e[1] === 'string'),
+    );
+  } catch {
+    return null;
+  }
+}
+
+function findHighlights(decorations: readonly { spec: unknown }[]): FindHighlight[] {
+  return decorations.flatMap(
+    (decoration) =>
+      (decoration.spec as { tableHighlights?: FindHighlight[] } | undefined)?.tableHighlights ?? [],
+  );
+}
 
 function createCodeBlockPreviewNodeView(options: {
   blockClass: string;

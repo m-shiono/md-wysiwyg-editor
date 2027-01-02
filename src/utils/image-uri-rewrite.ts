@@ -324,11 +324,15 @@ function rewriteImgTags(
   webview: WebviewUriResolver,
   rootUri: MdFileUri | undefined,
   realRootCache: RealRootCache,
+  uris: Record<string, string> = {},
 ): string {
   return html.replace(
     /(<img\b[^>]*\ssrc=)(["'])([^"']+)\2/gi,
     (_match, prefix: string, quote: string, src: string) => {
       const rewritten = rewriteImageSrcWithCache(src, mdUri, webview, rootUri, realRootCache);
+      if (rewritten !== src) {
+        uris[src] = rewritten;
+      }
       return `${prefix}${quote}${rewritten}${quote}`;
     },
   );
@@ -353,7 +357,12 @@ function rewriteImagesInDocNode(
   }
   // `html` is display only; the saved text of an HTML block is its `source`.
   if (node.type === 'htmlBlock' && node.attrs && typeof node.attrs.html === 'string') {
-    node.attrs.html = rewriteImgTags(node.attrs.html, mdUri, webview, rootUri, realRootCache);
+    // The same URIs for a table the Webview draws from `source`.
+    const uris: Record<string, string> = {};
+    node.attrs.html = rewriteImgTags(node.attrs.html, mdUri, webview, rootUri, realRootCache, uris);
+    if (Object.keys(uris).length > 0) {
+      node.attrs.imageUris = uris;
+    }
   }
   for (const child of node.content ?? []) {
     rewriteImagesInDocNode(child, mdUri, webview, rootUri, realRootCache);

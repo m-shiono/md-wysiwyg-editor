@@ -3,7 +3,7 @@
  * Supports Visual (TipTap), Source (Textarea), and Preview (Marp / RO) modes.
  */
 import type { Editor, EditorEvents } from '@tiptap/core';
-import { TextSelection } from '@tiptap/pm/state';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import {
   advanceRegexLastIndex,
   compileRegex,
@@ -14,6 +14,7 @@ import {
   type SearchQuery,
 } from './extensions/search-and-replace';
 import { escapeHtml } from '../src/utils/sanitize';
+import { readSourceTable, replaceText as replaceTableText } from '../src/utils/html-table-source';
 
 export { compileRegex, type SearchQuery };
 
@@ -309,6 +310,29 @@ export class RawSearchAdapter implements SearchAdapter {
   }
 }
 
+/** Rewrites matches inside tables kept as source; returns how many could be replaced. */
+function replaceInTables(tr: Transaction, matches: SearchMatch[], text: string): number {
+  let count = 0;
+  for (const pos of new Set(matches.map((m) => m.from))) {
+    const node = tr.doc.nodeAt(pos);
+    const table = readSourceTable((node?.attrs.source as string | undefined) ?? '');
+    if (!node || !table.editable) {
+      continue;
+    }
+    const replacements = matches.flatMap((m) =>
+      m.from === pos && m.table
+        ? [{ segment: table.texts[m.table.segment], from: m.table.from, to: m.table.to, text }]
+        : [],
+    );
+    tr.setNodeMarkup(pos, undefined, {
+      ...node.attrs,
+      source: replaceTableText(table.source, replacements),
+    });
+    count += replacements.length;
+  }
+  return count;
+}
+
 /**
  * Adapter for TipTap (Visual mode and RO Preview mode).
  */
@@ -440,14 +464,16 @@ export class TipTapSearchAdapter implements SearchAdapter {
     }
     const m = this.matches[this.currentIndex];
 
-    // 1. Dispatch TextSelection + scrollIntoView to ProseMirror
-    try {
-      const tr = this.editor.state.tr
-        .setSelection(TextSelection.create(this.editor.state.doc, m.from, m.to))
-        .scrollIntoView();
-      this.editor.view.dispatch(tr);
-    } catch {
-      // Fallback if selection fails
+    // 1. Dispatch TextSelection + scrollIntoView to ProseMirror (tables only scroll the DOM)
+    if (!m.table) {
+      try {
+        const tr = this.editor.state.tr
+          .setSelection(TextSelection.create(this.editor.state.doc, m.from, m.to))
+          .scrollIntoView();
+        this.editor.view.dispatch(tr);
+      } catch {
+        // Fallback if selection fails
+      }
     }
 
     // 2. Direct DOM scroll to current highlight element
@@ -487,6 +513,16 @@ export class TipTapSearchAdapter implements SearchAdapter {
       return false;
     }
     const m = this.matches[this.currentIndex];
+    if (m.table) {
+      const tr = this.editor.state.tr;
+      if (!replaceInTables(tr, [m], replaceText)) {
+        return false;
+      }
+      this.runInternalEdit(() => {
+        this.editor.view.dispatch(tr);
+      });
+      return true;
+    }
     let tr = this.editor.state.tr.insertText(replaceText, m.from, m.to);
     const nextPos = Math.min(m.from + replaceText.length, tr.doc.content.size);
     try {
@@ -505,12 +541,17 @@ export class TipTapSearchAdapter implements SearchAdapter {
     if (this.matches.length === 0 || !this.isEditorAlive()) {
       return 0;
     }
-    const count = this.matches.length;
+    const inTables = this.matches.filter((m) => m.table);
     let tr = this.editor.state.tr;
+    // Tables first: their node sizes do not change, so text positions stay valid.
+    const count =
+      replaceInTables(tr, inTables, replaceText) + this.matches.length - inTables.length;
     // Replace in reverse order so positions remain valid
     for (let i = this.matches.length - 1; i >= 0; i--) {
       const m = this.matches[i];
-      tr = tr.insertText(replaceText, m.from, m.to);
+      if (!m.table) {
+        tr = tr.insertText(replaceText, m.from, m.to);
+      }
     }
     this.runInternalEdit(() => {
       this.editor.view.dispatch(tr);
