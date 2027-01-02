@@ -169,6 +169,81 @@ suite('editing a kept HTML table', () => {
     }
   });
 
+  test('table menu, right click and Alt+Arrow change rows and columns', async () => {
+    const harness = boot();
+    try {
+      const window = harness.window as unknown as {
+        getSelection(): { collapse(node: unknown, offset: number): void };
+        MouseEvent: new (type: string, init: object) => Event;
+        KeyboardEvent: new (type: string, init: object) => Event;
+      };
+      interface Node {
+        textContent: string | null;
+        disabled: boolean;
+        title: string;
+        click(): void;
+        closest(selector: string): Node;
+        dispatchEvent(event: Event): boolean;
+      }
+      const document = harness.document as unknown as {
+        querySelector(selector: string): Node;
+        querySelectorAll(selector: string): ArrayLike<Node>;
+        getElementById(id: string): Node;
+      };
+      const text = (value: string): Node =>
+        Array.from(document.querySelectorAll('#editor .html-table-text')).find(
+          (span) => span.textContent === value,
+        )!;
+      const item = (menu: string, op: string): Node =>
+        document.querySelector(`#${menu} [data-table-op="${op}"]`);
+
+      const rightClick = (value: string): void => {
+        text(value)
+          .closest('td')
+          .dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      };
+      window.getSelection().collapse(text('beta'), 0);
+      document.getElementById('table-menu-btn').click();
+      assert.strictEqual(item('table-menu-panel', 'convertToGfm').disabled, true);
+      item('table-menu-panel', 'addRowAfter').click();
+      const added = markdown.replace('</tr>', '</tr>\n<tr><td></td><td></td></tr>');
+      assert.strictEqual(await saved(harness), added);
+
+      rightClick('beta');
+      assert.strictEqual(item('table-context-menu', 'deleteTable').disabled, true);
+      assert.strictEqual(item('table-context-menu', 'deleteRow').disabled, false);
+      assert.strictEqual(item('table-context-menu', 'moveRowUp').disabled, true);
+      assert.match(item('table-context-menu', 'moveRowUp').title, /already at the top/);
+      item('table-context-menu', 'deleteColumn').click();
+      // The merged cell shrinks and keeps its content.
+      const narrowed = added
+        .replace(' colspan="2"', '')
+        .replace('<td></td><td></td>', '<td></td>')
+        .replace('<td><img src="a.png"></td>', '');
+      assert.strictEqual(await saved(harness), narrowed);
+
+      const cell = text('alpha\u00a01');
+      window.getSelection().collapse(cell, 0);
+      cell.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key: 'ArrowUp',
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      assert.strictEqual(
+        await saved(harness),
+        narrowed.replace(
+          '<tr><td></td></tr>\n<tr><td>alpha&nbsp;1</td></tr>',
+          '<tr><td>alpha&nbsp;1</td></tr>\n<tr><td></td></tr>',
+        ),
+      );
+    } finally {
+      harness.dispose();
+    }
+  });
+
   test('read-only mode stops editing', () => {
     const harness = boot();
     try {

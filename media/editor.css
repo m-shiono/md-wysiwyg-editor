@@ -278,6 +278,19 @@ body[data-readonly='true'] #toolbar {
   color: var(--vscode-menu-selectionForeground, var(--vscode-list-hoverForeground, inherit));
 }
 
+#table-context-menu button[data-reason]::after,
+#table-menu-panel button[data-reason]::after {
+  content: attr(data-reason);
+  display: block;
+  white-space: normal;
+  font-size: 0.85em;
+}
+
+.html-table-message {
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+}
+
 #selection-context-menu button:disabled,
 #table-context-menu button:disabled {
   opacity: 0.45;

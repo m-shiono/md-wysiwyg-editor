@@ -1,4 +1,4 @@
-import { isSelectionInHtmlTable } from './html-table-view';
+import { selectHtmlTableCell, selectedHtmlTable } from './html-table-view';
 import { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import {
@@ -11,6 +11,7 @@ import {
   type TipTapNodeLike,
 } from '../src/utils/table-convert';
 import { type TablePipeAlignment } from '../src/utils/table-formatter';
+import { isHtmlTableOperation } from '../src/utils/html-table-grid';
 import { getSelectedClipboardPayload } from './clipboard';
 import {
   bindCopyOpMenuItems,
@@ -240,8 +241,39 @@ function openTableContextMenu(
   const payload =
     precomputedPayload !== undefined ? precomputedPayload : getSelectedClipboardPayload();
   session.pendingContextMenuPayload = payload;
+  updateHtmlTableMenuItems(menu);
   updateContextMenuCopyButtons(menu, !!payload);
   positionContextMenu(menu, clientX, clientY, 220);
+}
+
+/** Operations that only change settings, wherever the caret is. */
+const SETTING_OPERATIONS = new Set([
+  'setDefaultGfm',
+  'setDefaultHtml',
+  'setPipeAligned',
+  'setPipeCompact',
+]);
+
+/** In a table kept as source only rows and columns can be changed from a menu. */
+function updateHtmlTableMenuItems(menu: HTMLElement): void {
+  const table = selectedHtmlTable();
+  menu.querySelectorAll<HTMLButtonElement>('[data-table-op]').forEach((item) => {
+    const op = item.dataset.tableOp ?? '';
+    delete item.dataset.reason;
+    item.removeAttribute('title');
+    if (!table) {
+      item.disabled = false;
+      return;
+    }
+    const reason = isHtmlTableOperation(op) ? table.reasonAgainst(op) : undefined;
+    item.disabled = !isHtmlTableOperation(op) ? !SETTING_OPERATIONS.has(op) : !!reason;
+    if (reason) {
+      item.title = reason;
+      if (op.startsWith('move')) {
+        item.dataset.reason = reason;
+      }
+    }
+  });
 }
 
 export function updateTableMenuState(): void {
@@ -311,6 +343,14 @@ export function updateTableMenuState(): void {
       el.classList.add('menu-checked');
     }
   });
+  if (selectedHtmlTable()) {
+    updateHtmlTableMenuItems(panel);
+  } else {
+    panel.querySelectorAll<HTMLButtonElement>('[data-table-op]').forEach((item) => {
+      delete item.dataset.reason;
+      item.removeAttribute('title');
+    });
+  }
 }
 
 export function handleTableOperation(op: string): void {
@@ -353,7 +393,16 @@ export function handleTableOperation(op: string): void {
     return;
   }
 
-  if (!session.editor || session.editorMode !== 'markdown' || isSelectionInHtmlTable()) {
+  if (!session.editor || session.editorMode !== 'markdown') {
+    return;
+  }
+
+  // The editor selection is not where the caret is, so no editor command may run.
+  const htmlTable = SETTING_OPERATIONS.has(op) ? undefined : selectedHtmlTable();
+  if (htmlTable) {
+    if (isHtmlTableOperation(op)) {
+      htmlTable.run(op);
+    }
     return;
   }
 
@@ -601,6 +650,13 @@ export function attachTableContextMenuHandlers(): void {
     }
     const target = event.target as HTMLElement | null;
     const cell = target?.closest('td, th');
+    if (cell?.closest('.html-table-block:not(.html-table-readonly)')) {
+      event.preventDefault();
+      event.stopPropagation();
+      selectHtmlTableCell(cell);
+      openTableContextMenu(event.clientX, event.clientY);
+      return;
+    }
     const isEditableTableCell =
       !!cell &&
       !!cell.closest('#editor .ProseMirror table') &&

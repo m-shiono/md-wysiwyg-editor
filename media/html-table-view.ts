@@ -13,6 +13,13 @@ import {
   type TextSegment,
   type ViewNode,
 } from '../src/utils/html-table-source';
+import {
+  applyTableOperation,
+  cellIndexOf,
+  cellRefAt,
+  type HtmlTableOperation,
+  type TableOperationResult,
+} from '../src/utils/html-table-grid';
 import { isDangerousUri } from '../src/utils/sanitize';
 import { parseTableStyle, styleFromAttributes } from '../src/utils/table-style';
 
@@ -49,6 +56,43 @@ export function isSelectionInHtmlTable(): boolean {
 export interface HtmlTableView {
   update(source: string, highlights: readonly FindHighlight[]): void;
 }
+
+export interface HtmlTableCommands {
+  /** Why the operation cannot run on the selected cell, or undefined when it can. */
+  reasonAgainst(op: HtmlTableOperation): string | undefined;
+  /** Runs a row or column operation on the selected cell, or shows why it cannot. */
+  run(op: HtmlTableOperation): void;
+}
+
+const commands = new WeakMap<Element, HtmlTableCommands>();
+
+/** Commands of the table that holds the selection. */
+export function selectedHtmlTable(): HtmlTableCommands | undefined {
+  const node = window.getSelection()?.anchorNode;
+  const element = node instanceof Element ? node : node?.parentElement;
+  const block = element?.closest('.html-table-block');
+  return block ? commands.get(block) : undefined;
+}
+
+/** Moves the caret into `cell`, unless the selection is already inside it. */
+export function selectHtmlTableCell(cell: Element): void {
+  const anchor = window.getSelection()?.anchorNode;
+  if (!anchor || !cell.contains(anchor)) {
+    const text = cell.querySelector<HTMLElement>('.html-table-text');
+    if (text) {
+      placeCaret(text, 0);
+    } else {
+      window.getSelection()?.collapse(cell, 0);
+    }
+  }
+}
+
+const ARROW_OPERATIONS: Readonly<Record<string, HtmlTableOperation>> = {
+  ArrowUp: 'moveRowUp',
+  ArrowDown: 'moveRowDown',
+  ArrowLeft: 'moveColumnLeft',
+  ArrowRight: 'moveColumnRight',
+};
 
 /** Newlines of the source are only spacing, so they are shown as spaces. */
 const shown = (value: string): string => value.replace(/\n/g, ' ');
@@ -159,6 +203,7 @@ export function createHtmlTableView(
     if (after === before) {
       return;
     }
+    target.querySelector(':scope > .html-table-message')?.remove();
     const { from, to, text } = diffText(before, after);
     editText(index, from, to, text);
   }
@@ -193,7 +238,13 @@ export function createHtmlTableView(
       if (event.isComposing || event.keyCode === 229 || !editable()) {
         return;
       }
-      if (event.key === 'Enter') {
+      const move = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+      const op = move ? ARROW_OPERATIONS[event.key] : undefined;
+      if (op) {
+        event.preventDefault();
+        event.stopPropagation();
+        run(op);
+      } else if (event.key === 'Enter') {
         event.preventDefault();
         insert(span, index, '\n');
       } else if (event.key === 'Backspace' && caretOffset(span) === 0) {
@@ -367,6 +418,45 @@ export function createHtmlTableView(
     return element;
   }
 
+  function selectedCell(): number {
+    const node = window.getSelection()?.anchorNode;
+    const element = node instanceof Element ? node : node?.parentElement;
+    const cell = element?.closest('td, th');
+    return cell ? Array.from(target.querySelectorAll('td, th')).indexOf(cell) : -1;
+  }
+
+  function attempt(op: HtmlTableOperation): TableOperationResult {
+    const ref = editable() ? cellRefAt(table, selectedCell()) : undefined;
+    return ref
+      ? applyTableOperation(table.source, ref, op)
+      : { error: 'This table can only be changed in Source mode.' };
+  }
+
+  function showMessage(text: string): void {
+    target.querySelector(':scope > .html-table-message')?.remove();
+    const message = document.createElement('div');
+    message.className = 'html-table-message';
+    message.contentEditable = 'false';
+    message.setAttribute('role', 'status');
+    message.textContent = text;
+    target.appendChild(message);
+  }
+
+  function run(op: HtmlTableOperation): void {
+    const result = attempt(op);
+    if ('error' in result) {
+      showMessage(result.error);
+      return;
+    }
+    table = readSourceTable(result.source);
+    draw();
+    const cell = target.querySelectorAll('td, th')[cellIndexOf(table, result.focus)];
+    if (cell) {
+      selectHtmlTableCell(cell);
+    }
+    host.commit(table.source);
+  }
+
   let partIndex = 0;
 
   function draw(): void {
@@ -380,6 +470,13 @@ export function createHtmlTableView(
   }
 
   draw();
+  commands.set(target, {
+    reasonAgainst(op) {
+      const result = attempt(op);
+      return 'error' in result ? result.error : undefined;
+    },
+    run,
+  });
 
   return {
     update(source, next) {
