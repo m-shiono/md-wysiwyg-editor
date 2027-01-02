@@ -19,11 +19,21 @@ export interface TextSegment {
   offsets: number[];
 }
 
+/** An attribute, with its source range when the tag wrote it. */
+export interface SourceAttribute {
+  name: string;
+  value: string;
+  start?: number;
+  end?: number;
+}
+
 export interface ElementNode {
   kind: 'element';
   tag: string;
-  attrs: ReadonlyArray<{ name: string; value: string }>;
+  attrs: readonly SourceAttribute[];
   children: ViewNode[];
+  /** Offset just after the start tag. */
+  startTagEnd: number;
   start: number;
   end: number;
 }
@@ -32,7 +42,7 @@ export interface ElementNode {
 export interface PartNode {
   kind: 'part';
   tag: string;
-  attrs: ReadonlyArray<{ name: string; value: string }>;
+  attrs: readonly SourceAttribute[];
   start: number;
   end: number;
 }
@@ -189,7 +199,11 @@ class Reader {
     }
     const base = {
       tag,
-      attrs: element.attrs,
+      attrs: element.attrs.map(({ name, value }) => {
+        const at = location?.attrs?.[name];
+        return { name, value, start: at?.startOffset, end: at?.endOffset };
+      }),
+      startTagEnd: location?.startTag?.endOffset ?? 0,
       start: location?.startOffset ?? 0,
       end: location?.endOffset ?? 0,
     };

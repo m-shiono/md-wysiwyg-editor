@@ -191,6 +191,42 @@ suite('row and column operations on a kept HTML table', () => {
     );
   });
 
+  test('a span is rewritten in place however the tag is written', () => {
+    const cases: Array<[string, string]> = [
+      ['<td ROWSPAN=2 title="a>b">', '<td ROWSPAN="3" title="a>b">'],
+      ["<td title='rowspan=9' rowspan = '2'>", '<td title=\'rowspan=9\' rowspan="3">'],
+      ['<td data-x=a/ rowspan=2>', '<td data-x=a/ rowspan="3">'],
+    ];
+    for (const [before, after] of cases) {
+      const source = table.replace('<td rowspan="2">', before);
+      assert.strictEqual(
+        apply(source, cell(0, 1), 'addRowAfter'),
+        source
+          .replace(before, after)
+          .replace('</tr>\n  <tr><td style', '</tr>\n  <tr><td></td></tr>\n  <tr><td style'),
+      );
+    }
+    for (const tag of ['<td>', '<td >', '<td title=a/>']) {
+      const source = `<table>\n<tr>${tag}a</td><td>b</td></tr>\n<tr><td>c</td><td>d</td></tr>\n</table>`;
+      const result = apply(source, cell(0, 1), 'addColumnBefore');
+      assert.ok(result.includes(`<tr>${tag}a</td><td></td><td>b</td>`), result);
+      const widened = apply(
+        source.replace('<td>c</td><td>d</td>', '<td colspan="2">c</td>'),
+        cell(0, 1),
+        'addColumnBefore',
+      );
+      assert.ok(widened.includes('<td colspan="3">c</td>'), widened);
+    }
+  });
+
+  test('a column element keeps its self-closing slash', () => {
+    const source =
+      '<table>\n<colgroup><col span="2" /><col/></colgroup>\n' +
+      '<tr><td>a</td><td>b</td><td>c</td></tr>\n</table>';
+    assert.ok(apply(source, cell(0, 0), 'addColumnAfter').includes('<col span="3" /><col/>'));
+    assert.ok(apply(source, cell(0, 0), 'deleteColumn').includes('<col /><col/>'));
+  });
+
   test('deleting the first row of a merged cell keeps the cell', () => {
     assert.strictEqual(
       apply(table, cell(0, 1), 'deleteRow'),

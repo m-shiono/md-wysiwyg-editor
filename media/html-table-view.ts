@@ -100,7 +100,7 @@ const shown = (value: string): string => value.replace(/\n/g, ' ');
 /** Everything that decides the drawn elements, leaving text out. */
 function shape(nodes: readonly ViewNode[]): string {
   return JSON.stringify(nodes, (key, value: unknown) =>
-    ['start', 'end', 'value', 'offsets'].includes(key) ? undefined : value,
+    ['start', 'end', 'startTagEnd', 'value', 'offsets'].includes(key) ? undefined : value,
   );
 }
 

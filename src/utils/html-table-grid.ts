@@ -205,38 +205,36 @@ class Rewrite {
     return /\n[ \t]*$/.exec(this.source.slice(0, node.start))?.[0] ?? '';
   }
 
-  /** The start tag of `node` with a span attribute set; 1 removes the attribute. */
-  private startTag(node: ElementNode, name: string, value: number): Edit {
-    const tag =
-      /^<[^\s/>]+(?:\s*[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?|\s|\/)*>/.exec(
-        this.source.slice(node.start, node.end),
-      )![0];
-    const attribute = new RegExp(
-      `([\\s"'/])(${name})(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'>]+))?(?=[\\s/>])|("[^"]*"|'[^']*')`,
-      'gi',
-    );
-    let found = false;
-    let next = tag.replace(attribute, (match: string, before?: string, attr?: string) => {
-      if (!attr || found) {
-        return match;
+  /** The change to the start tag of `node` that sets a span attribute; 1 removes it. */
+  private spanEdit(node: ElementNode, name: string, value: number): Edit {
+    const found = node.attrs.find((a) => a.name === name);
+    if (found?.start !== undefined && found.end !== undefined) {
+      if (value === 1) {
+        const start = this.source[found.start - 1] === ' ' ? found.start - 1 : found.start;
+        return { start, end: found.end, text: '' };
       }
-      found = true;
-      return value === 1 ? (before === ' ' ? '' : before!) : `${before}${attr}="${value}"`;
-    });
-    if (!found && value !== 1) {
-      next = next.replace(/\s*\/?>$/, (end) => ` ${name}="${value}"${end}`);
+      const written = this.source.slice(found.start, found.start + name.length);
+      return { start: found.start, end: found.end, text: `${written}="${value}"` };
     }
-    return { start: node.start, end: node.start + tag.length, text: next };
+    // A new attribute goes before `>` or `/>` and the spaces in front of it.
+    let at = node.startTagEnd - 1;
+    if (this.source[at - 1] === '/' && !node.attrs.some((a) => (a.end ?? 0) >= at)) {
+      at -= 1;
+    }
+    while (/\s/.test(this.source[at - 1])) {
+      at -= 1;
+    }
+    return { start: at, end: at, text: value === 1 ? '' : ` ${name}="${value}"` };
   }
 
   setSpan(node: ElementNode, name: 'colspan' | 'rowspan' | 'span', value: number): void {
-    this.edits.push(this.startTag(node, name, value));
+    this.edits.push(this.spanEdit(node, name, value));
   }
 
   /** The source of `node` with a span attribute set. */
   withSpan(node: ElementNode, name: 'rowspan', value: number): string {
-    const edit = this.startTag(node, name, value);
-    return edit.text + this.source.slice(edit.end, node.end);
+    const { start, end, text } = this.spanEdit(node, name, value);
+    return this.source.slice(node.start, start) + text + this.source.slice(end, node.end);
   }
 
   text(start: number, end: number): string {
