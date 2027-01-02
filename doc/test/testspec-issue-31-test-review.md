@@ -48,7 +48,7 @@
 
 ### Preconditions & Assumptions
 
-- `@types/vscode` は `1.101.0` を下限とし、1.102+ 限定 API を使用しない（`AD-007`）。
+- `@types/vscode` は `1.120.0` に固定し、1.121+ 限定 API を使用しない（`AD-007`）。
 - Webview DOM / TipTap テストは `jsdom`（既存 `devDependencies`）上で実 DOM とイベント発火により実行し、JSDOM 非対応の CSP 強制・ESM `import()`・SVG 計測のみ `@vscode/test-electron` 実 Webview 統合テストで補完する（`RK-006`）。
 - 派生 IDE（Cursor, Windsurf, Antigravity, VSCodium）固有挙動は強化版 `vscode` モック（`env.appName`, `TabInput*` 等）による単体検証と運用スモークチェックリスト（`doc/operations/operations.md`）で担保する（`RK-031`）。
 - `src/test/suite/unit/` の `readRepoFile` 検査はランタイム不変条件（CSS セレクタ、`package.json` メタデータ等）に限定し、実行可能ロジック・DOM 振る舞いは実実行テストへ置換する（`AD-001`）。
@@ -105,7 +105,7 @@
 | `TC-I31-035` | Boundary | readonly-badge-idempotent | P0 | `panel.title === "note.md"` に対し、`updateReadonlyBadge` を ON → ON → OFF → OFF → ON → OFF と連続実行 | 1 回目 ON で `"note.md (Readonly)"`、2 回目 ON でも重複せず `"note.md (Readonly)"`、OFF で確実に `"note.md"` へ戻る | `updateReadonlyBadge` 多重付与/解除漏れバグ修正（`AD-006`, `D-5`） | §4 Outputs, `AD-006` |
 | `TC-I31-036` | Corner | switch-guard-tabinputcustom-exclusion | P0 | `isBuiltinSwitchToSameMdFile` に同一 `.md` の (a) `TabInputCustom(uri, 'vscode.markdown.preview.editor')`、(b) `TabInputCustom(uri, 'markdown.preview.editor')`、(c) `TabInputWebview('markdown.preview')`、(d) `TabInputText(uri)` を渡す | (a)(b)(c) は `false`（Pattern A 非誤検知）、(d) は `true` を返す | 到達不能コードバグ修正とプレビュー除外（`AD-006`, `D-5`） | §10 正常系 4, `AD-006` |
 | `TC-I31-037` | Structural | manifest-activation-events-complete | P0 | `package.json` の `contributes.commands` と `activationEvents` を突合 | 全 18 コマンド（`md-wysiwyg-editor.find`、`md-wysiwyg-editor.replace`、`md-wysiwyg-editor.toggleReadonly`、`md-wysiwyg-editor.showMarpPreview` を含む `contributes.commands` 全件）に対応する `onCommand:<id>` が `activationEvents` に存在する | `activationEvents` 欠落解消（`AD-006`, `D-4`, `search-broken-fix` `AD-028` 同期） | §1 Inputs, §11.1, `AD-006`, `AD-028` |
-| `TC-I31-038` | Boundary | vscode-api-min-version-1-101 | P1 | `package.json` `engines.vscode`（`^1.101.0`）、`devDependencies['@types/vscode']`、および `tsc --noEmit` 型チェック結果を検証 | `@types/vscode` が `1.101.0` であり、`src/` 内に 1.102+ 限定 API 呼び出しが存在せず型チェックが通る | API 下限バージョン互換性担保（`AD-007`, `D-4`） | §1 Preconditions, `AD-007` |
+| `TC-I31-038` | Boundary | vscode-api-min-version-1-123 | P1 | `package.json` `engines.vscode`（`^1.123.0`）、`devDependencies['@types/vscode']`、および `tsc --noEmit` 型チェック結果を検証 | `@types/vscode` が `1.120.0` であり、`src/` 内に 1.121+ 限定 API 呼び出しが存在せず型チェックが通る | API 下限バージョン互換性担保（`AD-007`, `D-4`） | §1 Preconditions, `AD-007` |
 | `TC-I31-039` | Corner | derivative-ide-native-preview-no-fallback | P1 | `vscode.env.appName` を `'Cursor'` / `'Windsurf'` / `'Antigravity'` / `'VSCodium'` に設定し、`markdown.showPreview` 欠如または `moveActiveEditor` 失敗をモックして `showNativeMarkdownPreview` を実行 | クラッシュせず `ErrorMessage` + Output ログを出力し、`markdown.showPreviewToSide` は一切呼ばれない | 派生 IDE でのコマンド欠如時安全失敗（`AD-007`, `RK-031`） | §10 正常系 7, `AD-007` |
 | `TC-I31-040` | Happy | derivative-ide-focus-scoped-shortcuts | P0 | JSDOM Webview で (a) `document.body`（および `#mode-toolbar` 等 `#raw-editor` 外）フォーカス時に `Cmd+K` を発火、(b) `#raw-editor` フォーカス時に `Cmd+K` を発火、(c) `document.body` / `#mode-toolbar` / `#editor-workspace` / `#editor` / `#find-widget`（専用ポップオーバー `<input>` を除く Webview 全体）で `Cmd+F` / `Cmd+H`（および `Opt+Cmd+F`）を発火 | (a) `Cmd+K` は `defaultPrevented === false`（派生 IDE Cursor `Cmd+K` 等を横取りしない）。(b) `#raw-editor` 内の `Cmd+K` はリンク挿入として消費（`defaultPrevented === true`）。(c) Webview 内の `Cmd+F` / `Cmd+H` / `Opt+Cmd+F` は専用ポップオーバー `<input>` を除く Webview 全体で消費（`defaultPrevented === true`）され `#find-widget` が表示される（詳細 [testspec-search-broken-fix.md](testspec-search-broken-fix.md) `TC-SBF-007`–`010`） | **Updated (Behavioral fix — `AD-028`):** `Cmd+K` の `#raw-editor` 限定保護を維持しつつ、旧 `AD-007` の過狭検索スコープ制限を是正 | §10 正常系 8, §11.2, §15, `AD-007`, `AD-028` |
 | `TC-I31-041` | Corner | marp-cli-local-priority-offline-shell-false | P1 | ワークスペース `node_modules/.bin/marp` 存在時 vs 不在・オフライン時で Marp PDF / PPTX エクスポートを実行（ファイル名にシェルメタ文字 `a;rm -rf.md` を含むケース含む） | ローカル `marp` を `npx -y` より優先探索し、プロセス起動はすべて `shell: false` で実行され、CLI 未導入/オフライン/タイムアウト時は明瞭なエラー通知を出してハングしない | オフライン耐性・CLI 優先探索・コマンドインジェクション防止（`AD-007`, `RK-030`） | §9 正常系 10, §13, `AD-007` |
@@ -226,7 +226,7 @@ P0–P2 テストケースの検証結果（2026-11-15 実測 Green）。
 | `TC-I31-030–032` | `vscode-remote:` スキーム保全/トラバーサル防御（`native-markdown-preview`, `export-document` defaultUri + 不正 `%` `<img src>`, `editor-switch-guard` `getActiveMarkdownUri`, `onDidReceiveMessage` / `tableOperation` ガード含む）+ `untitled:` 安全拒否 | `Uri.joinPath` + `workspace.fs` 統一・不正入力安全処理 |
 | `TC-I31-033–034` | Export 全 5 コマンド Dirty Gate + `MarkdownDocument` 優先参照 | 未保存内容漏落・未確認出力なし |
 | `TC-I31-035–037` | `updateReadonlyBadge` 冪等化、`TabInputCustom` プレビュー除外、`activationEvents` 全コマンド完備（`AD-028` で `find`/`replace` 追加後の全 18 件に同期） | 多重バッジ・誤検知・初回起動漏れ解消 |
-| `TC-I31-038–041` | `^1.101.0` API、派生 IDE 失敗時非フォールバック、`Cmd+K` `#raw-editor` 限定保護維持 + `FindWidget` Webview 全体ショートカット有効化（`AD-028` Behavioral fix — 再実測は `search-broken-fix` で実施）、ローカル `marp` 優先 + `shell: false` | 派生 IDE・オフライン・セキュリティ互換 |
+| `TC-I31-038–041` | `^1.123.0` API、派生 IDE 失敗時非フォールバック、`Cmd+K` `#raw-editor` 限定保護維持 + `FindWidget` Webview 全体ショートカット有効化（`AD-028` Behavioral fix — 再実測は `search-broken-fix` で実施）、ローカル `marp` 優先 + `shell: false` | 派生 IDE・オフライン・セキュリティ互換 |
 
 **Result:** ✅ Pass（2026-11-15 実測）
 
@@ -276,7 +276,7 @@ P0–P2 テストケースの検証結果（2026-11-15 実測 Green）。
 | `AD-004` (`imageInserted` `displaySrc`+`epoch`, Marp CSP/`img/`) | `TC-I31-027`, `TC-I31-028`, `TC-I31-029` |
 | `AD-005` (`vscode-remote:`/`untitled:` スキーム保全 & 防御) | `TC-I31-030`, `TC-I31-031`, `TC-I31-032` |
 | `AD-006` (バッファ優先・Dirty Gate・Badge・Switch Guard・Manifest) | `TC-I31-033`, `TC-I31-034`, `TC-I31-035`, `TC-I31-036`, `TC-I31-037` |
-| `AD-007` (`^1.101.0`・派生 IDE 非干渉・Marp CLI・`shell: false`) | `TC-I31-038`, `TC-I31-039`, `TC-I31-040`, `TC-I31-041` |
+| `AD-007` (`^1.123.0`・派生 IDE 非干渉・Marp CLI・`shell: false`) | `TC-I31-038`, `TC-I31-039`, `TC-I31-040`, `TC-I31-041` |
 | `AD-008` (三者整合 `C-2` `openCustomDocument` 安全読込) | `TC-I31-001`（および既存 testspec 4 ファイル修正） |
 | `UD-001` Option A (CSV/Backlog Text Editor 専用 + Custom Editor 通知) | `TC-I31-016`, `TC-I31-017` |
 

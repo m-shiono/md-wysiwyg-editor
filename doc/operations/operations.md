@@ -38,7 +38,7 @@
   - `push`（`main`）・`workflow_dispatch` に加え、`pull_request` トリガで `ubuntu-latest` 上の `lint` / `typecheck` / `compile` / `test:unit` / `xvfb-run` 経由 `test:integration` / VSIX パッケージ化を PR ごとに自動実行する（コスト抑制のため Multi-OS マトリクスは採用しない — `UD-002` Option A）。
   - オフライン環境や初回キャッシュ未作成環境での `@vscode/test-electron` 実行時は `.vscode-test/` キャッシュまたは `VSCODE_TEST_EXECUTABLE_PATH` を利用する（`RK-003`）。
 - **リリース前手動スモークチェックリスト（macOS / Windows・下限バージョン・派生 IDE）:**
-  - [ ] **macOS / Windows / VS Code 下限（`engines.vscode: ^1.101.0`）:** `.md` を Custom Editor で開き、三点モード切替（Visual / Source / Preview）・編集・保存・Undo/Redo・Hot Exit・Default Preview（同一グループ配置）がエラーなく動作すること。
+  - [ ] **macOS / Windows / VS Code 下限（`engines.vscode: ^1.123.0`）:** `.md` を Custom Editor で開き、三点モード切替（Visual / Source / Preview）・編集・保存・Undo/Redo・Hot Exit・Default Preview（同一グループ配置）がエラーなく動作すること。
   - [ ] **派生 IDE（Cursor / Windsurf / Antigravity / VSCodium）:** Switch Guard（Pattern A）が組み込みプレビューや AI 差分タブで誤発火しないこと、Custom Editor アクティブ時にファイルオープン直後・モード切替直後・Preview でも `Cmd+F` / `Ctrl+F` および `Opt+Cmd+F` / `Ctrl+H` で検索・置換ウィジェットが起動すること、および編集ショートカット（`#raw-editor` 限定の `Cmd+K` 等）が IDE グローバルショートカット（Cursor `Cmd+K` / `Cmd+L` 等）をフォーカス外で横取りしないこと。
   - [ ] **VS Code Remote (`vscode-remote`):** リモートワークスペース上の `.md` で画像貼付・相対画像描画・Marp Preview・Export が正常動作すること。
   - [ ] **外部 CLI 依存機能（任意導入環境）:** Pandoc / Marp CLI / PlantUML が未導入またはオフライン環境でもクラッシュせず、契約どおりのフォールバック（PlantUML 非表示）または明瞭なエラー通知が出ること。
@@ -60,3 +60,4 @@
 | 2026-11-15 | `UD-002`（Option A）に基づき「CI 検証とリリース前スモークチェック」節を追加（`package-vsix.yml` の `pull_request` トリガ方針および macOS/Windows・`^1.85.0`・派生 IDE・Remote 手動スモークチェックリスト） |
 | 2026-12-08 | `search-broken-fix`（AD-028）に伴い、派生 IDE 手動スモークチェックリストの検索・置換ショートカット確認項目（オープン直後・モード切替直後・Preview での `Cmd/Ctrl+F`・`Opt+Cmd+F`/`Ctrl+H` 起動と `Cmd+K` `#raw-editor` 限定保護）を同期 |
 | 2027-01-02 | 対応下限を VS Code `^1.101.0` に引き上げ (同梱 Node が 22 系になる最初の版。Node 18 / 20 はサポート終了済み)。Node 22 の終了日 2027-04-30 までに下限を見直す (Node 24 を同梱する最初の版は 1.123) |
+| 2027-01-02 | 対応下限を VS Code `^1.123.0` に引き上げ (Node 24 を同梱する最初の安定版。Node 24 の終了日は 2028-04-30) |
