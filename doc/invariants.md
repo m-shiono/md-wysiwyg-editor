@@ -38,6 +38,8 @@ HTML の `<table>` は、行・セル・文字装飾・セル内リストだけ�
 どちらかになる）。
 原文保持の表を Visual で編集するときは、原文のうち触った範囲だけを書き換える
 （`src/utils/html-table-source.ts`、確かめ方は `html-table-editing.test.ts` のプロパティテスト）。
+行・列の操作は結合セルを含めた格子を計算して必要なタグだけを書き換える（`src/utils/html-table-grid.ts`、
+確かめ方は `html-table-operations.test.ts` のプロパティテスト）。
 
 未修正: 引用やリストの中で、空行により分断された HTML の表は原文が保たれない。
 

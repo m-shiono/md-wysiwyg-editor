@@ -63,3 +63,4 @@ import './suite/unit/message-guards.test';
 import './suite/unit/markdown-golden.test';
 import './suite/unit/html-table-preservation.test';
 import './suite/unit/html-table-editing.test';
+import './suite/unit/html-table-operations.test';
