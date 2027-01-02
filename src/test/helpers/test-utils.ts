@@ -13,9 +13,7 @@ export function readRepoFile(...parts: string[]): string {
   // 文字列を検査するテストは、振る舞いのテストに置き換えていく（doc/rules.md §3）。
   const modules = fs
     .readdirSync(path.resolve(process.cwd(), 'media'))
-    .filter((name) =>
-      /^(clipboard|nodes|webview-context|mermaid-(runtime|title|viewport))\.ts$/.test(name),
-    )
+    .filter((name) => name.endsWith('.ts') && !/^(editor|find-widget|.*-entry)\.ts$/.test(name))
     .sort();
   return ['editor.ts', ...modules]
     .map((name) => fs.readFileSync(path.resolve(process.cwd(), 'media', name), 'utf8'))
