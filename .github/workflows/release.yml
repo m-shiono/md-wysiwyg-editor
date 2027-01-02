@@ -1,0 +1,164 @@
+name: Release
+
+# main の package.json の版が上がった push を公開し、そのコミットにタグを付ける。
+# 版上げの PR は release-pr.yml で作る。事前登録は doc/operations/operations.md を参照。
+# ファイル名と environment 名は、両マーケットプレイスの Trusted Publishing の登録と一致させる。
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect version bump
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Compare versions
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          npx --no -- tsc
+          previous="$(git show "${BEFORE}:package.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          version="$(node out/utils/releaseVersionCli.js released "$previous")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: detect
+    if: needs.detect.outputs.version != ''
+    uses: ./.github/workflows/package-vsix.yml
+
+  # 公開の前にタグを付け、失敗しても同じ版番号が別の内容に使われないようにする。
+  tag:
+    name: Tag
+    needs: [detect, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.detect.outputs.version }}
+        run: gh api "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${TAG}" -f "sha=${GITHUB_SHA}"
+
+  # 公開先ごとにジョブを分け、片方だけ失敗したときは「Re-run failed jobs」でやり直せるようにする。
+  publish-vscode:
+    name: Publish to Visual Studio Marketplace
+    needs: tag
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.name == "vsc-md-editor-vsix") | .id')"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > "${RUNNER_TEMP}/vsix.zip"
+          unzip "${RUNNER_TEMP}/vsix.zip" -d "${RUNNER_TEMP}/vsix"
+
+      - name: Publish
+        run: npx --no -- vsce publish --oidc --skip-duplicate --packagePath "${RUNNER_TEMP}"/vsix/*.vsix
+
+  publish-openvsx:
+    name: Publish to Open VSX
+    needs: tag
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Download VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.name == "vsc-md-editor-vsix") | .id')"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > "${RUNNER_TEMP}/vsix.zip"
+          unzip "${RUNNER_TEMP}/vsix.zip" -d "${RUNNER_TEMP}/vsix"
+
+      - name: Publish
+        run: npx --no -- ovsx publish "${RUNNER_TEMP}"/vsix/*.vsix --trusted-publishing --skip-duplicate
+
+  github-release:
+    name: Create GitHub Release
+    needs: [detect, publish-vscode, publish-openvsx]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.detect.outputs.version }}
+        run: |
+          set -euo pipefail
+          id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.name == "vsc-md-editor-vsix") | .id')"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}/zip" > "${RUNNER_TEMP}/vsix.zip"
+          unzip "${RUNNER_TEMP}/vsix.zip" -d "${RUNNER_TEMP}/vsix"
+          gh release create "$TAG" "${RUNNER_TEMP}"/vsix/*.vsix \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
