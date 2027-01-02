@@ -1,3 +1,4 @@
+import { readRepoFile } from '../../helpers/test-utils';
 /**
  * TC-TRE-001–017: Table Rich Editing unit tests (table-rich-editing).
  * Covers:
@@ -7,8 +8,6 @@
  * - Smart paste (TSV 2x2+ & HTML <table>) for Visual/Source modes & false-positive guards (AD-005)
  */
 import * as assert from 'assert';
-import * as fs from 'fs';
-import * as path from 'path';
 import * as serializer from '../../../serializers/markdown-serializer';
 import type { TipTapDoc, TipTapNode } from '../../../serializers/markdown-serializer';
 import * as tableConvert from '../../../utils/table-convert';
@@ -20,10 +19,6 @@ import { convertTableToHtml } from '../../helpers/serializer-test-helpers';
 
 const { parseMarkdown, serializeMarkdown } = serializer;
 const convertTableToGfm = tableConvert.convertTableToGfmAtIndex;
-
-function readRepoFile(...parts: string[]): string {
-  return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
-}
 
 function getTable(doc: TipTapDoc, index = 0): TipTapNode | undefined {
   const tables = doc.content.filter((n) => n.type === 'table');

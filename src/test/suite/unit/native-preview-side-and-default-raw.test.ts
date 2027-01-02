@@ -1,3 +1,4 @@
+import { readRepoFile } from '../../helpers/test-utils';
 /**
  * TC-001–021: native-preview-side-and-default-raw / default-preview-same-tab-group.
  * Host Default Preview: markdown.showPreview + same-group move compensation.
@@ -29,10 +30,6 @@ const DEFAULT_PREVIEW_A11Y_LABEL = 'Open Default Markdown Preview';
 const DIRTY_WARNING_MESSAGE =
   'Document has unsaved changes. Save before opening the Markdown Preview?';
 const OUTPUT_CHANNEL_NAME = 'MD WYSIWYG Editor';
-
-function readRepoFile(...parts: string[]): string {
-  return fs.readFileSync(path.resolve(process.cwd(), ...parts), 'utf8');
-}
 
 function packageJsonPath(): string {
   return path.resolve(process.cwd(), 'package.json');
