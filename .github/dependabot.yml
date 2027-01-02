@@ -23,9 +23,10 @@ updates:
       - dependency-name: "katex"
         versions: [">=0.19.0"]
       # 拡張の実行環境は VS Code 内蔵の Node (engines.vscode は ^1.123.0) で、CI の Node より古いため
-      # 下限の Node 24 より新しいメジャーの型定義を除外してランタイム外の API 利用を検知できるようにする。
+      # 下限の VS Code 1.123 の Node は 24.15.0。それより新しい型定義を除外して、ランタイム外の API 利用を
+      # 検知できるようにする (24.14〜24.18 の型定義は npm に無いため、24.13 系が上限)。
       - dependency-name: "@types/node"
-        versions: [">=25.0.0"]
+        versions: [">=24.14.0"]
       # @typescript-eslint/eslint-plugin / parser 8.x が typescript <6.1.0 を peer 依存として要求しており、
       # 6.1 以上（7.x 含む）では npm ci が ERESOLVE で失敗するため除外する。
       # @typescript-eslint が TypeScript 7.x に対応したら、この ignore を削除すること。
